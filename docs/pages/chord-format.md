@@ -26,24 +26,25 @@ This is the only rule that matters. Everything else follows from it.
 
 !!! failure "Don't"
     **Do not place chords on a separate line above the lyrics.**
-    If you have a source that looks like this:
 
-    ```
-           Am                     F
-    When I find myself in times of trouble
-    ```
+If you have a source that looks like this:
 
-    you must **merge** the chords into the lyrics at their column positions:
+```
+       Am                      F
+When I find myself in times of trouble
+```
 
-    ```
-    When I [Am]find myself in times of [F]trouble
-    ```
+you must **merge** the chords into the lyrics at their column positions:
 
-    Songbook can render chords above the lyrics at display time --
-    see [Displaying Styles](./displaying-styles.md). But the source file must
-    keep them inline to preserve exact positioning regardless of font styles or word wrapping.
+```
+When I [Am]find myself in times of [F]trouble
+```
 
-### 3. Chord changes inside a word -- split at syllable boundaries
+Songbook can render chords above the lyrics at display time -
+see [Displaying Styles](./displaying-styles.md). But the source file must
+keep them inline to preserve exact positioning regardless of font styles or word wrapping.
+
+### 3. Chord changes inside a word - split at syllable boundaries
 
 For precise accent placement, a chord can fall **mid-word**.
 Insert the chord at the syllable boundary nearest the column position:
@@ -104,7 +105,7 @@ to clean up spacing and catch invalid chords.
 If you have a tab written as two rows:
 
 ```
-       Am                       F
+       Am                      F
 When I find myself in times of trouble
 ```
 
@@ -123,7 +124,7 @@ F aligns with the `t` in "trouble" -- also right before the word.)
 
 A chord name has two parts:
 
-- **Main note** -- `C`, `C#` (or `Db`), `D`, `D#` (or `Eb`), `E`, `F`, `F#` (or `Gb`), `G`, `G#` (or `Ab`), `A`, `A#` (or `Bb`), `B`
+- **Main note** -- `C`, `C#`, `Db`, `D`, `D#`, `Eb`, `E`, `F`, `F#`, `Gb`, `G`, `G#`, `Ab`, `A`, `A#`, `Bb`, `B`
 - **Variant** -- `m`, `7`, `maj7`, `add9`, `sus4`, `dim`, `aug`, etc., or empty (major)
 
 Valid examples: `C`, `G#`, `A7`, `F#maj7`, `Em`, `Bb`, `C#m`
@@ -142,7 +143,9 @@ Valid examples: `C`, `G#`, `A7`, `F#maj7`, `Em`, `Bb`, `C#m`
 
 [C]Twinkle, twinkle, [F]little [C]star
 [F]How I [C]wonder [G7]what you [C]are.
----
+```
+
+```
 Never gonna [G]give you [A]up
 Never gonna [G]let you [A]down
 Never gonna [D]run around and [F#]desert [Bm]you
