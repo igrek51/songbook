@@ -16,4 +16,5 @@ app/.attach_pid*
 /site
 __pycache__
 *.pyc
+*.local.*
 
