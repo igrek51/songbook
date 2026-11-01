@@ -39,7 +39,7 @@ class AntechamberService(
     private val adminSongsLayoutContoller by LazyExtractor(adminSongsLayoutContoller)
 
     companion object {
-        private const val antechamberApiBase = "https://antechamber.chords.igrek.dev/api/v4"
+        private const val antechamberApiBase = "https://antechamber.igrek.dev/api/v4"
         private const val chordsApiBase = "https://chords.igrek.dev/api/v5"
 
         private const val allSongsUrl = "$antechamberApiBase/songs"
