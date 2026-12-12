@@ -309,10 +309,207 @@ class LibraryController extends Notifier<LibraryState> {
       originalSongId: song.id,
       originalSongLegacyId: song.legacyId,
     );
-    await ref.read(userDataStoreProvider).upsertCustomSong(copy);
-    final updated = await ref.read(userDataStoreProvider).getCustomSongs();
+    return saveCustomSong(copy, recordHistorySnapshot: false);
+  }
+
+  static const int maxLocalVersionHistory = 10;
+
+  Future<CustomSong> saveCustomSong(
+    CustomSong song, {
+    bool recordHistorySnapshot = true,
+  }) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final userStore = ref.read(userDataStoreProvider);
+    final existing = await userStore.getCustomSongById(song.id);
+
+    var nextHistory = List<CustomSongSnapshot>.of(
+      existing?.versionHistory ?? song.versionHistory,
+    );
+    var nextVersionNumber = existing?.versionNumber ?? song.versionNumber;
+
+    if (existing != null &&
+        recordHistorySnapshot &&
+        (existing.content != song.content ||
+            existing.title != song.title ||
+            existing.artist != song.artist)) {
+      nextHistory.insert(
+        0,
+        CustomSongSnapshot(
+          savedAtMs: existing.updateTimeMs > 0 ? existing.updateTimeMs : nowMs,
+          title: existing.title,
+          artist: existing.artist,
+          content: existing.content,
+          chordsNotation: existing.chordsNotation,
+          metadata: existing.metadata,
+        ),
+      );
+      if (nextHistory.length > maxLocalVersionHistory) {
+        nextHistory = nextHistory.sublist(0, maxLocalVersionHistory);
+      }
+      nextVersionNumber += 1;
+    }
+
+    final toSave = song.copyWith(
+      id: song.id.isEmpty ? _uuid.v4().replaceAll('-', '') : song.id,
+      createTimeMs:
+          existing?.createTimeMs ??
+          (song.createTimeMs > 0 ? song.createTimeMs : nowMs),
+      updateTimeMs: nowMs,
+      versionNumber: nextVersionNumber,
+      versionHistory: nextHistory,
+    );
+
+    await userStore.upsertCustomSong(toSave);
+
+    // Ensure folder is tracked in settings if non-empty.
+    final folder = toSave.folder?.trim();
+    if (folder != null &&
+        folder.isNotEmpty &&
+        !state.settings.customSongFolders.contains(folder)) {
+      await updateSettings(
+        state.settings.copyWith(
+          customSongFolders: [...state.settings.customSongFolders, folder]
+            ..sort(),
+        ),
+      );
+    }
+
+    // Clear any deletion tombstone if song ID was recreated.
+    final syncState = await userStore.getCrossTrackSyncState();
+    if (syncState.localTrash.containsKey(toSave.id)) {
+      final updatedTrash = Map<String, int>.of(syncState.localTrash)
+        ..remove(toSave.id);
+      await userStore.saveCrossTrackSyncState(
+        CrossTrackSyncState(
+          lastLocalHash: syncState.lastLocalHash,
+          lastRemoteHash: syncState.lastRemoteHash,
+          localIdToRemoteMap: syncState.localIdToRemoteMap,
+          localTrash: updatedTrash,
+        ),
+      );
+    }
+
+    final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
-    return copy;
+    return toSave;
+  }
+
+  Future<void> deleteCustomSong(String songId) async {
+    final userStore = ref.read(userDataStoreProvider);
+    await userStore.deleteCustomSong(songId);
+
+    // Record CrossTrack LWW tombstone so deletion propagates across devices.
+    final syncState = await userStore.getCrossTrackSyncState();
+    final updatedTrash = Map<String, int>.of(syncState.localTrash)
+      ..[songId] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    await userStore.saveCrossTrackSyncState(
+      CrossTrackSyncState(
+        lastLocalHash: syncState.lastLocalHash,
+        lastRemoteHash: syncState.lastRemoteHash,
+        localIdToRemoteMap: syncState.localIdToRemoteMap,
+        localTrash: updatedTrash,
+      ),
+    );
+
+    final updated = await userStore.getCustomSongs();
+    state = state.copyWith(customSongs: updated);
+  }
+
+  Future<CustomSong?> restoreCustomSongSnapshot(
+    String songId,
+    CustomSongSnapshot snapshot,
+  ) async {
+    final existing = state.customSongs.where((s) => s.id == songId).firstOrNull;
+    if (existing == null) return null;
+    final restored = existing.copyWith(
+      title: snapshot.title,
+      artist: snapshot.artist,
+      clearArtist: snapshot.artist == null || snapshot.artist!.isEmpty,
+      content: snapshot.content,
+      chordsNotation: snapshot.chordsNotation ?? existing.chordsNotation,
+      metadata: snapshot.metadata,
+    );
+    return saveCustomSong(restored, recordHistorySnapshot: true);
+  }
+
+  Future<void> moveCustomSongToFolder(String songId, String? folderName) async {
+    final existing = state.customSongs.where((s) => s.id == songId).firstOrNull;
+    if (existing == null) return;
+    final clean = folderName?.trim();
+    final updated = clean == null || clean.isEmpty
+        ? existing.copyWith(clearFolder: true)
+        : existing.copyWith(folder: clean);
+    await saveCustomSong(updated, recordHistorySnapshot: false);
+  }
+
+  List<String> getAllCustomFolders() {
+    final set = <String>{
+      ...state.settings.customSongFolders.where((f) => f.trim().isNotEmpty),
+      for (final s in state.customSongs)
+        if (s.folder != null && s.folder!.trim().isNotEmpty) s.folder!.trim(),
+    };
+    return set.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  Future<void> createFolder(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    final next = {...state.settings.customSongFolders, clean}.toList()..sort();
+    await updateSettings(state.settings.copyWith(customSongFolders: next));
+  }
+
+  Future<void> renameFolder(String oldName, String newName) async {
+    final cleanNew = newName.trim();
+    if (cleanNew.isEmpty || oldName == cleanNew) return;
+    final userStore = ref.read(userDataStoreProvider);
+    for (final song in state.customSongs) {
+      if (song.folder == oldName) {
+        await userStore.upsertCustomSong(song.copyWith(folder: cleanNew));
+      }
+    }
+    final nextFolders = {
+      for (final f in state.settings.customSongFolders)
+        if (f == oldName) cleanNew else f,
+      cleanNew,
+    }.toList()..sort();
+    await updateSettings(
+      state.settings.copyWith(customSongFolders: nextFolders),
+    );
+    final updated = await userStore.getCustomSongs();
+    state = state.copyWith(customSongs: updated);
+  }
+
+  Future<void> deleteFolder(String folderName, {bool deleteSongs = false}) async {
+    final userStore = ref.read(userDataStoreProvider);
+    for (final song in state.customSongs) {
+      if (song.folder == folderName) {
+        if (deleteSongs) {
+          await deleteCustomSong(song.id);
+        } else {
+          await userStore.upsertCustomSong(song.copyWith(clearFolder: true));
+        }
+      }
+    }
+    final nextFolders = state.settings.customSongFolders
+        .where((f) => f != folderName)
+        .toList();
+    await updateSettings(
+      state.settings.copyWith(customSongFolders: nextFolders),
+    );
+    final updated = await userStore.getCustomSongs();
+    state = state.copyWith(customSongs: updated);
+  }
+
+  Future<int> importCustomSongs(List<CustomSong> songs) async {
+    var count = 0;
+    for (final song in songs) {
+      final withId = song.id.isEmpty
+          ? song.copyWith(id: _uuid.v4().replaceAll('-', ''))
+          : song;
+      await saveCustomSong(withId, recordHistorySnapshot: false);
+      count++;
+    }
+    return count;
   }
 
   SongListItem? pickRandomSong({SongRef? exclude}) {

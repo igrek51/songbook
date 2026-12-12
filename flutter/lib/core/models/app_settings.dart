@@ -41,9 +41,11 @@ class AppSettings {
     this.lastDriveBackupTimestamp = 0,
     this.localBackupFolderUri,
     List<String> excludedLanguages = const [],
+    List<String> customSongFolders = const [],
     List<PreviewTopBarAction> previewTopBarActions =
         PreviewTopBarAction.defaultActions,
   }) : excludedLanguages = List<String>.unmodifiable(excludedLanguages),
+       customSongFolders = List<String>.unmodifiable(customSongFolders),
        previewTopBarActions = List<PreviewTopBarAction>.unmodifiable(
          previewTopBarActions,
        );
@@ -84,6 +86,7 @@ class AppSettings {
   final int lastDriveBackupTimestamp;
   final String? localBackupFolderUri;
   final List<String> excludedLanguages;
+  final List<String> customSongFolders;
   final List<PreviewTopBarAction> previewTopBarActions;
 
   AppSettings copyWith({
@@ -124,6 +127,7 @@ class AppSettings {
     String? localBackupFolderUri,
     bool clearLocalBackupFolderUri = false,
     List<String>? excludedLanguages,
+    List<String>? customSongFolders,
     List<PreviewTopBarAction>? previewTopBarActions,
   }) {
     return AppSettings(
@@ -176,12 +180,14 @@ class AppSettings {
           ? null
           : (localBackupFolderUri ?? this.localBackupFolderUri),
       excludedLanguages: excludedLanguages ?? this.excludedLanguages,
+      customSongFolders: customSongFolders ?? this.customSongFolders,
       previewTopBarActions: previewTopBarActions ?? this.previewTopBarActions,
     );
   }
 
   factory AppSettings.fromJson(Map<String, Object?> json) {
     final rawExcluded = json['excluded_languages'];
+    final rawFolders = json['custom_song_folders'];
     final rawActions = json['preview_top_bar_actions'];
 
     final parsedActions = rawActions is List
@@ -262,6 +268,9 @@ class AppSettings {
       excludedLanguages: rawExcluded is List
           ? rawExcluded.map((e) => e.toString()).toList(growable: false)
           : const [],
+      customSongFolders: rawFolders is List
+          ? rawFolders.map((e) => e.toString()).toList(growable: false)
+          : const [],
       previewTopBarActions: parsedActions.isEmpty
           ? PreviewTopBarAction.defaultActions
           : parsedActions,
@@ -305,6 +314,7 @@ class AppSettings {
     'last_drive_backup_timestamp': lastDriveBackupTimestamp,
     'local_backup_folder_uri': localBackupFolderUri,
     'excluded_languages': excludedLanguages,
+    'custom_song_folders': customSongFolders,
     'preview_top_bar_actions': [
       for (final action in previewTopBarActions) action.id,
     ],
@@ -351,6 +361,7 @@ class AppSettings {
           lastDriveBackupTimestamp == other.lastDriveBackupTimestamp &&
           localBackupFolderUri == other.localBackupFolderUri &&
           listEquals(excludedLanguages, other.excludedLanguages) &&
+          listEquals(customSongFolders, other.customSongFolders) &&
           listEquals(previewTopBarActions, other.previewTopBarActions);
 
   @override

@@ -113,7 +113,9 @@ To publish on F-Droid without friction:
   5. **Vector Chord Diagrams:** Vertical fretboard default (nut at top) with toggle to Horizontal; opened via a dedicated sheet listing all unique chords in the song, plus tapping any chord directly in the lyrics.
   6. **Strumming Pattern Player:** Compact collapsible pill/bar under the Song Preview top bar (only shown when a song defines a strumming pattern) with a Play/Stop toggle driving a visual beat bar + synthesized click/strum audio.
   7. **Theme & Colors:** Dark-first Material 3 (deep slate/indigo surface, crisp white lyrics, warm coral/red chords) + Light mode + optional **Pure Black (AMOLED)** dark-theme toggle in Settings.
-  8. **Interactive UX sign-off:** Ask the user via structured options before introducing major UI/UX changes in upcoming phases (e.g., Editor, CrossTrack, SongCast, Backups, Settings, Admin).
+  8. **My Songs Folders (Phase 6):** File-manager style, showing folders as rows at the top of `My Songs` that drill down into each folder view, with unfiled songs listed below and folder CRUD actions.
+  9. **Song Editor & Chord Tools (Phase 6):** Single-page editor with a collapsible Metadata card, monospace lyrics area, and Live Preview toggle (auto side-by-side Edit | Preview on wide desktop screens); compact quick action bar (`[ ]`, Undo/Redo, Detect/Fix, Insert Tab) + a **Tools** bottom sheet with all 11 chord tools; **AI Helper** sheet supporting both zero-config Smart Prompt Builder and optional BYOK Gemini API formatter; compact **CrossTrack** status bar at the top of `My Songs` opening the CrossTrack session sheet.
+  10. **Interactive UX sign-off:** Ask the user via structured options before introducing major UI/UX changes in upcoming phases (SongCast, Backups, Settings, Admin).
 
 ---
 

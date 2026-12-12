@@ -7,6 +7,8 @@ import '../features/cast/cast_screen.dart';
 import '../features/catalog/catalog_screens.dart';
 import '../features/catalog/playlists_screen.dart';
 import '../features/editor/custom_songs_screen.dart';
+import '../features/editor/editor_tutorial_screen.dart';
+import '../features/editor/song_editor_screen.dart';
 import '../features/preview/chord_diagrams_screen.dart';
 import '../features/preview/song_preview_screen.dart';
 import '../features/settings/settings_screen.dart';
@@ -27,6 +29,8 @@ abstract final class AppRoutes {
   static const String settings = '/settings';
   static const String admin = '/admin';
   static const String song = '/song';
+  static const String editor = '/editor';
+  static const String editorTutorial = '/editor-tutorial';
 }
 
 GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
@@ -122,6 +126,22 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
           songId: Uri.decodeComponent(state.pathParameters['id'] ?? ''),
           isCustom: state.pathParameters['kind'] == 'custom',
         ),
+      ),
+      GoRoute(
+        path: '${AppRoutes.editor}/new',
+        builder: (context, state) => SongEditorScreen(
+          initialFolder: state.uri.queryParameters['folder'],
+        ),
+      ),
+      GoRoute(
+        path: '${AppRoutes.editor}/:id',
+        builder: (context, state) => SongEditorScreen(
+          songId: Uri.decodeComponent(state.pathParameters['id'] ?? ''),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.editorTutorial,
+        builder: (context, state) => const EditorTutorialScreen(),
       ),
     ],
   );

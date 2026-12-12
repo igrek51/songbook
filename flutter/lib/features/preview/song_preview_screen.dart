@@ -324,6 +324,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                         unawaited(
                           showAddToPlaylistDialog(context, ref, item.ref),
                         );
+                      } else if (choice == 'edit' && item.customSong != null) {
+                        unawaited(
+                          context.push(
+                            '${AppRoutes.editor}/${Uri.encodeComponent(item.customSong!.id)}',
+                          ),
+                        );
                       } else if (choice == 'copy' && item.publicSong != null) {
                         unawaited(
                           ref
@@ -373,6 +379,16 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                           title: Text('Add to playlist'),
                         ),
                       ),
+                      if (item.customSong != null)
+                        const PopupMenuItem<String>(
+                          value: 'edit',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.edit_outlined),
+                            title: Text('Edit song'),
+                          ),
+                        ),
                       if (item.publicSong != null)
                         const PopupMenuItem<String>(
                           value: 'copy',

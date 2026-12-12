@@ -285,6 +285,19 @@ Future<void> showSongContextMenu(
                 unawaited(showAddToPlaylistDialog(context, ref, item.ref));
               },
             ),
+            if (item.customSong != null)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit song'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(
+                    context.push(
+                      '${AppRoutes.editor}/${Uri.encodeComponent(item.customSong!.id)}',
+                    ),
+                  );
+                },
+              ),
             if (item.publicSong != null)
               ListTile(
                 leading: const Icon(Icons.copy_outlined),
@@ -388,37 +401,69 @@ Future<String?> showPlaylistNameDialog(
   BuildContext context, {
   required String title,
   String initialValue = '',
-}) async {
-  final controller = TextEditingController(text: initialValue);
-  final result = await showDialog<String>(
+}) {
+  return showDialog<String>(
     context: context,
-    builder: (dialogContext) {
-      return AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Playlist name',
-            border: OutlineInputBorder(),
-          ),
-          onSubmitted: (val) => Navigator.of(dialogContext).pop(val),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-            child: const Text('Save'),
-          ),
-        ],
-      );
-    },
+    builder: (dialogContext) => _PlaylistNameDialog(
+      title: title,
+      initialValue: initialValue,
+    ),
   );
-  controller.dispose();
-  return result;
+}
+
+class _PlaylistNameDialog extends StatefulWidget {
+  const _PlaylistNameDialog({
+    required this.title,
+    required this.initialValue,
+  });
+
+  final String title;
+  final String initialValue;
+
+  @override
+  State<_PlaylistNameDialog> createState() => _PlaylistNameDialogState();
+}
+
+class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Playlist name',
+          border: OutlineInputBorder(),
+        ),
+        onSubmitted: (val) => Navigator.of(context).pop(val),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
 }
 
 Future<void> showSongDetailsDialog(

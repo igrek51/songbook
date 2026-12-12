@@ -40,6 +40,8 @@ DEFAULT_ROUTES = [
     ("artists", "/app/#/artists"),
     ("latest", "/app/#/latest"),
     ("my_songs", "/app/#/custom-songs"),
+    ("editor", "/app/#/editor/new"),
+    ("tutorial", "/app/#/editor-tutorial"),
     ("chord_diagrams", "/app/#/chord-diagrams"),
     ("settings", "/app/#/settings"),
 ]
