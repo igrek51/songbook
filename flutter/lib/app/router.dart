@@ -69,15 +69,19 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
               ),
             ],
           ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.customSongs,
+                builder: (context, state) => const CustomSongsScreen(),
+              ),
+            ],
+          ),
         ],
       ),
       GoRoute(
         path: AppRoutes.playlists,
         builder: (context, state) => const PlaylistsScreen(),
-      ),
-      GoRoute(
-        path: AppRoutes.customSongs,
-        builder: (context, state) => const CustomSongsScreen(),
       ),
       GoRoute(
         path: AppRoutes.favourites,

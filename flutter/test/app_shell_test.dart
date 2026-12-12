@@ -101,6 +101,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Songbook · Search'), findsOneWidget);
 
+    await tester.tap(find.text('My Songs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Songbook · My Songs'), findsOneWidget);
+
     await tester.tap(find.text('Top'));
     await tester.pumpAndSettle();
     expect(find.text('Songbook · Top'), findsOneWidget);
@@ -139,6 +143,15 @@ void main() {
     expect(
       Theme.of(tester.element(find.text('Display & Theme'))).brightness,
       Brightness.dark,
+    );
+
+    // Toggle Pure Black (AMOLED) in dark mode.
+    await tester.tap(find.text('Pure black (AMOLED)'));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.text('Display & Theme')))
+          .scaffoldBackgroundColor,
+      Colors.black,
     );
 
     await tester.tap(find.text('Light'));

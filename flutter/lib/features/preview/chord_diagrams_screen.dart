@@ -11,7 +11,7 @@ class ChordDiagramsScreen extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'Vector guitar, ukulele, mandolin, and piano diagrams + detector arrive in Phase 5.',
+            'Browse guitar, ukulele, mandolin, and piano chord diagrams.',
             textAlign: TextAlign.center,
           ),
         ),

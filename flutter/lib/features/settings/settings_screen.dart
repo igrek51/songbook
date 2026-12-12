@@ -13,6 +13,7 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
+    final pureBlack = ref.watch(pureBlackThemeProvider);
     final notifier = ref.read(themeModeProvider.notifier);
 
     return Scaffold(
@@ -66,21 +67,42 @@ class SettingsScreen extends ConsumerWidget {
               },
             ),
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.contrast_outlined),
+            title: const Text('Pure black (AMOLED)'),
+            subtitle: const Text('Use true black surfaces in dark mode'),
+            value: pureBlack,
+            onChanged: themeMode == ThemeMode.light
+                ? null
+                : (enabled) {
+                    ref
+                        .read(pureBlackThemeProvider.notifier)
+                        .setPureBlack(enabled);
+                    final lib = ref.read(libraryControllerProvider);
+                    unawaited(
+                      ref
+                          .read(libraryControllerProvider.notifier)
+                          .updateSettings(
+                            lib.settings.copyWith(pureBlackDarkTheme: enabled),
+                          ),
+                    );
+                  },
+          ),
           const Divider(),
           const ListTile(
             leading: Icon(Icons.music_note_outlined),
             title: Text('Chords & Instruments'),
-            subtitle: Text('Notation, instrument, diagrams (Phase 5 & 8)'),
+            subtitle: Text('Chord notation, instrument, and fretboard diagrams'),
           ),
           const ListTile(
             leading: Icon(Icons.sync_outlined),
-            title: Text('Backup, Drive & CrossTrack'),
-            subtitle: Text('Local/Drive backup, v1 import (Phase 1 & 8)'),
+            title: Text('Backup & CrossTrack'),
+            subtitle: Text('Local backups, Google Drive sync, and v1 import'),
           ),
           const ListTile(
             leading: Icon(Icons.info_outline),
-            title: Text('About Songbook v2'),
-            subtitle: Text('FOSS · Zero ads · Zero proprietary tracking'),
+            title: Text('About Songbook'),
+            subtitle: Text('Free, open-source, and ad-free'),
           ),
         ],
       ),

@@ -19,6 +19,7 @@ class SongbookApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final pureBlack = ref.watch(pureBlackThemeProvider);
 
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
@@ -41,7 +42,7 @@ class SongbookApp extends ConsumerWidget {
           title: 'Songbook',
           debugShowCheckedModeBanner: false,
           theme: buildSongbookTheme(Brightness.light),
-          darkTheme: buildSongbookTheme(Brightness.dark),
+          darkTheme: buildSongbookTheme(Brightness.dark, pureBlack: pureBlack),
           themeMode: themeMode,
           routerConfig: router,
         ),

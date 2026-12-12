@@ -155,10 +155,13 @@ class LibraryController extends Notifier<LibraryState> {
       clearSyncError: true,
     );
 
-    // Keep MaterialApp ThemeMode aligned with persisted settings.
+    // Keep MaterialApp ThemeMode & AMOLED state aligned with persisted settings.
     ref
         .read(themeModeProvider.notifier)
         .syncFromPreference(loadedSettings.colorScheme);
+    ref
+        .read(pureBlackThemeProvider.notifier)
+        .setPureBlack(loadedSettings.pureBlackDarkTheme);
   }
 
   Future<CatalogSyncResult?> syncCatalog({bool forceFull = false}) async {
@@ -193,6 +196,9 @@ class LibraryController extends Notifier<LibraryState> {
   Future<void> updateSettings(AppSettings next) async {
     state = state.copyWith(settings: next);
     ref.read(themeModeProvider.notifier).syncFromPreference(next.colorScheme);
+    ref
+        .read(pureBlackThemeProvider.notifier)
+        .setPureBlack(next.pureBlackDarkTheme);
     await ref.read(userDataStoreProvider).saveSettings(next);
   }
 

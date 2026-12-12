@@ -82,56 +82,144 @@ class SongListTile extends ConsumerWidget {
   }
 
   Widget? _buildSubtitle(BuildContext context) {
-    final parts = <String>[
+    final textParts = <String>[
       if (item.artistDisplay.isNotEmpty) item.artistDisplay,
       if (item.languages.isNotEmpty) item.languages.join('/').toUpperCase(),
-      if (item.isCustom) 'My song',
-      if (item.hasTabs) 'TAB',
     ];
-    if (parts.isEmpty) return null;
-    return Text(
-      parts.join(' · '),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+    final badges = <String>[
+      if (item.primaryKey != null) item.primaryKey!,
+      if (item.tempoBpm != null && item.tempoBpm! > 0) '${item.tempoBpm} BPM',
+      if (item.capo != null && item.capo! > 0) 'Capo ${item.capo}',
+      if (item.hasTabs) 'TAB',
+      if (item.isCustom) 'My song',
+    ];
+    if (textParts.isEmpty && badges.isEmpty) return null;
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final badgeStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+      fontSize: 10,
+      height: 1.1,
+    );
+
+    if (badges.isEmpty) {
+      return Text(
+        textParts.join(' · '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (textParts.isNotEmpty)
+          Text(
+            textParts.join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        Padding(
+          padding: EdgeInsets.only(top: textParts.isNotEmpty ? 3 : 0),
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 2,
+            children: [
+              for (final badge in badges)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(badge, style: badgeStyle),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
-class LanguageFilterBar extends ConsumerWidget {
-  const LanguageFilterBar({super.key});
+Future<void> showLanguageFilterSheet(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) {
+      return Consumer(
+        builder: (context, ref, _) {
+          final library = ref.watch(libraryControllerProvider);
+          final languages = CatalogSearchEngine.extractAvailableLanguages(
+            library.allItems,
+          );
+          final excluded = library.excludedLanguages;
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final library = ref.watch(libraryControllerProvider);
-    final languages = CatalogSearchEngine.extractAvailableLanguages(
-      library.allItems,
-    );
-    if (languages.isEmpty) return const SizedBox.shrink();
-
-    final excluded = library.excludedLanguages;
-    return SizedBox(
-      height: 48,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        children: [
-          for (final code in languages)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilterChip(
-                label: Text(code.toUpperCase()),
-                selected: !excluded.contains(code),
-                onSelected: (_) => unawaited(
-                  ref
-                      .read(libraryControllerProvider.notifier)
-                      .toggleLanguageExclusion(code),
-                ),
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Filter by language',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      if (excluded.isNotEmpty)
+                        TextButton(
+                          onPressed: () => unawaited(
+                            ref
+                                .read(libraryControllerProvider.notifier)
+                                .updateSettings(
+                                  library.settings.copyWith(
+                                    excludedLanguages: const [],
+                                  ),
+                                ),
+                          ),
+                          child: const Text('Show all'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (languages.isEmpty)
+                    const Text('No language metadata available.')
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final code in languages)
+                          FilterChip(
+                            label: Text(code.toUpperCase()),
+                            selected: !excluded.contains(code),
+                            onSelected: (_) => unawaited(
+                              ref
+                                  .read(libraryControllerProvider.notifier)
+                                  .toggleLanguageExclusion(code),
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
               ),
             ),
-        ],
-      ),
-    );
-  }
+          );
+        },
+      );
+    },
+  );
 }
 
 Future<void> showSongContextMenu(
@@ -164,7 +252,7 @@ Future<void> showSongContextMenu(
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.play_arrow_outlined),
-              title: const Text('Open song'),
+              title: const Text('Open'),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(openSong(context, ref, item.ref));
@@ -173,7 +261,7 @@ Future<void> showSongContextMenu(
             ListTile(
               leading: Icon(isFav ? Icons.star : Icons.star_outline),
               title: Text(
-                isFav ? 'Remove from Favourites' : 'Add to Favourites',
+                isFav ? 'Remove from favourites' : 'Add to favourites',
               ),
               onTap: () {
                 Navigator.of(sheetContext).pop();
@@ -195,7 +283,7 @@ Future<void> showSongContextMenu(
             if (item.publicSong != null)
               ListTile(
                 leading: const Icon(Icons.copy_outlined),
-                title: const Text('Copy to My Songs'),
+                title: const Text('Save a personal copy'),
                 onTap: () async {
                   Navigator.of(sheetContext).pop();
                   await ref
@@ -204,7 +292,7 @@ Future<void> showSongContextMenu(
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('Copied "${item.title}" to My Songs'),
+                        content: Text('Saved "${item.title}" to My Songs'),
                       ),
                     );
                   }
@@ -212,7 +300,7 @@ Future<void> showSongContextMenu(
               ),
             ListTile(
               leading: const Icon(Icons.info_outline),
-              title: const Text('Song details'),
+              title: const Text('Song info'),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(showSongDetailsDialog(context, item));
@@ -250,7 +338,9 @@ Future<void> showAddToPlaylistDialog(
                             (s) => s.storageKey == songRef.storageKey,
                           ),
                           title: Text(pl.name),
-                          subtitle: Text('${pl.songs.length} songs'),
+                          subtitle: Text(
+                            '${pl.songs.length} song${pl.songs.length == 1 ? '' : 's'}',
+                          ),
                           onChanged: (_) => unawaited(
                             ref
                                 .read(libraryControllerProvider.notifier)
@@ -366,7 +456,7 @@ Future<void> showSongDetailsDialog(
     builder: (dialogContext) {
       return AlertDialog(
         scrollable: true,
-        title: const Text('Song details'),
+        title: const Text('Song info'),
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,

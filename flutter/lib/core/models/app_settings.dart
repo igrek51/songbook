@@ -8,6 +8,7 @@ class AppSettings {
     this.appLanguage = '',
     this.chordsNotation = ChordsNotation.english,
     this.colorScheme = ColorSchemePreference.dark,
+    this.pureBlackDarkTheme = false,
     this.chordsInstrument = ChordsInstrument.guitar,
     this.chordsDisplayStyle = ChordsDisplayStyle.chordsAbove,
     this.chordDiagramStyle = ChordDiagramStyle.vertical,
@@ -50,6 +51,7 @@ class AppSettings {
   final String appLanguage;
   final ChordsNotation chordsNotation;
   final ColorSchemePreference colorScheme;
+  final bool pureBlackDarkTheme;
   final ChordsInstrument chordsInstrument;
   final ChordsDisplayStyle chordsDisplayStyle;
   final ChordDiagramStyle chordDiagramStyle;
@@ -88,6 +90,7 @@ class AppSettings {
     String? appLanguage,
     ChordsNotation? chordsNotation,
     ColorSchemePreference? colorScheme,
+    bool? pureBlackDarkTheme,
     ChordsInstrument? chordsInstrument,
     ChordsDisplayStyle? chordsDisplayStyle,
     ChordDiagramStyle? chordDiagramStyle,
@@ -127,6 +130,7 @@ class AppSettings {
       appLanguage: appLanguage ?? this.appLanguage,
       chordsNotation: chordsNotation ?? this.chordsNotation,
       colorScheme: colorScheme ?? this.colorScheme,
+      pureBlackDarkTheme: pureBlackDarkTheme ?? this.pureBlackDarkTheme,
       chordsInstrument: chordsInstrument ?? this.chordsInstrument,
       chordsDisplayStyle: chordsDisplayStyle ?? this.chordsDisplayStyle,
       chordDiagramStyle: chordDiagramStyle ?? this.chordDiagramStyle,
@@ -195,6 +199,7 @@ class AppSettings {
       colorScheme: ColorSchemePreference.fromId(
         (json['color_scheme_id'] as num?)?.toInt(),
       ),
+      pureBlackDarkTheme: (json['pure_black_dark_theme'] as bool?) ?? false,
       chordsInstrument: ChordsInstrument.fromId(
         (json['chords_instrument_id'] as num?)?.toInt(),
       ),
@@ -267,6 +272,7 @@ class AppSettings {
     'app_language': appLanguage,
     'chords_notation_id': chordsNotation.id,
     'color_scheme_id': colorScheme.id,
+    'pure_black_dark_theme': pureBlackDarkTheme,
     'chords_instrument_id': chordsInstrument.id,
     'chords_display_style_id': chordsDisplayStyle.id,
     'chord_diagram_style_id': chordDiagramStyle.id,
@@ -311,6 +317,7 @@ class AppSettings {
           appLanguage == other.appLanguage &&
           chordsNotation == other.chordsNotation &&
           colorScheme == other.colorScheme &&
+          pureBlackDarkTheme == other.pureBlackDarkTheme &&
           chordsInstrument == other.chordsInstrument &&
           chordsDisplayStyle == other.chordsDisplayStyle &&
           chordDiagramStyle == other.chordDiagramStyle &&
@@ -351,6 +358,7 @@ class AppSettings {
     appLanguage,
     chordsNotation,
     colorScheme,
+    pureBlackDarkTheme,
     chordsInstrument,
     chordsDisplayStyle,
     chordDiagramStyle,

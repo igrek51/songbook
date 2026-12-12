@@ -67,4 +67,5 @@ Legacy Android v1 targets remain unchanged (`make build`, `make test`).
 - Keep `core/chords/` pure Dart so every chord parser/transposer/arranger test runs in milliseconds without a widget tree.
 - Use `package:material_ui/material_ui.dart` (Flutter 3.50+ replaces deprecated `package:flutter/material.dart`).
 - Follow `flutter/analysis_options.yaml` strictly (single quotes, `prefer_const_constructors`, `strict-casts`, `unawaited_futures`).
+- **UI copy & modern UX:** Actively improve phrasing in UI strings and docs so labels, empty states, dialogs, and help text sound clear, concise, and natural rather than repeating legacy v1 wording. Reasonable modern Material 3 UX improvements are encouraged whenever they make flows cleaner without adding bloat; never leak internal phase/dev jargon into user-facing text.
 - Add unit/widget tests alongside every task and capture updated screenshots for UI changes.

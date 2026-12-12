@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/catalog/library_controller.dart';
 import '../features/catalog/song_actions.dart';
 import 'router.dart';
 
@@ -42,6 +43,11 @@ const List<_PrimaryTab> _primaryTabs = [
     icon: Icons.new_releases_outlined,
     selectedIcon: Icons.new_releases,
   ),
+  _PrimaryTab(
+    label: 'My Songs',
+    icon: Icons.library_music_outlined,
+    selectedIcon: Icons.library_music,
+  ),
 ];
 
 class _DrawerEntry {
@@ -61,11 +67,6 @@ const List<_DrawerEntry> _libraryEntries = [
     label: 'Playlists',
     icon: Icons.queue_music_outlined,
     route: AppRoutes.playlists,
-  ),
-  _DrawerEntry(
-    label: 'My Songs',
-    icon: Icons.library_music_outlined,
-    route: AppRoutes.customSongs,
   ),
   _DrawerEntry(
     label: 'Favourites',
@@ -124,11 +125,27 @@ class SongbookAppShell extends ConsumerWidget {
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= kWideLayoutBreakpoint;
     final currentTab = _primaryTabs[navigationShell.currentIndex];
+    final showLangFilter =
+        navigationShell.currentIndex == 0 || navigationShell.currentIndex == 2;
+    final excludedCount = ref.watch(
+      libraryControllerProvider.select((s) => s.excludedLanguages.length),
+    );
 
     return Scaffold(
       appBar: AppBar(
         title: Text('Songbook · ${currentTab.label}'),
         actions: [
+          if (showLangFilter)
+            IconButton(
+              tooltip: 'Filter languages',
+              icon: Badge(
+                isLabelVisible: excludedCount > 0,
+                label: Text('$excludedCount'),
+                child: const Icon(Icons.filter_list),
+              ),
+              onPressed: () =>
+                  unawaited(showLanguageFilterSheet(context, ref)),
+            ),
           IconButton(
             tooltip: 'Random song',
             icon: const Icon(Icons.shuffle),
@@ -218,7 +235,7 @@ class SongbookDrawer extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                       Text(
-                        'v2 · Flutter',
+                        'Lyrics & Chords',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),

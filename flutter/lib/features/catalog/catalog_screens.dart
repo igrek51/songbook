@@ -22,35 +22,31 @@ class TopSongsScreen extends ConsumerWidget {
       excludedLanguages: library.excludedLanguages,
     );
 
-    return Column(
-      children: [
-        const LanguageFilterBar(),
-        const Divider(height: 1),
-        Expanded(
-          child: songs.isEmpty
-              ? const Center(
-                  child: Text('No songs visible for the selected languages.'),
-                )
-              : ListView.separated(
-                  key: const PageStorageKey<String>('tab_top_list'),
-                  itemCount: songs.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final item = songs[index];
-                    return SongListTile(
-                      item: item,
-                      leading: CircleAvatar(
-                        radius: 16,
-                        child: Text(
-                          '${index + 1}',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
+    if (songs.isEmpty) {
+      return const _EmptyLibraryView(
+        icon: Icons.filter_list_off,
+        title: 'No songs shown',
+        subtitle: 'Tap the language filter icon above to include more languages.',
+      );
+    }
+
+    return ListView.separated(
+      key: const PageStorageKey<String>('tab_top_list'),
+      itemCount: songs.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final item = songs[index];
+        return SongListTile(
+          item: item,
+          leading: CircleAvatar(
+            radius: 16,
+            child: Text(
+              '${index + 1}',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -307,39 +303,36 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
       }
     }
 
-    return Column(
-      children: [
-        const LanguageFilterBar(),
-        const Divider(height: 1),
-        Expanded(
-          child: groups.isEmpty
-              ? const Center(child: Text('No artists available.'))
-              : ListView.separated(
-                  key: const PageStorageKey<String>('tab_artists_list'),
-                  itemCount: groups.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final group = groups[index];
-                    final initial = group.name.isNotEmpty
-                        ? group.name.substring(0, 1).toUpperCase()
-                        : '?';
-                    return ListTile(
-                      leading: CircleAvatar(
-                        radius: 16,
-                        child: Text(initial),
-                      ),
-                      title: Text(group.name),
-                      trailing: Text(
-                        '${group.songs.length}',
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                      onTap: () =>
-                          setState(() => _selectedArtist = group.name),
-                    );
-                  },
-                ),
-        ),
-      ],
+    if (groups.isEmpty) {
+      return const _EmptyLibraryView(
+        icon: Icons.people_outline,
+        title: 'No artists shown',
+        subtitle: 'Tap the language filter icon above to include more languages.',
+      );
+    }
+
+    return ListView.separated(
+      key: const PageStorageKey<String>('tab_artists_list'),
+      itemCount: groups.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final group = groups[index];
+        final initial = group.name.isNotEmpty
+            ? group.name.substring(0, 1).toUpperCase()
+            : '?';
+        return ListTile(
+          leading: CircleAvatar(
+            radius: 16,
+            child: Text(initial),
+          ),
+          title: Text(group.name),
+          trailing: Text(
+            '${group.songs.length}',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+          onTap: () => setState(() => _selectedArtist = group.name),
+        );
+      },
     );
   }
 }
@@ -373,12 +366,12 @@ class LatestSongsScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Catalog v${sync.catalogVersion} · rev ${sync.lastRevision}',
+                        'Song Catalog v${sync.catalogVersion}',
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                       Text(
                         library.syncError ??
-                            '${library.publicSongs.length} official songs',
+                            '${library.publicSongs.length} songs · rev ${sync.lastRevision}',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: library.syncError != null
                               ? Theme.of(context).colorScheme.error
@@ -405,7 +398,7 @@ class LatestSongsScreen extends ConsumerWidget {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.sync, size: 18),
-                  label: Text(library.isSyncing ? 'Syncing' : 'Sync'),
+                  label: Text(library.isSyncing ? 'Syncing...' : 'Refresh'),
                 ),
               ],
             ),
@@ -448,8 +441,10 @@ class FavouritesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Favourites')),
       body: favs.isEmpty
-          ? const Center(
-              child: Text('No favourite songs yet. Star a song to add it here.'),
+          ? const _EmptyLibraryView(
+              icon: Icons.star_outline,
+              title: 'No favourites yet',
+              subtitle: 'Tap the star on any song to keep it handy here.',
             )
           : ListView.separated(
               itemCount: favs.length,
@@ -503,7 +498,11 @@ class OpenHistoryScreen extends ConsumerWidget {
         ],
       ),
       body: history.isEmpty
-          ? const Center(child: Text('Recently opened songs appear here.'))
+          ? const _EmptyLibraryView(
+              icon: Icons.history,
+              title: 'No recent songs',
+              subtitle: 'Songs you open will appear here for quick access.',
+            )
           : ListView.separated(
               itemCount: history.length,
               separatorBuilder: (_, _) => const Divider(height: 1),
@@ -519,6 +518,44 @@ class OpenHistoryScreen extends ConsumerWidget {
                 );
               },
             ),
+    );
+  }
+}
+
+class _EmptyLibraryView extends StatelessWidget {
+  const _EmptyLibraryView({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 48, color: theme.colorScheme.outline),
+            const SizedBox(height: 12),
+            Text(title, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

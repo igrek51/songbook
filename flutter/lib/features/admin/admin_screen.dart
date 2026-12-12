@@ -11,7 +11,7 @@ class AdminScreen extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'Scoped X-Auth-Token admin panel (proposals diff, catalog CRUD, feedback replies) arrives in Phase 8.',
+            'Sign in with an admin token to review song proposals, edit the catalog, and reply to feedback.',
             textAlign: TextAlign.center,
           ),
         ),

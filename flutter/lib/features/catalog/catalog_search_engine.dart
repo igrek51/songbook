@@ -18,6 +18,9 @@ class SongListItem {
     required this.hasTabs,
     required this.hasStrumming,
     required this.searchableLyrics,
+    this.primaryKey,
+    this.tempoBpm,
+    this.capo,
     this.rank,
     this.updatedAtMs = 0,
     this.publicSong,
@@ -30,6 +33,7 @@ class SongListItem {
     var hasTabs = false;
     var hasStrumming = false;
     final lyricsBuf = StringBuffer();
+    final defaultVer = song.defaultVersion;
 
     for (final v in song.versions) {
       if (v.language != null && v.language!.trim().isNotEmpty) {
@@ -54,6 +58,10 @@ class SongListItem {
       }
     }
 
+    final primaryKey = defaultVer?.key?.trim().isNotEmpty == true
+        ? defaultVer!.key!.trim()
+        : (keys.isNotEmpty ? keys.first : null);
+
     return SongListItem._(
       ref: SongRef(
         songId: song.id,
@@ -69,6 +77,9 @@ class SongListItem {
       hasTabs: hasTabs,
       hasStrumming: hasStrumming,
       searchableLyrics: lyricsBuf.toString(),
+      primaryKey: primaryKey,
+      tempoBpm: defaultVer?.tempoBpm,
+      capo: defaultVer?.capo,
       rank: song.rank,
       updatedAtMs: song.updatedAt?.millisecondsSinceEpoch ?? 0,
       publicSong: song,
@@ -98,6 +109,9 @@ class SongListItem {
       hasTabs: hasTabs,
       hasStrumming: hasStrumming,
       searchableLyrics: song.content,
+      primaryKey: key != null && key.isNotEmpty ? key : null,
+      tempoBpm: song.tempoBpm,
+      capo: (song.metadata['capo'] as num?)?.toInt(),
       rank: null,
       updatedAtMs: song.updateTimeMs,
       customSong: song,
@@ -114,6 +128,9 @@ class SongListItem {
   final bool hasTabs;
   final bool hasStrumming;
   final String searchableLyrics;
+  final String? primaryKey;
+  final int? tempoBpm;
+  final int? capo;
   final double? rank;
   final int updatedAtMs;
   final Song? publicSong;

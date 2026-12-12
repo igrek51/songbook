@@ -8,8 +8,8 @@ class SongCastScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final subtitle = roomCode == null
-        ? 'Live raw-WebSocket SongCast and shared playlist queues arrive in Phase 7.'
-        : 'Deep-linked to SongCast room #$roomCode (wired in Phase 7).';
+        ? 'Share live songs and playlists with friends in real time.'
+        : 'Ready to join SongCast room #$roomCode.';
     return Scaffold(
       appBar: AppBar(title: const Text('SongCast')),
       body: Center(

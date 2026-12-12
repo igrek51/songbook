@@ -57,7 +57,12 @@ Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
             language: 'en',
             key: 'G',
             content: '[Em]So, so you think you can [G]tell',
-            metadata: const {'chords_notation': 3, 'tabs': 'e|--3--3--|'},
+            metadata: const {
+              'chords_notation': 3,
+              'tabs': 'e|--3--3--|',
+              'tempo_bpm': 62,
+              'capo': 2,
+            },
           ),
         ],
       ),
@@ -148,24 +153,39 @@ Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
 }
 
 void main() {
-  testWidgets('Top tab displays ranked songs and toggles dynamic language chips', (
-    tester,
-  ) async {
-    await _pumpCatalogApp(tester);
+  testWidgets(
+    'Top tab displays ranked songs, metadata badges, and top-bar language filter sheet',
+    (tester) async {
+      await _pumpCatalogApp(tester);
 
-    expect(find.text('Wish You Were Here'), findsOneWidget);
-    expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
-    expect(find.widgetWithText(FilterChip, 'EN'), findsOneWidget);
-    expect(find.widgetWithText(FilterChip, 'PL'), findsOneWidget);
-    expect(find.widgetWithText(FilterChip, 'DE'), findsOneWidget);
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
+      // Inline metadata badges on song rows.
+      expect(find.text('G'), findsOneWidget);
+      expect(find.text('62 BPM'), findsOneWidget);
+      expect(find.text('Capo 2'), findsOneWidget);
+      expect(find.text('TAB'), findsOneWidget);
 
-    // Exclude EN language dynamically.
-    await tester.tap(find.widgetWithText(FilterChip, 'EN'));
-    await tester.pumpAndSettle();
+      // Open language filter sheet from top-bar button.
+      await tester.tap(find.byTooltip('Filter languages'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Wish You Were Here'), findsNothing);
-    expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
-  });
+      expect(find.widgetWithText(FilterChip, 'EN'), findsOneWidget);
+      expect(find.widgetWithText(FilterChip, 'PL'), findsOneWidget);
+      expect(find.widgetWithText(FilterChip, 'DE'), findsOneWidget);
+
+      // Exclude EN language dynamically.
+      await tester.tap(find.widgetWithText(FilterChip, 'EN'));
+      await tester.pumpAndSettle();
+
+      // Dismiss bottom sheet.
+      Navigator.of(tester.element(find.text('Filter by language'))).pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Wish You Were Here'), findsNothing);
+      expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
+    },
+  );
 
   testWidgets('Search folds Polish diacritics and supports Tabs filter', (
     tester,
@@ -220,7 +240,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Transpose: +1'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Add favourite'));
+    await tester.tap(find.byTooltip('Add to favourites'));
     await tester.pumpAndSettle();
 
     final userStore = DriftUserDataStore(db);

@@ -11,7 +11,7 @@ class FeedbackInboxScreen extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'Two-way feedback inbox threads arrive in Phase 8.',
+            'Send feedback and read replies right inside Songbook.',
             textAlign: TextAlign.center,
           ),
         ),

@@ -90,7 +90,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: isFav ? 'Remove favourite' : 'Add favourite',
+            tooltip: isFav ? 'Remove from favourites' : 'Add to favourites',
             icon: Icon(isFav ? Icons.star : Icons.star_outline),
             onPressed: () => unawaited(
               ref
@@ -99,7 +99,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             ),
           ),
           IconButton(
-            tooltip: 'Song details',
+            tooltip: 'Song info',
             icon: const Icon(Icons.info_outline),
             onPressed: () => unawaited(showSongDetailsDialog(context, item)),
           ),

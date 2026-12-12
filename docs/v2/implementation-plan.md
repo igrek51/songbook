@@ -2,7 +2,7 @@
 
 > **Status:** Approved Plan v2 (all decisions confirmed in [Section 7](#7-confirmed-decisions))
 > **Scope:** Flutter rewrite in `flutter/`, integration with `songbook-api` v2 (`https://songbook.igrek.dev/api/v2`), PWA deployment at `https://songbook.igrek.dev/app/`, v1 → v2 user data migration, cleanup/debloating, and new v2 features.
-> **Design Principle:** Prioritize minimalism, low maintenance, zero proprietary lock-in (F-Droid friendly), and fast agent/human verifiability (Web + Linux + unit/golden tests first).
+> **Design Principle:** Prioritize minimalism, low maintenance, zero proprietary lock-in (F-Droid friendly), fast agent/human verifiability (Web + Linux + unit/golden tests first), and clear, natural UI copy & modern Material 3 UX.
 
 ---
 
@@ -101,6 +101,19 @@ To publish on F-Droid without friction:
 3. **No binary blobs / secrets in git:** No `.jks` keystores, no `.keystore.properties`, no `google-services.json` in `flutter/`.
 4. **Reproducible builds:** Pin Flutter version (`.fvmrc` or `Makefile` / `pubspec.lock`), no closed-source Gradle repos, clean `flutter/android/app/build.gradle.kts`.
 5. **Fastlane metadata:** Add `fastlane/metadata/android/en-US/` and `pl-PL/` (title, short/full description, changelogs, screenshots) when approaching release.
+
+### 2.4 UI Copy, Phrasing & Confirmed UX Decisions
+- **Improve phrasing across UI strings and docs:** Do not blindly copy legacy Android v1 wording when it sounds awkward, verbose, or overly technical. Write concise, natural, action-oriented labels, clear empty states, and consistent terminology (e.g., *CrossTrack*, *My Songs*, *Song Info*, *SongCast*). Never expose internal developer/phase jargon in user-facing UI.
+- **Thoughtful modern UX upgrades:** Where it makes sense and stays minimal, improve flows for Material 3 and multi-device ergonomics (responsive mobile `NavigationBar` / desktop `NavigationRail`, clear panel titles, helpful empty states with icons and next actions, tactile feedback, and keyboard shortcuts on Web/Desktop).
+- **Confirmed UX & Visual Decisions (approved by user):**
+  1. **Primary Navigation (5 tabs):** `Top`, `Search`, `Artists`, `Latest`, `My Songs` in the bottom `NavigationBar` (mobile) / `NavigationRail` (tablet/desktop), with secondary destinations (`Playlists`, `Favourites`, `History`, `SongCast`, `Chord Diagrams`, `Feedback`, `Settings`, `Admin`) in the `NavigationDrawer`.
+  2. **Catalog & Language Filters:** Hide the language filter strip behind a top-bar **Language filter** icon button (with active badge/sheet) on `Top` and `Artists` to save vertical space; show subtle inline metadata badges (key, tempo, capo, `TAB`) on song list rows.
+  3. **Song Preview Top Bar:** Clean top bar with 3-4 customizable quick-action icons (Transpose, Autoscroll, Chords, Quick Settings) + overflow menu for remaining actions.
+  4. **Quick Action Panels:** Docked non-blocking bottom bar for **Transpose** and **Autoscroll** (keeping lyrics scrollable above it); modal bottom sheets for **Quick Settings** and **Chord Diagrams**.
+  5. **Vector Chord Diagrams:** Vertical fretboard default (nut at top) with toggle to Horizontal; opened via a dedicated sheet listing all unique chords in the song, plus tapping any chord directly in the lyrics.
+  6. **Strumming Pattern Player:** Compact collapsible pill/bar under the Song Preview top bar (only shown when a song defines a strumming pattern) with a Play/Stop toggle driving a visual beat bar + synthesized click/strum audio.
+  7. **Theme & Colors:** Dark-first Material 3 (deep slate/indigo surface, crisp white lyrics, warm coral/red chords) + Light mode + optional **Pure Black (AMOLED)** dark-theme toggle in Settings.
+  8. **Interactive UX sign-off:** Ask the user via structured options before introducing major UI/UX changes in upcoming phases (e.g., Editor, CrossTrack, SongCast, Backups, Settings, Admin).
 
 ---
 

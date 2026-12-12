@@ -24,14 +24,35 @@ final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
   ThemeModeNotifier.new,
 );
 
-ThemeData buildSongbookTheme(Brightness brightness) {
-  final colorScheme = ColorScheme.fromSeed(
+class PureBlackThemeNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setPureBlack(bool enabled) => state = enabled;
+}
+
+final pureBlackThemeProvider =
+    NotifierProvider<PureBlackThemeNotifier, bool>(PureBlackThemeNotifier.new);
+
+ThemeData buildSongbookTheme(Brightness brightness, {bool pureBlack = false}) {
+  final baseScheme = ColorScheme.fromSeed(
     seedColor: songbookSeedColor,
     brightness: brightness,
   );
+  final useAmoled = brightness == Brightness.dark && pureBlack;
+  final colorScheme = useAmoled
+      ? baseScheme.copyWith(
+          surface: Colors.black,
+          surfaceContainerLowest: Colors.black,
+          surfaceContainerLow: const Color(0xFF0A0A0D),
+          surfaceContainer: const Color(0xFF101218),
+        )
+      : baseScheme;
+
   return ThemeData(
     useMaterial3: true,
     colorScheme: colorScheme,
+    scaffoldBackgroundColor: useAmoled ? Colors.black : null,
     fontFamily: 'Roboto',
     appBarTheme: AppBarTheme(
       centerTitle: false,
