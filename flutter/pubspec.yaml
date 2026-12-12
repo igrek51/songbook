@@ -21,6 +21,7 @@ dependencies:
   archive: ^4.7.1
   uuid: ^4.7.0
   path_provider: ^2.1.6
+  dio: ^5.11.1
 
 dev_dependencies:
   flutter_test:
@@ -31,6 +32,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/seed/catalog.json.gz
   fonts:
     - family: Roboto
       fonts:

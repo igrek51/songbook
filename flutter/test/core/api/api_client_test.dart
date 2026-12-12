@@ -1,0 +1,151 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:songbook/core/api/api_client.dart';
+import 'package:songbook/core/api/api_exception.dart';
+import 'package:songbook/core/storage/device_identity_service.dart';
+import 'package:songbook/platform/secure_kv.dart';
+
+class _FakeHttpAdapter implements HttpClientAdapter {
+  _FakeHttpAdapter(this.handler);
+
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+  final List<RequestOptions> requests = [];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    requests.add(options);
+    return handler(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _jsonResponse(Object payload, {int statusCode = 200}) {
+  return ResponseBody.fromString(
+    jsonEncode(payload),
+    statusCode,
+    headers: const {
+      Headers.contentTypeHeader: ['application/json; charset=utf-8'],
+    },
+  );
+}
+
+void main() {
+  late InMemorySecureKvStore kv;
+  late DeviceIdentityService identity;
+
+  setUp(() async {
+    kv = InMemorySecureKvStore();
+    identity = DeviceIdentityService(kv);
+    await identity.setDeviceId('0123456789abcdef0123456789abcdef');
+    await identity.setAdminToken('secret_admin_token_xyz');
+  });
+
+  test('injects X-Songbook-Device-Id and scoped X-Auth-Token accurately', () async {
+    final adapter = _FakeHttpAdapter((_) async => _jsonResponse({'ok': true}));
+    final dio = createSongbookDio(
+      identityService: identity,
+      httpClientAdapter: adapter,
+    );
+
+    // Public catalog GET omits device & admin headers.
+    await dio.get<Object?>('/catalog/manifest');
+    expect(
+      adapter.requests.last.headers.containsKey('X-Songbook-Device-Id'),
+      isFalse,
+    );
+    expect(adapter.requests.last.headers.containsKey('X-Auth-Token'), isFalse);
+
+    // User endpoint includes device ID only.
+    await dio.get<Object?>('/accounts/me');
+    expect(
+      adapter.requests.last.headers['X-Songbook-Device-Id'],
+      '0123456789abcdef0123456789abcdef',
+    );
+    expect(adapter.requests.last.headers.containsKey('X-Auth-Token'), isFalse);
+
+    // Admin endpoint includes both device ID and admin token.
+    await dio.get<Object?>('/admin/me');
+    expect(
+      adapter.requests.last.headers['X-Auth-Token'],
+      'secret_admin_token_xyz',
+    );
+  });
+
+  test('parses 410 resync_required and 429 rate_limited into ApiException', () async {
+    final adapter = _FakeHttpAdapter((options) async {
+      if (options.path == '/catalog/changes') {
+        return _jsonResponse(
+          {
+            'error': 'Revision too old',
+            'type': 'ResyncRequired',
+            'code': 'resync_required',
+          },
+          statusCode: 410,
+        );
+      }
+      return _jsonResponse(
+        {
+          'error': 'Too many requests',
+          'type': 'RateLimited',
+          'code': 'rate_limited',
+        },
+        statusCode: 429,
+      );
+    });
+    final dio = createSongbookDio(
+      identityService: identity,
+      httpClientAdapter: adapter,
+    );
+
+    await expectLater(
+      () => runApiRequest(() => dio.get<Object?>('/catalog/changes')),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 410)
+            .having((e) => e.isResyncRequired, 'isResyncRequired', isTrue),
+      ),
+    );
+
+    await expectLater(
+      () => runApiRequest(() => dio.post<Object?>('/proposals')),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 429)
+            .having((e) => e.isRateLimited, 'isRateLimited', isTrue),
+      ),
+    );
+  });
+
+  test('translates network connection failure into network_error ApiException', () async {
+    final adapter = _FakeHttpAdapter((options) async {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'offline',
+      );
+    });
+    final dio = createSongbookDio(
+      identityService: identity,
+      httpClientAdapter: adapter,
+    );
+
+    await expectLater(
+      () => runApiRequest(() => dio.get<Object?>('/catalog/manifest')),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.isNetworkError,
+          'isNetworkError',
+          isTrue,
+        ),
+      ),
+    );
+  });
+}

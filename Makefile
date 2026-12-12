@@ -1,6 +1,6 @@
 .PHONY: setup build test install app list-emulators start-emulator run-emulator \
 	fl-get fl-codegen fl-analyze fl-test fl-test-golden fl-web-run fl-web-build fl-web-serve \
-	fl-web-screenshots fl-linux-run fl-linux-build fl-apk-debug fl-apk-release \
+	fl-web-screenshots fl-seed-catalog fl-linux-run fl-linux-build fl-apk-debug fl-apk-release \
 	fl-android-run fl-android-run-debug fl-clean
 
 FLUTTER_DIR := flutter
@@ -87,6 +87,9 @@ fl-web-serve: fl-web-build
 
 fl-web-screenshots: fl-web-build
 	python3 scripts/web_screenshots.py
+
+fl-seed-catalog:
+	python3 scripts/generate_seed.py
 
 fl-linux-run:
 	cd $(FLUTTER_DIR) && $(FLUTTER) run -d linux
