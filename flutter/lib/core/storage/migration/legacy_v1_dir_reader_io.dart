@@ -1,0 +1,24 @@
+import 'dart:io';
+
+import 'legacy_v1_migrator.dart';
+
+/// Reads Android v1 internal JSON files (and their `.write.bak` mirrors) from
+/// [directoryPath] (e.g. `/data/data/igrek.songbook/files`).
+Future<Map<String, String>> readLegacyV1FilesFromDirectory(
+  String directoryPath,
+) async {
+  final dir = Directory(directoryPath);
+  if (!dir.existsSync()) return const {};
+
+  final result = <String, String>{};
+  for (final filename in LegacyV1Migrator.knownFilenames) {
+    for (final candidate in [filename, '$filename.write.bak']) {
+      final file = File('${dir.path}${Platform.pathSeparator}$candidate');
+      if (file.existsSync()) {
+        final content = await file.readAsString();
+        result[candidate] = content;
+      }
+    }
+  }
+  return result;
+}

@@ -1,5 +1,5 @@
 .PHONY: setup build test install app list-emulators start-emulator run-emulator \
-	fl-get fl-analyze fl-test fl-test-golden fl-web-run fl-web-build fl-web-serve \
+	fl-get fl-codegen fl-analyze fl-test fl-test-golden fl-web-run fl-web-build fl-web-serve \
 	fl-web-screenshots fl-linux-run fl-linux-build fl-apk-debug fl-apk-release \
 	fl-android-run fl-android-run-debug fl-clean
 
@@ -55,6 +55,9 @@ run-emulator: build install-apk
 
 fl-get:
 	cd $(FLUTTER_DIR) && $(FLUTTER) pub get
+
+fl-codegen:
+	cd $(FLUTTER_DIR) && dart run build_runner build
 
 fl-analyze:
 	cd $(FLUTTER_DIR) && dart analyze --fatal-infos

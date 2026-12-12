@@ -1,0 +1,549 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+
+import '../../models/models.dart';
+import '../user_data_store.dart';
+import 'songbook_database.dart';
+
+const String _settingsKey = 'app_settings';
+const String _settingsBackupKey = 'app_settings_backup';
+const String _crossTrackSyncKey = 'cross_track_sync_state';
+
+class DriftUserDataStore implements UserDataStore {
+  DriftUserDataStore(this._db);
+
+  final SongbookDatabase _db;
+
+  @override
+  Future<List<CustomSong>> getCustomSongs() async {
+    final rows = await _db.select(_db.customSongsTable).get();
+    return [
+      for (final row in rows)
+        CustomSong.fromJson(_decodeMap(row.payloadJson)),
+    ];
+  }
+
+  @override
+  Future<CustomSong?> getCustomSongById(String id) async {
+    final row = await (_db.select(
+      _db.customSongsTable,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row == null) return null;
+    return CustomSong.fromJson(_decodeMap(row.payloadJson));
+  }
+
+  @override
+  Future<void> upsertCustomSong(CustomSong song) async {
+    await _db
+        .into(_db.customSongsTable)
+        .insertOnConflictUpdate(_customSongToCompanion(song));
+  }
+
+  @override
+  Future<void> deleteCustomSong(String id) async {
+    await (_db.delete(
+      _db.customSongsTable,
+    )..where((t) => t.id.equals(id))).go();
+  }
+
+  @override
+  Future<CrossTrackSyncState> getCrossTrackSyncState() async {
+    final row = await (_db.select(
+      _db.keyValueStoreTable,
+    )..where((t) => t.key.equals(_crossTrackSyncKey))).getSingleOrNull();
+    if (row == null) return CrossTrackSyncState();
+    return CrossTrackSyncState.fromJson(_decodeMap(row.valueJson));
+  }
+
+  @override
+  Future<void> saveCrossTrackSyncState(CrossTrackSyncState state) async {
+    await _db
+        .into(_db.keyValueStoreTable)
+        .insertOnConflictUpdate(
+          KeyValueStoreTableCompanion.insert(
+            key: _crossTrackSyncKey,
+            valueJson: jsonEncode(state.toJson()),
+          ),
+        );
+  }
+
+  @override
+  Future<List<SongRef>> getFavourites() async {
+    final rows = await (_db.select(
+      _db.favouritesTable,
+    )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).get();
+    return [
+      for (final row in rows)
+        SongRef(
+          songId: row.songId,
+          isCustom: row.isCustom,
+          legacyPublicId: row.legacyPublicId,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> setFavourite(SongRef ref, {required bool isFavourite}) async {
+    if (!isFavourite) {
+      await (_db.delete(
+        _db.favouritesTable,
+      )..where((t) => t.storageKey.equals(ref.storageKey))).go();
+      return;
+    }
+    final existing = await getFavourites();
+    final nextOrder = existing.length;
+    await _db
+        .into(_db.favouritesTable)
+        .insertOnConflictUpdate(
+          FavouritesTableCompanion.insert(
+            storageKey: ref.storageKey,
+            songId: ref.songId,
+            isCustom: ref.isCustom,
+            legacyPublicId: Value(ref.legacyPublicId),
+            sortOrder: Value(nextOrder),
+          ),
+        );
+  }
+
+  @override
+  Future<List<Playlist>> getPlaylists() async {
+    final rows = await (_db.select(
+      _db.playlistsTable,
+    )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).get();
+    return [
+      for (final row in rows)
+        Playlist(
+          id: row.id,
+          name: row.name,
+          songs: _decodeSongRefs(row.songsJson),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> upsertPlaylist(Playlist playlist) async {
+    final existing = await (_db.select(
+      _db.playlistsTable,
+    )..where((t) => t.id.equals(playlist.id))).getSingleOrNull();
+    final sortOrder =
+        existing?.sortOrder ?? (await _db.select(_db.playlistsTable).get()).length;
+    await _db
+        .into(_db.playlistsTable)
+        .insertOnConflictUpdate(
+          PlaylistsTableCompanion.insert(
+            id: playlist.id,
+            name: playlist.name,
+            songsJson: jsonEncode([for (final s in playlist.songs) s.toJson()]),
+            sortOrder: Value(sortOrder),
+          ),
+        );
+  }
+
+  @override
+  Future<void> deletePlaylist(String id) async {
+    await (_db.delete(_db.playlistsTable)..where((t) => t.id.equals(id))).go();
+  }
+
+  @override
+  Future<List<HistoryEntry>> getHistory() async {
+    final rows = await (_db.select(
+      _db.historyTable,
+    )..orderBy([(t) => OrderingTerm.desc(t.timestampMs)])).get();
+    return [
+      for (final row in rows)
+        HistoryEntry(
+          songRef: SongRef(
+            songId: row.songId,
+            isCustom: row.isCustom,
+            legacyPublicId: row.legacyPublicId,
+          ),
+          timestampMs: row.timestampMs,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> recordSongOpen(
+    SongRef ref,
+    int timestampMs, {
+    int maxEntries = 50,
+  }) async {
+    await _db.transaction(() async {
+      await _db
+          .into(_db.historyTable)
+          .insertOnConflictUpdate(
+            HistoryTableCompanion.insert(
+              storageKey: ref.storageKey,
+              songId: ref.songId,
+              isCustom: ref.isCustom,
+              legacyPublicId: Value(ref.legacyPublicId),
+              timestampMs: timestampMs,
+            ),
+          );
+      final all = await (_db.select(
+        _db.historyTable,
+      )..orderBy([(t) => OrderingTerm.desc(t.timestampMs)])).get();
+      if (all.length > maxEntries) {
+        final overflowKeys = all.skip(maxEntries).map((e) => e.storageKey);
+        await (_db.delete(
+          _db.historyTable,
+        )..where((t) => t.storageKey.isIn(overflowKeys))).go();
+      }
+    });
+  }
+
+  @override
+  Future<void> clearHistory() async {
+    await _db.delete(_db.historyTable).go();
+  }
+
+  @override
+  Future<List<SongTweak>> getAllTweaks() async {
+    final rows = await _db.select(_db.songTweaksTable).get();
+    return [
+      for (final row in rows)
+        SongTweak(
+          songRef: SongRef(
+            songId: row.songId,
+            isCustom: row.isCustom,
+            legacyPublicId: row.legacyPublicId,
+          ),
+          transposition: row.transposition,
+          autoscrollSpeed: row.autoscrollSpeed,
+        ),
+    ];
+  }
+
+  @override
+  Future<SongTweak?> getTweak(SongRef ref) async {
+    final row = await (_db.select(
+      _db.songTweaksTable,
+    )..where((t) => t.storageKey.equals(ref.storageKey))).getSingleOrNull();
+    if (row == null) return null;
+    return SongTweak(
+      songRef: SongRef(
+        songId: row.songId,
+        isCustom: row.isCustom,
+        legacyPublicId: row.legacyPublicId,
+      ),
+      transposition: row.transposition,
+      autoscrollSpeed: row.autoscrollSpeed,
+    );
+  }
+
+  @override
+  Future<void> upsertTweak(SongTweak tweak) async {
+    if (tweak.transposition == 0 && tweak.autoscrollSpeed == null) {
+      await (_db.delete(
+        _db.songTweaksTable,
+      )..where((t) => t.storageKey.equals(tweak.songRef.storageKey))).go();
+      return;
+    }
+    await _db
+        .into(_db.songTweaksTable)
+        .insertOnConflictUpdate(
+          SongTweaksTableCompanion.insert(
+            storageKey: tweak.songRef.storageKey,
+            songId: tweak.songRef.songId,
+            isCustom: tweak.songRef.isCustom,
+            legacyPublicId: Value(tweak.songRef.legacyPublicId),
+            transposition: Value(tweak.transposition),
+            autoscrollSpeed: Value(tweak.autoscrollSpeed),
+          ),
+        );
+  }
+
+  @override
+  Future<AppSettings> getSettings() async {
+    for (final key in [_settingsKey, _settingsBackupKey]) {
+      final row = await (_db.select(
+        _db.keyValueStoreTable,
+      )..where((t) => t.key.equals(key))).getSingleOrNull();
+      if (row == null || row.valueJson.isEmpty) continue;
+      try {
+        return AppSettings.fromJson(_decodeMap(row.valueJson));
+      } catch (_) {
+        // Fall back to backup slot if primary slot is malformed.
+      }
+    }
+    return AppSettings();
+  }
+
+  @override
+  Future<void> saveSettings(AppSettings settings) async {
+    final encoded = jsonEncode(settings.toJson());
+    await _db.transaction(() async {
+      await _db
+          .into(_db.keyValueStoreTable)
+          .insertOnConflictUpdate(
+            KeyValueStoreTableCompanion.insert(
+              key: _settingsKey,
+              valueJson: encoded,
+            ),
+          );
+      await _db
+          .into(_db.keyValueStoreTable)
+          .insertOnConflictUpdate(
+            KeyValueStoreTableCompanion.insert(
+              key: _settingsBackupKey,
+              valueJson: encoded,
+            ),
+          );
+    });
+  }
+
+  @override
+  Future<UserDataSnapshot> exportSnapshot() async {
+    return UserDataSnapshot(
+      customSongs: await getCustomSongs(),
+      crossTrackSyncState: await getCrossTrackSyncState(),
+      favourites: await getFavourites(),
+      playlists: await getPlaylists(),
+      history: await getHistory(),
+      tweaks: await getAllTweaks(),
+      settings: await getSettings(),
+    );
+  }
+
+  @override
+  Future<void> importSnapshot(
+    UserDataSnapshot snapshot, {
+    bool replace = true,
+  }) async {
+    await _db.transaction(() async {
+      if (replace) {
+        await _db.delete(_db.customSongsTable).go();
+        await _db.delete(_db.favouritesTable).go();
+        await _db.delete(_db.playlistsTable).go();
+        await _db.delete(_db.historyTable).go();
+        await _db.delete(_db.songTweaksTable).go();
+      }
+
+      if (snapshot.customSongs.isNotEmpty) {
+        await _db.batch((batch) {
+          batch.insertAllOnConflictUpdate(
+            _db.customSongsTable,
+            snapshot.customSongs
+                .map(_customSongToCompanion)
+                .toList(growable: false),
+          );
+        });
+      }
+
+      await saveCrossTrackSyncState(snapshot.crossTrackSyncState);
+
+      if (snapshot.favourites.isNotEmpty) {
+        await _db.batch((batch) {
+          batch.insertAllOnConflictUpdate(_db.favouritesTable, [
+            for (var i = 0; i < snapshot.favourites.length; i++)
+              FavouritesTableCompanion.insert(
+                storageKey: snapshot.favourites[i].storageKey,
+                songId: snapshot.favourites[i].songId,
+                isCustom: snapshot.favourites[i].isCustom,
+                legacyPublicId: Value(snapshot.favourites[i].legacyPublicId),
+                sortOrder: Value(i),
+              ),
+          ]);
+        });
+      }
+
+      if (snapshot.playlists.isNotEmpty) {
+        await _db.batch((batch) {
+          batch.insertAllOnConflictUpdate(_db.playlistsTable, [
+            for (var i = 0; i < snapshot.playlists.length; i++)
+              PlaylistsTableCompanion.insert(
+                id: snapshot.playlists[i].id,
+                name: snapshot.playlists[i].name,
+                songsJson: jsonEncode([
+                  for (final s in snapshot.playlists[i].songs) s.toJson(),
+                ]),
+                sortOrder: Value(i),
+              ),
+          ]);
+        });
+      }
+
+      if (snapshot.history.isNotEmpty) {
+        await _db.batch((batch) {
+          batch.insertAllOnConflictUpdate(_db.historyTable, [
+            for (final entry in snapshot.history)
+              HistoryTableCompanion.insert(
+                storageKey: entry.songRef.storageKey,
+                songId: entry.songRef.songId,
+                isCustom: entry.songRef.isCustom,
+                legacyPublicId: Value(entry.songRef.legacyPublicId),
+                timestampMs: entry.timestampMs,
+              ),
+          ]);
+        });
+      }
+
+      if (snapshot.tweaks.isNotEmpty) {
+        await _db.batch((batch) {
+          batch.insertAllOnConflictUpdate(_db.songTweaksTable, [
+            for (final tweak in snapshot.tweaks)
+              SongTweaksTableCompanion.insert(
+                storageKey: tweak.songRef.storageKey,
+                songId: tweak.songRef.songId,
+                isCustom: tweak.songRef.isCustom,
+                legacyPublicId: Value(tweak.songRef.legacyPublicId),
+                transposition: Value(tweak.transposition),
+                autoscrollSpeed: Value(tweak.autoscrollSpeed),
+              ),
+          ]);
+        });
+      }
+
+      await saveSettings(snapshot.settings);
+    });
+  }
+
+  @override
+  Future<int> remapLegacyPublicSongIds(Map<int, String> legacyIdToUuid) async {
+    if (legacyIdToUuid.isEmpty) return 0;
+    var remappedCount = 0;
+
+    SongRef remapRef(SongRef ref) {
+      if (!ref.needsLegacyRemap) return ref;
+      final uuid = legacyIdToUuid[ref.legacyPublicId!];
+      if (uuid == null) return ref;
+      remappedCount++;
+      return ref.resolveToPublicUuid(uuid);
+    }
+
+    await _db.transaction(() async {
+      // 1. Custom songs originalSongLegacyId -> originalSongId
+      final customSongs = await getCustomSongs();
+      for (final song in customSongs) {
+        if (song.originalSongId == null && song.originalSongLegacyId != null) {
+          final uuid = legacyIdToUuid[song.originalSongLegacyId!];
+          if (uuid != null) {
+            remappedCount++;
+            await upsertCustomSong(song.copyWith(originalSongId: uuid));
+          }
+        }
+      }
+
+      // 2. Favourites
+      final favourites = await getFavourites();
+      final nextFavourites = favourites.map(remapRef).toList(growable: false);
+      if (nextFavourites.any((r) => !favourites.contains(r))) {
+        await _db.delete(_db.favouritesTable).go();
+        await _db.batch((batch) {
+          batch.insertAllOnConflictUpdate(_db.favouritesTable, [
+            for (var i = 0; i < nextFavourites.length; i++)
+              FavouritesTableCompanion.insert(
+                storageKey: nextFavourites[i].storageKey,
+                songId: nextFavourites[i].songId,
+                isCustom: nextFavourites[i].isCustom,
+                legacyPublicId: Value(nextFavourites[i].legacyPublicId),
+                sortOrder: Value(i),
+              ),
+          ]);
+        });
+      }
+
+      // 3. Playlists
+      final playlists = await getPlaylists();
+      for (final playlist in playlists) {
+        var changed = false;
+        final mappedSongs = <SongRef>[];
+        for (final ref in playlist.songs) {
+          final mapped = remapRef(ref);
+          if (mapped != ref) changed = true;
+          mappedSongs.add(mapped);
+        }
+        if (changed) {
+          await upsertPlaylist(playlist.copyWith(songs: mappedSongs));
+        }
+      }
+
+      // 4. History
+      final history = await getHistory();
+      var historyChanged = false;
+      final mappedHistory = <HistoryEntry>[];
+      for (final entry in history) {
+        final mapped = remapRef(entry.songRef);
+        if (mapped != entry.songRef) historyChanged = true;
+        mappedHistory.add(
+          HistoryEntry(songRef: mapped, timestampMs: entry.timestampMs),
+        );
+      }
+      if (historyChanged) {
+        await _db.delete(_db.historyTable).go();
+        await _db.batch((batch) {
+          batch.insertAllOnConflictUpdate(_db.historyTable, [
+            for (final entry in mappedHistory)
+              HistoryTableCompanion.insert(
+                storageKey: entry.songRef.storageKey,
+                songId: entry.songRef.songId,
+                isCustom: entry.songRef.isCustom,
+                legacyPublicId: Value(entry.songRef.legacyPublicId),
+                timestampMs: entry.timestampMs,
+              ),
+          ]);
+        });
+      }
+
+      // 5. Tweaks (transposition + autoscrollSpeed)
+      final tweaks = await getAllTweaks();
+      var tweaksChanged = false;
+      final mappedTweaks = <SongTweak>[];
+      for (final tweak in tweaks) {
+        final mapped = remapRef(tweak.songRef);
+        if (mapped != tweak.songRef) tweaksChanged = true;
+        mappedTweaks.add(tweak.copyWith(songRef: mapped));
+      }
+      if (tweaksChanged) {
+        await _db.delete(_db.songTweaksTable).go();
+        await _db.batch((batch) {
+          batch.insertAllOnConflictUpdate(_db.songTweaksTable, [
+            for (final tweak in mappedTweaks)
+              SongTweaksTableCompanion.insert(
+                storageKey: tweak.songRef.storageKey,
+                songId: tweak.songRef.songId,
+                isCustom: tweak.songRef.isCustom,
+                legacyPublicId: Value(tweak.songRef.legacyPublicId),
+                transposition: Value(tweak.transposition),
+                autoscrollSpeed: Value(tweak.autoscrollSpeed),
+              ),
+          ]);
+        });
+      }
+    });
+
+    return remappedCount;
+  }
+
+  CustomSongsTableCompanion _customSongToCompanion(CustomSong song) {
+    return CustomSongsTableCompanion.insert(
+      id: song.id,
+      title: song.title,
+      artist: Value(song.artist),
+      folder: Value(song.folder),
+      updateTimeMs: Value(song.updateTimeMs),
+      payloadJson: jsonEncode(song.toJson()),
+    );
+  }
+
+  static Map<String, Object?> _decodeMap(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) {
+      return decoded.map((k, v) => MapEntry(k.toString(), v));
+    }
+    throw const FormatException('Expected JSON object');
+  }
+
+  static List<SongRef> _decodeSongRefs(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is List) {
+      return [
+        for (final item in decoded)
+          if (item is Map)
+            SongRef.fromJson(item.map((k, v) => MapEntry(k.toString(), v))),
+      ];
+    }
+    return const [];
+  }
+}

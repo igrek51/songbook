@@ -1,30 +1,25 @@
 import 'dart:io' show Platform;
-import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart' show debugPrint;
-import 'package:window_manager/window_manager.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 
-const Size _phonePresetSize = Size(450, 800);
-const Size _desktopPresetSize = Size(1100, 760);
+const MethodChannel _windowChannel = MethodChannel('dev.igrek.songbook/window');
 
 bool _isDesktopPreset = false;
 
 Future<void> initializeDesktopWindow() async {
-  if (!Platform.isLinux) return;
-  try {
-    final window = WindowManager.instance.getCurrent();
-    window?.setSize(_phonePresetSize.toNative(), false);
-  } catch (e) {
-    debugPrint('Desktop window setup skipped: $e');
-  }
+  // Default Linux dev window size (450x800) and title are set natively in
+  // linux/runner/my_application.cc without any native C++ plugin hooks.
 }
 
 Future<void> toggleDesktopWindowPreset() async {
   if (!Platform.isLinux) return;
   try {
     _isDesktopPreset = !_isDesktopPreset;
-    final target = _isDesktopPreset ? _desktopPresetSize : _phonePresetSize;
-    WindowManager.instance.getCurrent()?.setSize(target.toNative(), false);
+    await _windowChannel.invokeMethod<void>('setSize', <String, int>{
+      'width': _isDesktopPreset ? 1100 : 450,
+      'height': _isDesktopPreset ? 760 : 800,
+    });
   } catch (e) {
     debugPrint('Desktop window toggle skipped: $e');
   }

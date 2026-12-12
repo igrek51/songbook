@@ -1,13 +1,51 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 bool _fontsLoaded = false;
 
+/// Golden comparator with a small pixel-diff tolerance so minor FreeType/Skia
+/// anti-aliasing differences across Ubuntu releases do not flake CI.
+class TolerantGoldenFileComparator extends LocalFileComparator {
+  TolerantGoldenFileComparator(super.testFile, {this.precisionTolerance = 0.01});
+
+  final double precisionTolerance;
+
+  @override
+  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
+    final result = await GoldenFileComparator.compareLists(
+      imageBytes,
+      await getGoldenBytes(golden),
+    );
+    if (!result.passed && result.diffPercent <= precisionTolerance) {
+      debugPrint(
+        'Golden $golden within tolerance: '
+        '${(result.diffPercent * 100).toStringAsFixed(3)}% <= '
+        '${(precisionTolerance * 100).toStringAsFixed(2)}%',
+      );
+      return true;
+    }
+    if (!result.passed) {
+      final error = await generateFailureOutput(result, golden, basedir);
+      throw FlutterError(error);
+    }
+    return true;
+  }
+}
+
 Future<void> loadAppFontsForGoldens() async {
   if (_fontsLoaded) return;
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  final current = goldenFileComparator;
+  if (current is LocalFileComparator &&
+      current is! TolerantGoldenFileComparator) {
+    goldenFileComparator = TolerantGoldenFileComparator(
+      Uri.parse('${current.basedir}app_shell_golden_test.dart'),
+    );
+  }
 
   Future<void> loadFamily(String family, List<String> paths) async {
     final loader = FontLoader(family);
