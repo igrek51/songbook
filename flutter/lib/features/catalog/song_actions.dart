@@ -86,8 +86,13 @@ class SongListTile extends ConsumerWidget {
       if (item.artistDisplay.isNotEmpty) item.artistDisplay,
       if (item.languages.isNotEmpty) item.languages.join('/').toUpperCase(),
     ];
+    final primaryKey = item.primaryKey;
+    final hasValidKey =
+        primaryKey != null &&
+        primaryKey.isNotEmpty &&
+        RegExp(r'^[A-Za-z]').hasMatch(primaryKey);
     final badges = <String>[
-      if (item.primaryKey != null) item.primaryKey!,
+      if (hasValidKey) 'Key $primaryKey',
       if (item.tempoBpm != null && item.tempoBpm! > 0) '${item.tempoBpm} BPM',
       if (item.capo != null && item.capo! > 0) 'Capo ${item.capo}',
       if (item.hasTabs) 'TAB',

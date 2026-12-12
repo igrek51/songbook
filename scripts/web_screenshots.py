@@ -39,6 +39,8 @@ DEFAULT_ROUTES = [
     ("search", "/app/#/search"),
     ("artists", "/app/#/artists"),
     ("latest", "/app/#/latest"),
+    ("my_songs", "/app/#/custom-songs"),
+    ("chord_diagrams", "/app/#/chord-diagrams"),
     ("settings", "/app/#/settings"),
 ]
 

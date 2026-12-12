@@ -206,10 +206,9 @@ enum PreviewTopBarAction {
   final String id;
 
   static const List<PreviewTopBarAction> defaultActions = [
-    PreviewTopBarAction.chordDiagrams,
-    PreviewTopBarAction.favourite,
     PreviewTopBarAction.transpose,
     PreviewTopBarAction.autoscroll,
+    PreviewTopBarAction.chordDiagrams,
     PreviewTopBarAction.quickSettings,
   ];
 

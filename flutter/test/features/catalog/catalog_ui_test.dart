@@ -161,7 +161,7 @@ void main() {
       expect(find.text('Wish You Were Here'), findsOneWidget);
       expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
       // Inline metadata badges on song rows.
-      expect(find.text('G'), findsOneWidget);
+      expect(find.text('Key G'), findsOneWidget);
       expect(find.text('62 BPM'), findsOneWidget);
       expect(find.text('Capo 2'), findsOneWidget);
       expect(find.text('TAB'), findsOneWidget);
@@ -235,17 +235,27 @@ void main() {
     await tester.tap(find.text('Wish You Were Here'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Transpose: +0'), findsOneWidget);
-    await tester.tap(find.byTooltip('Transpose +1'));
+    // Open docked Transpose panel and transpose +1
+    await tester.tap(find.byTooltip('Transpose'));
     await tester.pumpAndSettle();
-    expect(find.text('Transpose: +1'), findsOneWidget);
+    await tester.tap(find.text('+1'));
+    await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Add to favourites'));
+    // Star favourite via overflow menu
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to favourites'));
     await tester.pumpAndSettle();
 
     final userStore = DriftUserDataStore(db);
     expect((await userStore.getFavourites()).single.songId, 'uuid-wish');
     expect((await userStore.getHistory()).single.songRef.songId, 'uuid-wish');
+    expect(
+      (await userStore.getTweak(
+        const SongRef(songId: 'uuid-wish', isCustom: false),
+      ))?.transposition,
+      1,
+    );
   });
 
   testWidgets('Playlists screen handles unavailable songs and PlaylistFill toggles songs', (
