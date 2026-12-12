@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/models.dart';
+import '../shares/share_screens.dart';
 import 'catalog_search_engine.dart';
 import 'library_controller.dart';
 import 'song_actions.dart';
@@ -132,6 +133,13 @@ class PlaylistDetailScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(playlist.name),
         actions: [
+          if (playlist.songs.isNotEmpty)
+            IconButton(
+              tooltip: 'Share playlist',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: () =>
+                  unawaited(showSharePlaylistDialog(context, ref, playlist)),
+            ),
           IconButton(
             tooltip: 'Add songs',
             icon: const Icon(Icons.playlist_add),

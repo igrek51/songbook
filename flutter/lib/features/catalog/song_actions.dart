@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
 import '../../core/models/models.dart';
+import '../shares/share_screens.dart';
 import 'catalog_search_engine.dart';
 import 'library_controller.dart';
 
@@ -316,6 +317,14 @@ Future<void> showSongContextMenu(
                   }
                 },
               ),
+            ListTile(
+              leading: const Icon(Icons.share_outlined),
+              title: const Text('Share link'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                unawaited(showShareSongDialog(context, ref, item));
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: const Text('Song info'),

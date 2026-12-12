@@ -115,7 +115,8 @@ To publish on F-Droid without friction:
   7. **Theme & Colors:** Dark-first Material 3 (deep slate/indigo surface, crisp white lyrics, warm coral/red chords) + Light mode + optional **Pure Black (AMOLED)** dark-theme toggle in Settings.
   8. **My Songs Folders (Phase 6):** File-manager style, showing folders as rows at the top of `My Songs` that drill down into each folder view, with unfiled songs listed below and folder CRUD actions.
   9. **Song Editor & Chord Tools (Phase 6):** Single-page editor with a collapsible Metadata card, monospace lyrics area, and Live Preview toggle (auto side-by-side Edit | Preview on wide desktop screens); compact quick action bar (`[ ]`, Undo/Redo, Detect/Fix, Insert Tab) + a **Tools** bottom sheet with all 11 chord tools; **AI Helper** sheet supporting both zero-config Smart Prompt Builder and optional BYOK Gemini API formatter; compact **CrossTrack** status bar at the top of `My Songs` opening the CrossTrack session sheet.
-  10. **Interactive UX sign-off:** Ask the user via structured options before introducing major UI/UX changes in upcoming phases (SongCast, Backups, Settings, Admin).
+  10. **Sharing & SongCast v2 (Phase 7):** Clean SongCast hub with two prominent cards ("Start a Cast room" / "Join by 6-digit code") + active room dashboard and attached playlist queue; docked non-blocking SongCast bottom bar inside Song Preview with Presenter Prev/Next/scroll-mode or Spectator follow toggles + shared Queue sheet; full-screen shared song/playlist preview with expiry banner and Save action; no separate share-management UI (create & copy links directly); include backend `B1` (`/c/{short_id}` room link redirect) alongside Phase 7.
+  11. **Interactive UX sign-off:** Ask the user via structured options before introducing major UI/UX changes in upcoming phases (Account, Feedback, Backups, Settings, Admin).
 
 ---
 

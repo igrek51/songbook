@@ -1,0 +1,533 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../../core/models/models.dart';
+import '../catalog/catalog_search_engine.dart';
+import '../catalog/library_controller.dart';
+import '../shares/share_service.dart';
+import 'cast_models.dart';
+import 'cast_service.dart';
+
+@immutable
+class CastUiState {
+  const CastUiState({
+    this.status = CastConnectionStatus.disconnected,
+    this.shortId,
+    this.publicMemberId,
+    this.memberName = '',
+    this.session,
+    this.isBusy = false,
+    this.error,
+    this.autoOpenSong = true,
+    this.followScroll = true,
+    this.followTransposition = true,
+    this.scrollMode = CastScrollControl.shareScroll,
+    this.reconnectAttempts = 0,
+  });
+
+  final CastConnectionStatus status;
+  final String? shortId;
+  final String? publicMemberId;
+  final String memberName;
+  final CastSession? session;
+  final bool isBusy;
+  final String? error;
+  final bool autoOpenSong;
+  final bool followScroll;
+  final bool followTransposition;
+  final CastScrollControl scrollMode;
+  final int reconnectAttempts;
+
+  bool get isInRoom => shortId != null && shortId!.isNotEmpty;
+  bool get isPresenter =>
+      session != null &&
+      publicMemberId != null &&
+      session!.isOwner(publicMemberId!);
+  bool get isSpectator => isInRoom && !isPresenter;
+
+  String get shareRoomUrl =>
+      shortId != null ? 'https://songbook.igrek.dev/c/$shortId' : '';
+
+  CastUiState copyWith({
+    CastConnectionStatus? status,
+    String? shortId,
+    bool clearRoom = false,
+    String? publicMemberId,
+    String? memberName,
+    CastSession? session,
+    bool clearSession = false,
+    bool? isBusy,
+    String? error,
+    bool clearError = false,
+    bool? autoOpenSong,
+    bool? followScroll,
+    bool? followTransposition,
+    CastScrollControl? scrollMode,
+    int? reconnectAttempts,
+  }) {
+    return CastUiState(
+      status: status ?? this.status,
+      shortId: clearRoom ? null : (shortId ?? this.shortId),
+      publicMemberId: clearRoom
+          ? null
+          : (publicMemberId ?? this.publicMemberId),
+      memberName: memberName ?? this.memberName,
+      session: clearSession || clearRoom ? null : (session ?? this.session),
+      isBusy: isBusy ?? this.isBusy,
+      error: clearError ? null : (error ?? this.error),
+      autoOpenSong: autoOpenSong ?? this.autoOpenSong,
+      followScroll: followScroll ?? this.followScroll,
+      followTransposition: followTransposition ?? this.followTransposition,
+      scrollMode: scrollMode ?? this.scrollMode,
+      reconnectAttempts: reconnectAttempts ?? this.reconnectAttempts,
+    );
+  }
+}
+
+/// Manages active SongCast v2 room lifecycle, resilient raw WebSocket stream
+/// (exponential backoff + 25s heartbeat watchdog + authoritative resync),
+/// presenter mutations, spectator follow toggles, and shared playlist queue.
+class CastController extends Notifier<CastUiState> {
+  static const _uuid = Uuid();
+  static const List<Duration> _reconnectBackoff = [
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+    Duration(seconds: 15),
+  ];
+
+  /// Overridable in tests for fast heartbeat watchdog verification.
+  Duration heartbeatTimeout = const Duration(seconds: 25);
+
+  WebSocketChannel? _channel;
+  StreamSubscription<Object?>? _wsSub;
+  Timer? _heartbeatTimer;
+  Timer? _reconnectTimer;
+  Timer? _scrollThrottleTimer;
+  CastScroll? _pendingScroll;
+  bool _refreshInFlight = false;
+  bool _refreshQueued = false;
+
+  @override
+  CastUiState build() {
+    ref.onDispose(_teardownTransport);
+    return CastUiState(memberName: CastService.generateFriendlyName());
+  }
+
+  void setMemberName(String name) {
+    final clean = name.trim();
+    if (clean.isNotEmpty) {
+      state = state.copyWith(memberName: clean);
+    }
+  }
+
+  void setSpectatorToggles({
+    bool? autoOpenSong,
+    bool? followScroll,
+    bool? followTransposition,
+  }) {
+    state = state.copyWith(
+      autoOpenSong: autoOpenSong,
+      followScroll: followScroll,
+      followTransposition: followTransposition,
+    );
+  }
+
+  void setScrollMode(CastScrollControl mode) {
+    state = state.copyWith(scrollMode: mode);
+  }
+
+  Future<bool> createRoom({String? memberName}) async {
+    final name = (memberName?.trim().isNotEmpty == true)
+        ? memberName!.trim()
+        : (state.memberName.isNotEmpty
+              ? state.memberName
+              : CastService.generateFriendlyName());
+    state = state.copyWith(isBusy: true, clearError: true, memberName: name);
+    try {
+      final service = ref.read(castServiceProvider);
+      final joined = await service.createOrRejoinSession(name);
+      final session = await service.getSession(joined.shortId);
+      state = state.copyWith(
+        isBusy: false,
+        shortId: joined.shortId,
+        publicMemberId: joined.publicMemberId,
+        memberName: joined.memberName,
+        session: session,
+        reconnectAttempts: 0,
+      );
+      _connectWebSocket(joined.shortId);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isBusy: false, error: 'Could not start room: $e');
+      return false;
+    }
+  }
+
+  Future<bool> joinRoom(String rawShortId, {String? memberName}) async {
+    final shortId = rawShortId.trim();
+    if (shortId.isEmpty) {
+      state = state.copyWith(error: 'Enter a 6-digit room code.');
+      return false;
+    }
+    final name = (memberName?.trim().isNotEmpty == true)
+        ? memberName!.trim()
+        : (state.memberName.isNotEmpty
+              ? state.memberName
+              : CastService.generateFriendlyName());
+    state = state.copyWith(isBusy: true, clearError: true, memberName: name);
+    try {
+      final service = ref.read(castServiceProvider);
+      final joined = await service.joinSession(shortId, name);
+      final session = await service.getSession(joined.shortId);
+      state = state.copyWith(
+        isBusy: false,
+        shortId: joined.shortId,
+        publicMemberId: joined.publicMemberId,
+        memberName: joined.memberName,
+        session: session,
+        reconnectAttempts: 0,
+      );
+      _connectWebSocket(joined.shortId);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isBusy: false, error: 'Could not join room: $e');
+      return false;
+    }
+  }
+
+  Future<void> leaveRoom() async {
+    final room = state.shortId;
+    _teardownTransport();
+    state = state.copyWith(
+      status: CastConnectionStatus.disconnected,
+      clearRoom: true,
+      clearSession: true,
+      clearError: true,
+      reconnectAttempts: 0,
+    );
+    if (room != null && room.isNotEmpty) {
+      try {
+        await ref.read(castServiceProvider).dropFromSession(room);
+      } catch (_) {}
+    }
+  }
+
+  /// Authoritative state reconciliation (`GET /api/v2/cast/{shortId}`).
+  Future<void> refreshSession() async {
+    final shortId = state.shortId;
+    if (shortId == null || shortId.isEmpty) return;
+    if (_refreshInFlight) {
+      _refreshQueued = true;
+      return;
+    }
+    _refreshInFlight = true;
+    try {
+      final session = await ref.read(castServiceProvider).getSession(shortId);
+      if (state.shortId == shortId) {
+        state = state.copyWith(session: session, clearError: true);
+      }
+    } catch (e) {
+      if (state.shortId == shortId) {
+        state = state.copyWith(error: 'Sync warning: $e');
+      }
+    } finally {
+      _refreshInFlight = false;
+      if (_refreshQueued) {
+        _refreshQueued = false;
+        unawaited(refreshSession());
+      }
+    }
+  }
+
+  Future<void> presentSongItem(
+    SongListItem item, {
+    int transposition = 0,
+    SongVersion? version,
+  }) async {
+    if (!state.isPresenter || state.shortId == null) return;
+    final ver = version ?? item.publicSong?.defaultVersion;
+    final content = ver?.content ?? item.customSong?.content ?? '';
+    final notation =
+        ver?.chordsNotation ??
+        item.customSong?.chordsNotation ??
+        ChordsNotation.english;
+    final metadata = <String, Object?>{
+      if (item.publicSong != null) ...item.publicSong!.metadata,
+      if (ver != null) ...ver.metadata,
+      if (item.customSong != null) ...item.customSong!.metadata,
+      if (ver?.language != null) 'language': ver!.language,
+      if (ver?.key != null) 'key': ver!.key,
+      if (item.customSong?.language != null)
+        'language': item.customSong!.language,
+      if (item.customSong?.key != null) 'key': item.customSong!.key,
+    };
+
+    try {
+      await ref.read(castServiceProvider).selectSong(
+            state.shortId!,
+            id: item.ref.songId,
+            title: item.title,
+            artist: item.artistDisplay,
+            content: content,
+            chordsNotation: notation,
+            songTransposition: transposition,
+            metadata: metadata,
+          );
+      await refreshSession();
+    } catch (e) {
+      state = state.copyWith(error: 'Failed to cast song: $e');
+    }
+  }
+
+  Future<void> clearPresentedSong() async {
+    if (!state.isPresenter || state.shortId == null) return;
+    try {
+      await ref.read(castServiceProvider).deselectSong(state.shortId!);
+      await refreshSession();
+    } catch (e) {
+      state = state.copyWith(error: 'Failed to clear song: $e');
+    }
+  }
+
+  Future<void> broadcastTransposition(int transposedBy) async {
+    if (!state.isPresenter || state.shortId == null) return;
+    try {
+      await ref
+          .read(castServiceProvider)
+          .updateTransposition(state.shortId!, transposedBy);
+    } catch (_) {}
+  }
+
+  void broadcastScrollThrottled({
+    required double viewStartLines,
+    required double viewEndLines,
+    String? visibleText,
+  }) {
+    if (!state.isPresenter ||
+        state.shortId == null ||
+        state.scrollMode == CastScrollControl.none) {
+      return;
+    }
+    _pendingScroll = CastScroll(
+      viewStart: viewStartLines,
+      viewEnd: viewEndLines,
+      visibleText: visibleText,
+      mode: state.scrollMode,
+    );
+    if (_scrollThrottleTimer != null) return;
+    _scrollThrottleTimer = Timer(const Duration(milliseconds: 250), () {
+      _scrollThrottleTimer = null;
+      final payload = _pendingScroll;
+      _pendingScroll = null;
+      final shortId = state.shortId;
+      if (payload != null && shortId != null && state.isPresenter) {
+        unawaited(
+          ref
+              .read(castServiceProvider)
+              .updateScroll(shortId, payload)
+              .catchError((_) {}),
+        );
+      }
+    });
+  }
+
+  Future<void> attachLocalPlaylist(Playlist playlist) async {
+    if (!state.isPresenter || state.shortId == null) return;
+    state = state.copyWith(isBusy: true, clearError: true);
+    try {
+      final library = ref.read(libraryControllerProvider);
+      final shared = await ref.read(shareServiceProvider).sharePlaylist(
+            playlist,
+            publicSongs: library.publicSongs,
+            customSongs: library.customSongs,
+          );
+      await ref
+          .read(castServiceProvider)
+          .setPlaylistByShortId(state.shortId!, shared.shortId);
+      await refreshSession();
+      state = state.copyWith(isBusy: false);
+    } catch (e) {
+      state = state.copyWith(
+        isBusy: false,
+        error: 'Could not attach playlist: $e',
+      );
+    }
+  }
+
+  Future<void> selectPlaylistIndex(int index) async {
+    if (!state.isPresenter || state.shortId == null) return;
+    try {
+      await ref
+          .read(castServiceProvider)
+          .selectPlaylistItem(state.shortId!, index: index);
+      await refreshSession();
+    } catch (e) {
+      state = state.copyWith(error: 'Could not switch track: $e');
+    }
+  }
+
+  Future<void> nextTrack() async {
+    if (!state.isPresenter || state.shortId == null) return;
+    try {
+      await ref.read(castServiceProvider).nextPlaylistSong(state.shortId!);
+      await refreshSession();
+    } catch (e) {
+      state = state.copyWith(error: 'Could not advance track: $e');
+    }
+  }
+
+  Future<void> previousTrack() async {
+    if (!state.isPresenter || state.shortId == null) return;
+    try {
+      await ref.read(castServiceProvider).previousPlaylistSong(state.shortId!);
+      await refreshSession();
+    } catch (e) {
+      state = state.copyWith(error: 'Could not go to previous track: $e');
+    }
+  }
+
+  Future<void> sendChat(String text) async {
+    final clean = text.trim();
+    if (!state.isInRoom || clean.isEmpty) return;
+    try {
+      await ref.read(castServiceProvider).sendChatMessage(state.shortId!, clean);
+      await refreshSession();
+    } catch (e) {
+      state = state.copyWith(error: 'Could not send message: $e');
+    }
+  }
+
+  Future<CustomSong> saveCastSongLocally(CastSong song) async {
+    final custom = song.toCustomSong(newId: _uuid.v4().replaceAll('-', ''));
+    return ref
+        .read(libraryControllerProvider.notifier)
+        .saveCustomSong(custom, recordHistorySnapshot: false);
+  }
+
+  Future<Playlist?> saveCastPlaylistLocally() async {
+    final pl = state.session?.playlist;
+    if (pl == null || pl.songs.isEmpty) return null;
+    final notifier = ref.read(libraryControllerProvider.notifier);
+    final publicById = {
+      for (final s in ref.read(libraryControllerProvider).publicSongs) s.id: s,
+    };
+
+    final refs = <SongRef>[];
+    for (final s in pl.songs) {
+      if (publicById.containsKey(s.id)) {
+        refs.add(SongRef(songId: s.id, isCustom: false));
+      } else {
+        final saved = await saveCastSongLocally(s);
+        refs.add(SongRef(songId: saved.id, isCustom: true));
+      }
+    }
+
+    final created = await notifier.createPlaylist(pl.name);
+    await notifier.setPlaylistSongs(created.id, refs);
+    return created;
+  }
+
+  void _connectWebSocket(String shortId) {
+    _teardownSocketOnly();
+    state = state.copyWith(
+      status: state.reconnectAttempts == 0
+          ? CastConnectionStatus.connecting
+          : CastConnectionStatus.reconnecting,
+    );
+
+    try {
+      final channel = ref.read(castServiceProvider).openEventStream(shortId);
+      _channel = channel;
+      _resetHeartbeatWatchdog(shortId);
+
+      _wsSub = channel.stream.listen(
+        (message) {
+          if (state.shortId != shortId) return;
+          _resetHeartbeatWatchdog(shortId);
+          if (state.status != CastConnectionStatus.connected) {
+            state = state.copyWith(
+              status: CastConnectionStatus.connected,
+              reconnectAttempts: 0,
+              clearError: true,
+            );
+          }
+          final event = CastService.parseWsMessage(message);
+          if (event != null) {
+            unawaited(refreshSession());
+          }
+        },
+        onError: (_) => _scheduleReconnect(shortId),
+        onDone: () => _scheduleReconnect(shortId),
+        cancelOnError: true,
+      );
+
+      state = state.copyWith(
+        status: CastConnectionStatus.connected,
+        reconnectAttempts: 0,
+      );
+    } catch (_) {
+      _scheduleReconnect(shortId);
+    }
+  }
+
+  void _resetHeartbeatWatchdog(String shortId) {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = Timer(heartbeatTimeout, () {
+      if (state.shortId == shortId) {
+        _scheduleReconnect(shortId);
+      }
+    });
+  }
+
+  void _scheduleReconnect(String shortId) {
+    if (state.shortId != shortId) return;
+    _teardownSocketOnly();
+
+    final attempt = state.reconnectAttempts;
+    final delay = attempt < _reconnectBackoff.length
+        ? _reconnectBackoff[attempt]
+        : _reconnectBackoff.last;
+
+    state = state.copyWith(
+      status: CastConnectionStatus.reconnecting,
+      reconnectAttempts: attempt + 1,
+    );
+
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(delay, () {
+      if (state.shortId != shortId) return;
+      _connectWebSocket(shortId);
+      unawaited(refreshSession());
+    });
+  }
+
+  void _teardownSocketOnly() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    _wsSub?.cancel();
+    _wsSub = null;
+    try {
+      _channel?.sink.close();
+    } catch (_) {}
+    _channel = null;
+  }
+
+  void _teardownTransport() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _scrollThrottleTimer?.cancel();
+    _scrollThrottleTimer = null;
+    _pendingScroll = null;
+    _teardownSocketOnly();
+  }
+}
+
+final castControllerProvider = NotifierProvider<CastController, CastUiState>(
+  CastController.new,
+);

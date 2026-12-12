@@ -12,6 +12,8 @@ import '../features/editor/song_editor_screen.dart';
 import '../features/preview/chord_diagrams_screen.dart';
 import '../features/preview/song_preview_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/shares/legacy_share_codec.dart';
+import '../features/shares/share_screens.dart';
 import 'app_shell.dart';
 
 abstract final class AppRoutes {
@@ -29,6 +31,8 @@ abstract final class AppRoutes {
   static const String settings = '/settings';
   static const String admin = '/admin';
   static const String song = '/song';
+  static const String share = '/s';
+  static const String castShort = '/c';
   static const String editor = '/editor';
   static const String editorTutorial = '/editor-tutorial';
 }
@@ -105,6 +109,23 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
             SongCastScreen(roomCode: state.pathParameters['shortId']),
       ),
       GoRoute(
+        path: '${AppRoutes.castShort}/:shortId',
+        builder: (context, state) =>
+            SongCastScreen(roomCode: state.pathParameters['shortId']),
+      ),
+      GoRoute(
+        path: '${AppRoutes.share}/:shortId',
+        builder: (context, state) => SharedResourceScreen(
+          shortId: Uri.decodeComponent(state.pathParameters['shortId'] ?? ''),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.song,
+        builder: (context, state) => SharedResourceScreen(
+          legacyEncodedData: LegacyShareCodec.extractEncodedParam(state.uri),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.chordDiagrams,
         builder: (context, state) => const ChordDiagramsScreen(),
       ),
@@ -122,10 +143,14 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
       ),
       GoRoute(
         path: '${AppRoutes.song}/:kind/:id',
-        builder: (context, state) => SongPreviewScreen(
-          songId: Uri.decodeComponent(state.pathParameters['id'] ?? ''),
-          isCustom: state.pathParameters['kind'] == 'custom',
-        ),
+        builder: (context, state) {
+          final kind = state.pathParameters['kind'] ?? 'public';
+          return SongPreviewScreen(
+            songId: Uri.decodeComponent(state.pathParameters['id'] ?? ''),
+            isCustom: kind == 'custom',
+            isCastLive: kind == 'cast',
+          );
+        },
       ),
       GoRoute(
         path: '${AppRoutes.editor}/new',

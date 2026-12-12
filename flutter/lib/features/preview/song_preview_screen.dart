@@ -9,29 +9,34 @@ import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/storage_providers.dart';
+import '../cast/cast_controller.dart';
+import '../cast/cast_preview_bar.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
+import '../shares/share_screens.dart';
 import 'autoscroll_controller.dart';
 import 'chord_diagrams_screen.dart';
 import 'lyrics_canvas.dart';
 import 'preview_panels.dart';
 import 'strumming_bar.dart';
 
-enum _DockedPanel { none, transpose, autoscroll }
+enum _DockedPanel { none, transpose, autoscroll, cast }
 
 /// Full Song Preview screen powered by `CustomPainter` + [LyricsPipeline],
-/// 5-state eye-focus autoscroll, docked Transpose/Autoscroll panels, modal
-/// Quick Settings & Chord Diagrams, multi-version switching, and strumming bar.
+/// 5-state eye-focus autoscroll, docked Transpose/Autoscroll/SongCast panels,
+/// modal Quick Settings & Chord Diagrams, multi-version switching, and strumming bar.
 class SongPreviewScreen extends ConsumerStatefulWidget {
   const SongPreviewScreen({
     super.key,
     required this.songId,
     required this.isCustom,
+    this.isCastLive = false,
   });
 
   final String songId;
   final bool isCustom;
+  final bool isCastLive;
 
   @override
   ConsumerState<SongPreviewScreen> createState() => _SongPreviewScreenState();
@@ -48,6 +53,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   _DockedPanel _activePanel = _DockedPanel.none;
   List<String> _uniqueChords = const [];
   String? _detectedKeyLabel;
+  bool _presenterBroadcastedInitial = false;
+  double _lastAppliedCastScrollStart = -1;
 
   SongRef get _songRef =>
       SongRef(songId: widget.songId, isCustom: widget.isCustom);
@@ -56,6 +63,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   void initState() {
     super.initState();
     final settings = ref.read(libraryControllerProvider).settings;
+    if (widget.isCastLive) {
+      _activePanel = _DockedPanel.cast;
+    }
     _autoscrollController = AutoscrollController(
       viewport: _canvasController,
       initialSpeed: settings.autoscrollSpeed,
@@ -65,7 +75,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       onSpeedChanged: _handleAutoscrollSpeedChanged,
     );
     _autoscrollController.addListener(_syncEyeFocusToCanvas);
-    unawaited(_loadSongTweaks());
+    if (!widget.isCastLive) {
+      unawaited(_loadSongTweaks());
+    }
   }
 
   void _syncEyeFocusToCanvas() {
@@ -123,8 +135,16 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final normalized = next % 12;
     setState(() => _transposition = normalized);
     final settings = ref.read(libraryControllerProvider).settings;
-    if (settings.restoreTransposition) {
+    if (!widget.isCastLive && settings.restoreTransposition) {
       unawaited(_persistSongTweak(transposition: normalized));
+    }
+    final cast = ref.read(castControllerProvider);
+    if (cast.isPresenter) {
+      unawaited(
+        ref
+            .read(castControllerProvider.notifier)
+            .broadcastTransposition(normalized),
+      );
     }
   }
 
@@ -167,7 +187,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       case PreviewTopBarAction.randomSong:
         _openAnotherRandomSong(item.ref);
       case PreviewTopBarAction.cast:
-        unawaited(context.push(AppRoutes.cast));
+        final cast = ref.read(castControllerProvider);
+        if (cast.isInRoom) {
+          _togglePanel(_DockedPanel.cast);
+        } else {
+          unawaited(context.push(AppRoutes.cast));
+        }
     }
   }
 
@@ -236,8 +261,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   @override
   Widget build(BuildContext context) {
     final library = ref.watch(libraryControllerProvider);
+    final cast = ref.watch(castControllerProvider);
     final settings = library.settings;
-    final item = library.resolveRef(_songRef);
 
     // Keep autoscroll toggles synced with live settings.
     _autoscrollController.autoSpeedAdjustment =
@@ -246,12 +271,79 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         settings.autoscrollSpeedVolumeKeys;
     _autoscrollController.forwardNextSong = settings.autoscrollForwardNextSong;
 
-    if (item == null) {
+    final SongListItem? resolvedItem;
+    if (widget.isCastLive) {
+      final castSong = cast.session?.song;
+      resolvedItem = castSong == null
+          ? null
+          : SongListItem.fromCustom(
+              castSong.toCustomSong(newId: castSong.id),
+            );
+      // Spectator auto-follows presenter transposition & scroll when enabled.
+      if (cast.isSpectator &&
+          cast.followTransposition &&
+          cast.session?.songTransposition != null &&
+          cast.session!.songTransposition != _transposition) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            setState(
+              () => _transposition = cast.session!.songTransposition! % 12,
+            );
+          }
+        });
+      }
+      final remoteScroll = cast.session?.scroll;
+      if (cast.isSpectator &&
+          cast.followScroll &&
+          remoteScroll != null &&
+          (remoteScroll.viewStart - _lastAppliedCastScrollStart).abs() > 0.05) {
+        _lastAppliedCastScrollStart = remoteScroll.viewStart;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _canvasController.lineHeightPx > 0) {
+            final targetPx =
+                remoteScroll.viewStart * _canvasController.lineHeightPx;
+            _canvasController.scrollByPixels(
+              dy: targetPx - _canvasController.scrollY,
+            );
+          }
+        });
+      }
+    } else {
+      resolvedItem = library.resolveRef(_songRef);
+      if (resolvedItem != null &&
+          cast.isPresenter &&
+          !_presenterBroadcastedInitial) {
+        _presenterBroadcastedInitial = true;
+        final broadcastItem = resolvedItem;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            unawaited(
+              ref
+                  .read(castControllerProvider.notifier)
+                  .presentSongItem(
+                    broadcastItem,
+                    transposition: _transposition,
+                  ),
+            );
+          }
+        });
+      }
+    }
+
+    if (resolvedItem == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Song')),
-        body: const Center(child: Text('Song not found in local catalog.')),
+        appBar: AppBar(title: Text(widget.isCastLive ? 'SongCast' : 'Song')),
+        body: Center(
+          child: Text(
+            widget.isCastLive
+                ? 'Waiting for the presenter to select a song...'
+                : 'Song not found in local catalog.',
+          ),
+        ),
       );
     }
+
+    final SongListItem item = resolvedItem;
 
     final versions = item.publicSong?.versions ?? const <SongVersion>[];
     final version = versions.isNotEmpty
@@ -324,6 +416,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                         unawaited(
                           showAddToPlaylistDialog(context, ref, item.ref),
                         );
+                      } else if (choice == 'share') {
+                        unawaited(showShareSongDialog(context, ref, item));
                       } else if (choice == 'edit' && item.customSong != null) {
                         unawaited(
                           context.push(
@@ -370,6 +464,15 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                           ),
                         ),
                       const PopupMenuDivider(),
+                      const PopupMenuItem<String>(
+                        value: 'share',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.share_outlined),
+                          title: Text('Share link'),
+                        ),
+                      ),
                       const PopupMenuItem<String>(
                         value: 'playlist',
                         child: ListTile(
@@ -476,7 +579,24 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                       }
                     },
                     onCanvasDoubleTap: _autoscrollController.toggle,
-                    onManualScrollLines: _autoscrollController.onManualScroll,
+                    onManualScrollLines: (delta) {
+                      _autoscrollController.onManualScroll(delta);
+                      if (cast.isPresenter &&
+                          _canvasController.lineHeightPx > 0) {
+                        final startLines =
+                            _canvasController.scrollY /
+                            _canvasController.lineHeightPx;
+                        final visibleLines =
+                            _canvasController.viewportHeightPx /
+                            _canvasController.lineHeightPx;
+                        ref
+                            .read(castControllerProvider.notifier)
+                            .broadcastScrollThrottled(
+                              viewStartLines: startLines,
+                              viewEndLines: startLines + visibleLines,
+                            );
+                      }
+                    },
                     onHorizontalFling: settings.swipeToRandomizeAgain
                         ? (_) => _openAnotherRandomSong(item.ref)
                         : null,
@@ -539,6 +659,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     },
                     onClose: () =>
                         setState(() => _activePanel = _DockedPanel.none),
+                  )
+                else if (_activePanel == _DockedPanel.cast)
+                  CastDockedPanel(
+                    onClose: () =>
+                        setState(() => _activePanel = _DockedPanel.none),
+                    onOpenHub: () => unawaited(context.push(AppRoutes.cast)),
                   ),
               ],
             ),
