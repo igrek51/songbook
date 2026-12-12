@@ -1,0 +1,72 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/theme.dart';
+
+class SettingsScreen extends ConsumerWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeModeProvider);
+    final notifier = ref.read(themeModeProvider.notifier);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Text(
+              'Display & Theme',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: SegmentedButton<ThemeMode>(
+              segments: const [
+                ButtonSegment(
+                  value: ThemeMode.dark,
+                  icon: Icon(Icons.dark_mode_outlined),
+                  label: Text('Dark'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.light,
+                  icon: Icon(Icons.light_mode_outlined),
+                  label: Text('Light'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  icon: Icon(Icons.brightness_auto_outlined),
+                  label: Text('System'),
+                ),
+              ],
+              selected: {themeMode},
+              onSelectionChanged: (selection) =>
+                  notifier.setThemeMode(selection.first),
+            ),
+          ),
+          const Divider(),
+          const ListTile(
+            leading: Icon(Icons.music_note_outlined),
+            title: Text('Chords & Instruments'),
+            subtitle: Text('Notation, instrument, diagrams (Phase 5 & 8)'),
+          ),
+          const ListTile(
+            leading: Icon(Icons.sync_outlined),
+            title: Text('Backup, Drive & CrossTrack'),
+            subtitle: Text('Local/Drive backup, v1 import (Phase 1 & 8)'),
+          ),
+          const ListTile(
+            leading: Icon(Icons.info_outline),
+            title: Text('About Songbook v2'),
+            subtitle: Text('FOSS · Zero ads · Zero proprietary tracking'),
+          ),
+        ],
+      ),
+    );
+  }
+}

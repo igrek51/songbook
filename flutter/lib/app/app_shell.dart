@@ -1,0 +1,245 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'router.dart';
+
+const double kWideLayoutBreakpoint = 720;
+
+class _PrimaryTab {
+  const _PrimaryTab({
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+  });
+
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+}
+
+const List<_PrimaryTab> _primaryTabs = [
+  _PrimaryTab(
+    label: 'Top',
+    icon: Icons.trending_up_outlined,
+    selectedIcon: Icons.trending_up,
+  ),
+  _PrimaryTab(
+    label: 'Search',
+    icon: Icons.search_outlined,
+    selectedIcon: Icons.search,
+  ),
+  _PrimaryTab(
+    label: 'Artists',
+    icon: Icons.people_outline,
+    selectedIcon: Icons.people,
+  ),
+  _PrimaryTab(
+    label: 'Latest',
+    icon: Icons.new_releases_outlined,
+    selectedIcon: Icons.new_releases,
+  ),
+];
+
+class _DrawerEntry {
+  const _DrawerEntry({
+    required this.label,
+    required this.icon,
+    required this.route,
+  });
+
+  final String label;
+  final IconData icon;
+  final String route;
+}
+
+const List<_DrawerEntry> _libraryEntries = [
+  _DrawerEntry(
+    label: 'Playlists',
+    icon: Icons.queue_music_outlined,
+    route: AppRoutes.playlists,
+  ),
+  _DrawerEntry(
+    label: 'My Songs',
+    icon: Icons.library_music_outlined,
+    route: AppRoutes.customSongs,
+  ),
+  _DrawerEntry(
+    label: 'Favourites',
+    icon: Icons.star_outline,
+    route: AppRoutes.favourites,
+  ),
+  _DrawerEntry(
+    label: 'History',
+    icon: Icons.history,
+    route: AppRoutes.history,
+  ),
+];
+
+const List<_DrawerEntry> _toolEntries = [
+  _DrawerEntry(
+    label: 'SongCast',
+    icon: Icons.cast_outlined,
+    route: AppRoutes.cast,
+  ),
+  _DrawerEntry(
+    label: 'Chord Diagrams',
+    icon: Icons.grid_view_outlined,
+    route: AppRoutes.chordDiagrams,
+  ),
+  _DrawerEntry(
+    label: 'Feedback',
+    icon: Icons.forum_outlined,
+    route: AppRoutes.feedback,
+  ),
+  _DrawerEntry(
+    label: 'Settings',
+    icon: Icons.settings_outlined,
+    route: AppRoutes.settings,
+  ),
+  _DrawerEntry(
+    label: 'Admin',
+    icon: Icons.admin_panel_settings_outlined,
+    route: AppRoutes.admin,
+  ),
+];
+
+class SongbookAppShell extends StatelessWidget {
+  const SongbookAppShell({super.key, required this.navigationShell});
+
+  final StatefulNavigationShell navigationShell;
+
+  void _onSelectTab(int index) {
+    navigationShell.goBranch(
+      index,
+      initialLocation: index == navigationShell.currentIndex,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final isWide = width >= kWideLayoutBreakpoint;
+    final currentTab = _primaryTabs[navigationShell.currentIndex];
+
+    return Scaffold(
+      appBar: AppBar(title: Text('Songbook · ${currentTab.label}')),
+      drawer: const SongbookDrawer(),
+      body: isWide
+          ? Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: navigationShell.currentIndex,
+                  onDestinationSelected: _onSelectTab,
+                  labelType: NavigationRailLabelType.all,
+                  destinations: [
+                    for (final tab in _primaryTabs)
+                      NavigationRailDestination(
+                        icon: Icon(tab.icon),
+                        selectedIcon: Icon(tab.selectedIcon),
+                        label: Text(tab.label),
+                      ),
+                  ],
+                ),
+                const VerticalDivider(width: 1, thickness: 1),
+                Expanded(child: navigationShell),
+              ],
+            )
+          : navigationShell,
+      bottomNavigationBar: isWide
+          ? null
+          : NavigationBar(
+              selectedIndex: navigationShell.currentIndex,
+              onDestinationSelected: _onSelectTab,
+              destinations: [
+                for (final tab in _primaryTabs)
+                  NavigationDestination(
+                    icon: Icon(tab.icon),
+                    selectedIcon: Icon(tab.selectedIcon),
+                    label: tab.label,
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+class SongbookDrawer extends StatelessWidget {
+  const SongbookDrawer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final location = GoRouterState.of(context).uri.path;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    Widget buildTile(_DrawerEntry entry) {
+      final selected = location == entry.route;
+      return ListTile(
+        leading: Icon(entry.icon),
+        title: Text(entry.label),
+        selected: selected,
+        onTap: () {
+          Navigator.of(context).pop();
+          if (!selected) {
+            context.push(entry.route);
+          }
+        },
+      );
+    }
+
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+              child: Row(
+                children: [
+                  Icon(Icons.music_note, color: colorScheme.primary, size: 28),
+                  const SizedBox(width: 12),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Songbook',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Text(
+                        'v2 · Flutter',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Text(
+                'Library',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: colorScheme.primary,
+                ),
+              ),
+            ),
+            for (final entry in _libraryEntries) buildTile(entry),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Text(
+                'Tools',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: colorScheme.primary,
+                ),
+              ),
+            ),
+            for (final entry in _toolEntries) buildTile(entry),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,5 +1,6 @@
 *.iml
 /.gradle
+/.kotlin/
 /local.properties
 /.idea/
 .vscode
@@ -18,3 +19,4 @@ __pycache__
 *.pyc
 *.local.*
 
+AGENTS.local.md

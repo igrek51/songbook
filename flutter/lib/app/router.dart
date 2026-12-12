@@ -1,0 +1,120 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../features/account/account_screens.dart';
+import '../features/admin/admin_screen.dart';
+import '../features/cast/cast_screen.dart';
+import '../features/catalog/catalog_screens.dart';
+import '../features/editor/custom_songs_screen.dart';
+import '../features/preview/chord_diagrams_screen.dart';
+import '../features/settings/settings_screen.dart';
+import 'app_shell.dart';
+
+abstract final class AppRoutes {
+  static const String top = '/top';
+  static const String search = '/search';
+  static const String artists = '/artists';
+  static const String latest = '/latest';
+  static const String playlists = '/playlists';
+  static const String customSongs = '/custom-songs';
+  static const String favourites = '/favourites';
+  static const String history = '/history';
+  static const String cast = '/cast';
+  static const String chordDiagrams = '/chord-diagrams';
+  static const String feedback = '/feedback';
+  static const String settings = '/settings';
+  static const String admin = '/admin';
+}
+
+GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
+  return GoRouter(
+    initialLocation: initialLocation,
+    routes: [
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            SongbookAppShell(navigationShell: navigationShell),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.top,
+                builder: (context, state) => const TopSongsScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.search,
+                builder: (context, state) => const SongSearchScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.artists,
+                builder: (context, state) => const ArtistsScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.latest,
+                builder: (context, state) => const LatestSongsScreen(),
+              ),
+            ],
+          ),
+        ],
+      ),
+      GoRoute(
+        path: AppRoutes.playlists,
+        builder: (context, state) => const PlaylistsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.customSongs,
+        builder: (context, state) => const CustomSongsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.favourites,
+        builder: (context, state) => const FavouritesScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.history,
+        builder: (context, state) => const OpenHistoryScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.cast,
+        builder: (context, state) => const SongCastScreen(),
+      ),
+      GoRoute(
+        path: '${AppRoutes.cast}/:shortId',
+        builder: (context, state) =>
+            SongCastScreen(roomCode: state.pathParameters['shortId']),
+      ),
+      GoRoute(
+        path: AppRoutes.chordDiagrams,
+        builder: (context, state) => const ChordDiagramsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.feedback,
+        builder: (context, state) => const FeedbackInboxScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.settings,
+        builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.admin,
+        builder: (context, state) => const AdminScreen(),
+      ),
+    ],
+  );
+}
+
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final router = createAppRouter();
+  ref.onDispose(router.dispose);
+  return router;
+});

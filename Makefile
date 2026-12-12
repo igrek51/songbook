@@ -1,4 +1,10 @@
-.PHONY: setup build test install app list-emulators start-emulator run-emulator
+.PHONY: setup build test install app list-emulators start-emulator run-emulator \
+	fl-get fl-analyze fl-test fl-test-golden fl-web-run fl-web-build fl-web-serve \
+	fl-web-screenshots fl-linux-run fl-linux-build fl-apk-debug fl-apk-release \
+	fl-android-run fl-android-run-debug fl-clean
+
+FLUTTER_DIR := flutter
+FLUTTER := flutter
 
 ANDROID_HOME := /opt/android-sdk
 JAVA_HOME := /usr/lib/jvm/java-21-openjdk-amd64
@@ -44,3 +50,58 @@ start-emulator:
 
 run-emulator: build install-apk
 	$(ADB) shell am start -n igrek.songbook/.activity.SplashScreenActivity
+
+# --- Songbook v2 (Flutter) ---
+
+fl-get:
+	cd $(FLUTTER_DIR) && $(FLUTTER) pub get
+
+fl-analyze:
+	cd $(FLUTTER_DIR) && dart analyze --fatal-infos
+
+fl-test:
+	cd $(FLUTTER_DIR) && $(FLUTTER) test
+
+fl-test-golden:
+	cd $(FLUTTER_DIR) && $(FLUTTER) test --update-goldens test/golden/
+
+fl-web-run:
+	cd $(FLUTTER_DIR) && $(FLUTTER) run -d chrome
+
+fl-web-build:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build web --release --base-href=/app/
+
+fl-web-serve: fl-web-build
+	python3 -c "import http.server, socketserver, pathlib, functools; \
+	root = pathlib.Path('$(FLUTTER_DIR)/build/web').resolve(); \
+	class H(http.server.SimpleHTTPRequestHandler): \
+		def translate_path(self, p): \
+			c = p.split('?',1)[0]; r = c[5:] if c.startswith('/app/') else c.lstrip('/'); \
+			f = (root / r).resolve(); \
+			return str(f) if f.is_file() and str(f).startswith(str(root)) else str(root / 'index.html'); \
+	print('Serving http://127.0.0.1:8080/app/'); \
+	socketserver.TCPServer(('0.0.0.0', 8080), functools.partial(H, directory=str(root))).serve_forever()"
+
+fl-web-screenshots: fl-web-build
+	python3 scripts/web_screenshots.py
+
+fl-linux-run:
+	cd $(FLUTTER_DIR) && $(FLUTTER) run -d linux
+
+fl-linux-build:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build linux --release
+
+fl-apk-debug:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --debug
+
+fl-apk-release:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release
+
+fl-android-run:
+	cd $(FLUTTER_DIR) && $(FLUTTER) run --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --release
+
+fl-android-run-debug:
+	cd $(FLUTTER_DIR) && $(FLUTTER) run --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --debug
+
+fl-clean:
+	cd $(FLUTTER_DIR) && $(FLUTTER) clean

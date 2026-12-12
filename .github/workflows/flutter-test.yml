@@ -1,0 +1,39 @@
+name: flutter-ci
+
+on:
+  push:
+    paths:
+      - 'flutter/**'
+      - '.github/workflows/flutter-test.yml'
+  pull_request:
+    paths:
+      - 'flutter/**'
+      - '.github/workflows/flutter-test.yml'
+
+jobs:
+  analyze-test-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: dart analyze --fatal-infos
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build Web PWA (/app/)
+        run: flutter build web --release --base-href=/app/
