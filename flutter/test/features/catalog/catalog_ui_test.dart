@@ -1,0 +1,255 @@
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:songbook/app/app.dart';
+import 'package:songbook/app/router.dart';
+import 'package:songbook/core/api/api_providers.dart';
+import 'package:songbook/core/api/catalog_seed_loader.dart';
+import 'package:songbook/core/models/models.dart';
+import 'package:songbook/core/storage/catalog_store.dart';
+import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
+import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
+import 'package:songbook/core/storage/drift/songbook_database.dart';
+import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/platform/secure_kv.dart';
+
+class _NoopSeedLoader extends CatalogSeedLoader {
+  _NoopSeedLoader(CatalogStore store) : super(catalogStore: store);
+
+  @override
+  Future<bool> seedIfEmpty() async => false;
+}
+
+Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
+  WidgetTester tester, {
+  String initialLocation = AppRoutes.top,
+  Size size = const Size(420, 844),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  final db = SongbookDatabase(NativeDatabase.memory());
+  addTearDown(db.close);
+
+  final catalogStore = DriftCatalogStore(db);
+  final userStore = DriftUserDataStore(db);
+
+  await catalogStore.replaceFullCatalog(
+    songs: [
+      Song(
+        id: 'uuid-wish',
+        legacyId: 42,
+        title: 'Wish You Were Here',
+        rank: 5.0,
+        artists: const [Artist(id: 'art-pf', name: 'Pink Floyd')],
+        defaultVersionId: 'ver-wish',
+        updatedAt: DateTime.utc(2026, 11, 1),
+        versions: [
+          SongVersion(
+            id: 'ver-wish',
+            songId: 'uuid-wish',
+            versionNumber: 1,
+            isDefault: true,
+            language: 'en',
+            key: 'G',
+            content: '[Em]So, so you think you can [G]tell',
+            metadata: const {'chords_notation': 3, 'tabs': 'e|--3--3--|'},
+          ),
+        ],
+      ),
+      Song(
+        id: 'uuid-lodz',
+        legacyId: 653,
+        title: 'Żółta Łódź Podwodna',
+        rank: 4.5,
+        artists: const [
+          Artist(id: 'art-beatles', name: 'The Beatles'),
+          Artist(id: 'art-pl', name: 'Mój Zespół'),
+        ],
+        defaultVersionId: 'ver-lodz',
+        updatedAt: DateTime.utc(2026, 10, 1),
+        versions: [
+          SongVersion(
+            id: 'ver-lodz',
+            songId: 'uuid-lodz',
+            versionNumber: 1,
+            isDefault: true,
+            language: 'pl',
+            key: 'C',
+            content: '[C]W naszym mieście [G]żył marynarz',
+            metadata: const {'chords_notation': 3},
+          ),
+        ],
+      ),
+      Song(
+        id: 'uuid-other',
+        legacyId: 77,
+        title: 'Anonymous Folk',
+        rank: 3.0,
+        artists: const [],
+        defaultVersionId: 'ver-other',
+        updatedAt: DateTime.utc(2026, 1, 1),
+        versions: [
+          SongVersion(
+            id: 'ver-other',
+            songId: 'uuid-other',
+            versionNumber: 1,
+            isDefault: true,
+            language: 'de',
+            key: 'Am',
+            content: '[Am]Lied text',
+            metadata: const {'chords_notation': 3},
+          ),
+        ],
+      ),
+    ],
+    artists: const [
+      Artist(id: 'art-pf', name: 'Pink Floyd'),
+      Artist(id: 'art-beatles', name: 'The Beatles'),
+      Artist(id: 'art-pl', name: 'Mój Zespół'),
+    ],
+    syncState: const CatalogSyncState(catalogVersion: 92, lastRevision: 1144),
+  );
+
+  // Add a playlist containing one live song and one unavailable deleted song.
+  await userStore.upsertPlaylist(
+    Playlist(
+      id: 'pl-1',
+      name: 'Campfire Set',
+      songs: const [
+        SongRef(songId: 'uuid-wish', isCustom: false),
+        SongRef(songId: 'deleted-song-id', isCustom: false),
+      ],
+    ),
+  );
+
+  final router = createAppRouter(initialLocation: initialLocation);
+  addTearDown(router.dispose);
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        songbookDatabaseProvider.overrideWithValue(db),
+        secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+        catalogSeedLoaderProvider.overrideWithValue(
+          _NoopSeedLoader(catalogStore),
+        ),
+        appRouterProvider.overrideWithValue(router),
+      ],
+      child: const SongbookApp(),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return (db, router);
+}
+
+void main() {
+  testWidgets('Top tab displays ranked songs and toggles dynamic language chips', (
+    tester,
+  ) async {
+    await _pumpCatalogApp(tester);
+
+    expect(find.text('Wish You Were Here'), findsOneWidget);
+    expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
+    expect(find.widgetWithText(FilterChip, 'EN'), findsOneWidget);
+    expect(find.widgetWithText(FilterChip, 'PL'), findsOneWidget);
+    expect(find.widgetWithText(FilterChip, 'DE'), findsOneWidget);
+
+    // Exclude EN language dynamically.
+    await tester.tap(find.widgetWithText(FilterChip, 'EN'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Wish You Were Here'), findsNothing);
+    expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
+  });
+
+  testWidgets('Search folds Polish diacritics and supports Tabs filter', (
+    tester,
+  ) async {
+    await _pumpCatalogApp(tester, initialLocation: AppRoutes.search);
+
+    await tester.enterText(find.byType(TextField), 'zolta lodz');
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
+    expect(find.text('Wish You Were Here'), findsNothing);
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tabs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wish You Were Here'), findsOneWidget);
+    expect(find.text('Żółta Łódź Podwodna'), findsNothing);
+  });
+
+  testWidgets('Artists tab groups multi-artist songs and Others and drills down', (
+    tester,
+  ) async {
+    await _pumpCatalogApp(tester, initialLocation: AppRoutes.artists);
+
+    expect(find.text('Pink Floyd'), findsOneWidget);
+    expect(find.text('The Beatles'), findsOneWidget);
+    expect(find.text('Mój Zespół'), findsOneWidget);
+    expect(find.text('Others'), findsOneWidget);
+
+    await tester.tap(find.text('Mój Zespół'));
+    await tester.pumpAndSettle();
+    expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('All artists'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pink Floyd'), findsOneWidget);
+  });
+
+  testWidgets('opening song shows preview, transposes, stars favourite, and records history', (
+    tester,
+  ) async {
+    final (db, _) = await _pumpCatalogApp(tester);
+
+    await tester.tap(find.text('Wish You Were Here'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Transpose: +0'), findsOneWidget);
+    await tester.tap(find.byTooltip('Transpose +1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Transpose: +1'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Add favourite'));
+    await tester.pumpAndSettle();
+
+    final userStore = DriftUserDataStore(db);
+    expect((await userStore.getFavourites()).single.songId, 'uuid-wish');
+    expect((await userStore.getHistory()).single.songRef.songId, 'uuid-wish');
+  });
+
+  testWidgets('Playlists screen handles unavailable songs and PlaylistFill toggles songs', (
+    tester,
+  ) async {
+    await _pumpCatalogApp(tester, initialLocation: AppRoutes.playlists);
+
+    expect(find.text('Campfire Set'), findsOneWidget);
+    await tester.tap(find.text('Campfire Set'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Wish You Were Here'), findsOneWidget);
+    expect(find.textContaining('Unavailable song'), findsOneWidget);
+
+    // Add another song via PlaylistFillScreen.
+    await tester.tap(find.byTooltip('Add songs'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Żółta Łódź Podwodna'));
+    await tester.pumpAndSettle();
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
+  });
+}

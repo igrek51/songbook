@@ -1,6 +1,10 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/catalog/song_actions.dart';
 import 'router.dart';
 
 const double kWideLayoutBreakpoint = 720;
@@ -103,7 +107,7 @@ const List<_DrawerEntry> _toolEntries = [
   ),
 ];
 
-class SongbookAppShell extends StatelessWidget {
+class SongbookAppShell extends ConsumerWidget {
   const SongbookAppShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
@@ -116,13 +120,22 @@ class SongbookAppShell extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= kWideLayoutBreakpoint;
     final currentTab = _primaryTabs[navigationShell.currentIndex];
 
     return Scaffold(
-      appBar: AppBar(title: Text('Songbook · ${currentTab.label}')),
+      appBar: AppBar(
+        title: Text('Songbook · ${currentTab.label}'),
+        actions: [
+          IconButton(
+            tooltip: 'Random song',
+            icon: const Icon(Icons.shuffle),
+            onPressed: () => unawaited(openRandomSong(context, ref)),
+          ),
+        ],
+      ),
       drawer: const SongbookDrawer(),
       body: isWide
           ? Row(

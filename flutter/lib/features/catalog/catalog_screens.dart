@@ -1,179 +1,524 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-class _ShellPlaceholderPage extends StatelessWidget {
-  const _ShellPlaceholderPage({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-  });
+import 'catalog_search_engine.dart';
+import 'library_controller.dart';
+import 'song_actions.dart';
 
-  final String title;
-  final String subtitle;
-  final IconData icon;
+class TopSongsScreen extends ConsumerWidget {
+  const TopSongsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryControllerProvider);
+    if (library.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final songs = CatalogSearchEngine.sortTopSongs(
+      library.allItems,
+      excludedLanguages: library.excludedLanguages,
+    );
+
+    return Column(
+      children: [
+        const LanguageFilterBar(),
+        const Divider(height: 1),
+        Expanded(
+          child: songs.isEmpty
+              ? const Center(
+                  child: Text('No songs visible for the selected languages.'),
+                )
+              : ListView.separated(
+                  key: const PageStorageKey<String>('tab_top_list'),
+                  itemCount: songs.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final item = songs[index];
+                    return SongListTile(
+                      item: item,
+                      leading: CircleAvatar(
+                        radius: 16,
+                        child: Text(
+                          '${index + 1}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class SongSearchScreen extends ConsumerStatefulWidget {
+  const SongSearchScreen({super.key});
+
+  @override
+  ConsumerState<SongSearchScreen> createState() => _SongSearchScreenState();
+}
+
+class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
+  final TextEditingController _controller = TextEditingController();
+  Timer? _debounce;
+  SongSearchFilter _filter = const SongSearchFilter();
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 200), () {
+      if (!mounted) return;
+      setState(() => _filter = _filter.copyWith(query: value));
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    final library = ref.watch(libraryControllerProvider);
+    if (library.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final languages = CatalogSearchEngine.extractAvailableLanguages(
+      library.allItems,
+    );
+    final keys = CatalogSearchEngine.extractAvailableKeys(library.allItems);
+    final effectiveFilter = _filter.copyWith(
+      includeLyricsSearch: library.settings.songLyricsSearch,
+    );
+    final results = CatalogSearchEngine.search(
+      library.allItems,
+      effectiveFilter,
+      excludedLanguages: library.excludedLanguages,
+    );
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+          child: TextField(
+            controller: _controller,
+            onChanged: _onQueryChanged,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: 'Search songs, artists, or lyrics...',
+              border: const OutlineInputBorder(),
+              isDense: true,
+              suffixIcon: _controller.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _controller.clear();
+                        _debounce?.cancel();
+                        setState(() => _filter = _filter.copyWith(query: ''));
+                      },
+                    ),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: 44,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             children: [
-              Icon(icon, size: 48, color: colorScheme.primary),
-              const SizedBox(height: 16),
-              Text(title, style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 8),
-              Text(
-                subtitle,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: FilterChip(
+                  label: const Text('Tabs'),
+                  selected: _filter.hasTabsOnly,
+                  onSelected: (v) => setState(
+                    () => _filter = _filter.copyWith(hasTabsOnly: v),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: FilterChip(
+                  label: const Text('Strumming'),
+                  selected: _filter.hasStrummingOnly,
+                  onSelected: (v) => setState(
+                    () => _filter = _filter.copyWith(hasStrummingOnly: v),
+                  ),
+                ),
+              ),
+              for (final lang in languages)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(lang.toUpperCase()),
+                    selected: _filter.language == lang,
+                    onSelected: (selected) => setState(
+                      () => _filter = selected
+                          ? _filter.copyWith(language: lang)
+                          : _filter.copyWith(clearLanguage: true),
+                    ),
+                  ),
+                ),
+              if (keys.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.music_note, size: 16),
+                    label: Text(
+                      _filter.key == null ? 'Key' : 'Key: ${_filter.key}',
+                    ),
+                    onPressed: () => _pickKey(keys),
+                  ),
+                ),
+              if (_filter.hasActiveFilters)
+                ActionChip(
+                  label: const Text('Reset filters'),
+                  onPressed: () => setState(
+                    () => _filter = SongSearchFilter(query: _filter.query),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '${results.length} song${results.length == 1 ? '' : 's'}',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: results.isEmpty
+              ? const Center(child: Text('No matching songs found.'))
+              : ListView.separated(
+                  key: const PageStorageKey<String>('tab_search_list'),
+                  itemCount: results.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) =>
+                      SongListTile(item: results[index]),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickKey(List<String> keys) async {
+    final chosen = await showDialog<String?>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Filter by key'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(dialogContext).pop(''),
+            child: const Text('Any key'),
+          ),
+          for (final k in keys)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(k),
+              child: Text(k),
+            ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _filter = chosen.isEmpty
+          ? _filter.copyWith(clearKey: true)
+          : _filter.copyWith(key: chosen);
+    });
+  }
+}
+
+class ArtistsScreen extends ConsumerStatefulWidget {
+  const ArtistsScreen({super.key});
+
+  @override
+  ConsumerState<ArtistsScreen> createState() => _ArtistsScreenState();
+}
+
+class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
+  String? _selectedArtist;
+
+  @override
+  Widget build(BuildContext context) {
+    final library = ref.watch(libraryControllerProvider);
+    if (library.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final groups = CatalogSearchEngine.groupByArtist(
+      library.allItems,
+      excludedLanguages: library.excludedLanguages,
+    );
+
+    if (_selectedArtist != null) {
+      final selectedGroup = groups
+          .where((g) => g.name == _selectedArtist)
+          .firstOrNull;
+      if (selectedGroup != null) {
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) setState(() => _selectedArtist = null);
+          },
+          child: Column(
+            children: [
+              Material(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                child: ListTile(
+                  leading: IconButton(
+                    tooltip: 'All artists',
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => setState(() => _selectedArtist = null),
+                  ),
+                  title: Text(
+                    selectedGroup.name,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  trailing: Text('${selectedGroup.songs.length}'),
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: ListView.separated(
+                  itemCount: selectedGroup.songs.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) =>
+                      SongListTile(item: selectedGroup.songs[index]),
                 ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class TopSongsScreen extends StatelessWidget {
-  const TopSongsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      key: const PageStorageKey<String>('tab_top_list'),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: 30,
-      separatorBuilder: (context, index) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final rank = index + 1;
-        return ListTile(
-          leading: CircleAvatar(child: Text('$rank')),
-          title: Text('Top Song #$rank'),
-          subtitle: const Text('Catalog sync arrives in Phase 2'),
-          trailing: const Icon(Icons.chevron_right),
         );
-      },
-    );
-  }
-}
+      }
+    }
 
-class SongSearchScreen extends StatelessWidget {
-  const SongSearchScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        children: [
-          const TextField(
-            decoration: InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Search songs, artists, or lyrics...',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 24),
-          Expanded(
-            child: Center(
-              child: Text(
-                'Instant search with diacritic folding arrives in Phase 4.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+    return Column(
+      children: [
+        const LanguageFilterBar(),
+        const Divider(height: 1),
+        Expanded(
+          child: groups.isEmpty
+              ? const Center(child: Text('No artists available.'))
+              : ListView.separated(
+                  key: const PageStorageKey<String>('tab_artists_list'),
+                  itemCount: groups.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final group = groups[index];
+                    final initial = group.name.isNotEmpty
+                        ? group.name.substring(0, 1).toUpperCase()
+                        : '?';
+                    return ListTile(
+                      leading: CircleAvatar(
+                        radius: 16,
+                        child: Text(initial),
+                      ),
+                      title: Text(group.name),
+                      trailing: Text(
+                        '${group.songs.length}',
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                      onTap: () =>
+                          setState(() => _selectedArtist = group.name),
+                    );
+                  },
                 ),
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-class ArtistsScreen extends StatelessWidget {
-  const ArtistsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      key: const PageStorageKey<String>('tab_artists_list'),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: 26,
-      separatorBuilder: (context, index) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final letter = String.fromCharCode('A'.codeUnitAt(0) + index);
-        return ListTile(
-          leading: CircleAvatar(child: Text(letter)),
-          title: Text('Artists · $letter'),
-          subtitle: const Text('Multi-artist catalog tree arrives in Phase 4'),
-        );
-      },
-    );
-  }
-}
-
-class LatestSongsScreen extends StatelessWidget {
+class LatestSongsScreen extends ConsumerWidget {
   const LatestSongsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      key: const PageStorageKey<String>('tab_latest_list'),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: 20,
-      separatorBuilder: (context, index) => const Divider(height: 1),
-      itemBuilder: (context, index) => ListTile(
-        leading: const Icon(Icons.music_note_outlined),
-        title: Text('Latest Update #${index + 1}'),
-        subtitle: const Text('Incremental API v2 revision feed arrives in Phase 2'),
-      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryControllerProvider);
+    if (library.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final songs = CatalogSearchEngine.sortLatestSongs(
+      library.allItems,
+      excludedLanguages: library.excludedLanguages,
+    );
+    final sync = library.syncState;
+
+    return Column(
+      children: [
+        Material(
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Catalog v${sync.catalogVersion} · rev ${sync.lastRevision}',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      Text(
+                        library.syncError ??
+                            '${library.publicSongs.length} official songs',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: library.syncError != null
+                              ? Theme.of(context).colorScheme.error
+                              : Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: library.isSyncing
+                      ? null
+                      : () => unawaited(
+                          ref
+                              .read(libraryControllerProvider.notifier)
+                              .syncCatalog(),
+                        ),
+                  icon: library.isSyncing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.sync, size: 18),
+                  label: Text(library.isSyncing ? 'Syncing' : 'Sync'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () =>
+                ref.read(libraryControllerProvider.notifier).syncCatalog(),
+            child: songs.isEmpty
+                ? ListView(
+                    children: const [
+                      SizedBox(height: 120),
+                      Center(child: Text('No songs available.')),
+                    ],
+                  )
+                : ListView.separated(
+                    key: const PageStorageKey<String>('tab_latest_list'),
+                    itemCount: songs.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, index) =>
+                        SongListTile(item: songs[index]),
+                  ),
+          ),
+        ),
+      ],
     );
   }
 }
 
-class PlaylistsScreen extends StatelessWidget {
-  const PlaylistsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const _ShellPlaceholderPage(
-      title: 'Playlists',
-      subtitle: 'Local playlists, drag-reorder, and unified sharing arrive in Phases 4 & 7.',
-      icon: Icons.queue_music_outlined,
-    );
-  }
-}
-
-class FavouritesScreen extends StatelessWidget {
+class FavouritesScreen extends ConsumerWidget {
   const FavouritesScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const _ShellPlaceholderPage(
-      title: 'Favourites',
-      subtitle: 'Starred songs with v1 migration arrive in Phases 1 & 4.',
-      icon: Icons.star_outline,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryControllerProvider);
+    final favs = library.favourites;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Favourites')),
+      body: favs.isEmpty
+          ? const Center(
+              child: Text('No favourite songs yet. Star a song to add it here.'),
+            )
+          : ListView.separated(
+              itemCount: favs.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final favRef = favs[index];
+                final resolved = library.resolveRef(favRef);
+                if (resolved != null) {
+                  return SongListTile(item: resolved);
+                }
+                return ListTile(
+                  leading: const Icon(Icons.broken_image_outlined),
+                  title: Text('Unavailable song (${favRef.songId})'),
+                  subtitle: const Text('Removed from catalog or not yet synced'),
+                  trailing: IconButton(
+                    tooltip: 'Remove',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => unawaited(
+                      ref
+                          .read(libraryControllerProvider.notifier)
+                          .toggleFavourite(favRef),
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 }
 
-class OpenHistoryScreen extends StatelessWidget {
+class OpenHistoryScreen extends ConsumerWidget {
   const OpenHistoryScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const _ShellPlaceholderPage(
-      title: 'History',
-      subtitle: 'Last 50 opened songs arrive in Phase 4.',
-      icon: Icons.history,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryControllerProvider);
+    final history = library.history;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('History'),
+        actions: [
+          if (history.isNotEmpty)
+            IconButton(
+              tooltip: 'Clear history',
+              icon: const Icon(Icons.delete_sweep_outlined),
+              onPressed: () => unawaited(
+                ref.read(libraryControllerProvider.notifier).clearHistory(),
+              ),
+            ),
+        ],
+      ),
+      body: history.isEmpty
+          ? const Center(child: Text('Recently opened songs appear here.'))
+          : ListView.separated(
+              itemCount: history.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final entry = history[index];
+                final resolved = library.resolveRef(entry.songRef);
+                if (resolved != null) {
+                  return SongListTile(item: resolved);
+                }
+                return ListTile(
+                  leading: const Icon(Icons.history),
+                  title: Text('Unavailable song (${entry.songRef.songId})'),
+                );
+              },
+            ),
     );
   }
 }

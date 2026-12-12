@@ -5,8 +5,10 @@ import '../features/account/account_screens.dart';
 import '../features/admin/admin_screen.dart';
 import '../features/cast/cast_screen.dart';
 import '../features/catalog/catalog_screens.dart';
+import '../features/catalog/playlists_screen.dart';
 import '../features/editor/custom_songs_screen.dart';
 import '../features/preview/chord_diagrams_screen.dart';
+import '../features/preview/song_preview_screen.dart';
 import '../features/settings/settings_screen.dart';
 import 'app_shell.dart';
 
@@ -24,6 +26,7 @@ abstract final class AppRoutes {
   static const String feedback = '/feedback';
   static const String settings = '/settings';
   static const String admin = '/admin';
+  static const String song = '/song';
 }
 
 GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
@@ -108,6 +111,13 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
       GoRoute(
         path: AppRoutes.admin,
         builder: (context, state) => const AdminScreen(),
+      ),
+      GoRoute(
+        path: '${AppRoutes.song}/:kind/:id',
+        builder: (context, state) => SongPreviewScreen(
+          songId: Uri.decodeComponent(state.pathParameters['id'] ?? ''),
+          isCustom: state.pathParameters['kind'] == 'custom',
+        ),
       ),
     ],
   );

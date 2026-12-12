@@ -1,8 +1,24 @@
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
+import 'package:songbook/core/api/api_providers.dart';
+import 'package:songbook/core/api/catalog_seed_loader.dart';
+import 'package:songbook/core/models/models.dart';
+import 'package:songbook/core/storage/catalog_store.dart';
+import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
+import 'package:songbook/core/storage/drift/songbook_database.dart';
+import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/platform/secure_kv.dart';
+
+class _NoopSeedLoader extends CatalogSeedLoader {
+  _NoopSeedLoader(CatalogStore store) : super(catalogStore: store);
+
+  @override
+  Future<bool> seedIfEmpty() async => false;
+}
 
 void main() {
   Future<void> pumpApp(
@@ -15,12 +31,48 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final db = SongbookDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final catalogStore = DriftCatalogStore(db);
+    await catalogStore.replaceFullCatalog(
+      songs: [
+        for (var i = 1; i <= 30; i++)
+          Song(
+            id: 'song-$i',
+            legacyId: i,
+            title: 'Top Song #$i',
+            rank: 100.0 - i,
+            artists: [Artist(id: 'art-$i', name: 'Artist $i')],
+            defaultVersionId: 'ver-$i',
+            versions: [
+              SongVersion(
+                id: 'ver-$i',
+                songId: 'song-$i',
+                versionNumber: 1,
+                isDefault: true,
+                language: i.isEven ? 'pl' : 'en',
+                content: '[C]Sample song $i',
+              ),
+            ],
+          ),
+      ],
+      artists: [for (var i = 1; i <= 30; i++) Artist(id: 'art-$i', name: 'Artist $i')],
+      syncState: const CatalogSyncState(catalogVersion: 92, lastRevision: 1144),
+    );
+
     final router = createAppRouter(initialLocation: initialLocation);
     addTearDown(router.dispose);
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [appRouterProvider.overrideWithValue(router)],
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+          catalogSeedLoaderProvider.overrideWithValue(
+            _NoopSeedLoader(catalogStore),
+          ),
+          appRouterProvider.overrideWithValue(router),
+        ],
         child: const SongbookApp(),
       ),
     );
@@ -36,16 +88,15 @@ void main() {
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.text('Songbook · Top'), findsOneWidget);
 
-    // Scroll down in Top tab.
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    final topListFinder = find.byKey(const PageStorageKey<String>('tab_top_list'));
+    await tester.drag(topListFinder, const Offset(0, -600));
     await tester.pumpAndSettle();
     final scrolledBefore = tester.state<ScrollableState>(
-      find.byType(Scrollable),
+      find.descendant(of: topListFinder, matching: find.byType(Scrollable)),
     );
     expect(scrolledBefore.position.pixels, greaterThan(200));
     final savedOffset = scrolledBefore.position.pixels;
 
-    // Switch to Search tab, then back to Top tab.
     await tester.tap(find.text('Search'));
     await tester.pumpAndSettle();
     expect(find.text('Songbook · Search'), findsOneWidget);
@@ -55,7 +106,7 @@ void main() {
     expect(find.text('Songbook · Top'), findsOneWidget);
 
     final scrolledAfter = tester.state<ScrollableState>(
-      find.byType(Scrollable),
+      find.descendant(of: topListFinder, matching: find.byType(Scrollable)),
     );
     expect(scrolledAfter.position.pixels, closeTo(savedOffset, 1.0));
   });
@@ -85,7 +136,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Display & Theme'), findsOneWidget);
 
-    // Default theme is dark; switch to light.
     expect(
       Theme.of(tester.element(find.text('Display & Theme'))).brightness,
       Brightness.dark,

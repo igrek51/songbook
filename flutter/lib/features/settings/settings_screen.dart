@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/models/enums.dart';
+import '../catalog/library_controller.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -45,8 +49,21 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ],
               selected: {themeMode},
-              onSelectionChanged: (selection) =>
-                  notifier.setThemeMode(selection.first),
+              onSelectionChanged: (selection) {
+                final nextMode = selection.first;
+                notifier.setThemeMode(nextMode);
+                final pref = switch (nextMode) {
+                  ThemeMode.dark => ColorSchemePreference.dark,
+                  ThemeMode.light => ColorSchemePreference.bright,
+                  ThemeMode.system => ColorSchemePreference.system,
+                };
+                final lib = ref.read(libraryControllerProvider);
+                unawaited(
+                  ref
+                      .read(libraryControllerProvider.notifier)
+                      .updateSettings(lib.settings.copyWith(colorScheme: pref)),
+                );
+              },
             ),
           ),
           const Divider(),
