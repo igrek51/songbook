@@ -1,0 +1,49 @@
+import '../features/shares/legacy_share_codec.dart';
+
+/// Parses an external Songbook URL (HTTPS App Link, legacy `/song?d=`,
+/// `/ui/cast/{id}/spectate`, `/app/#/...`, or `songbook://` URI) into an
+/// internal `go_router` route path, or returns `null` if unrecognized.
+String? parseSongbookDeepLink(String? rawUrl) {
+  if (rawUrl == null || rawUrl.trim().isEmpty) return null;
+  final uri = Uri.tryParse(rawUrl.trim());
+  if (uri == null) return null;
+
+  // Handle legacy `/song?d=...` or Firebase Dynamic Links wrapper first.
+  final legacyParam = LegacyShareCodec.extractEncodedParam(uri);
+  if (legacyParam != null && legacyParam.isNotEmpty) {
+    return '/song?d=${Uri.encodeQueryComponent(legacyParam)}';
+  }
+
+  // Handle `/app/#/cast/809102` or `/app/#/s/abc123` fragment routes.
+  if (uri.fragment.isNotEmpty) {
+    final frag = uri.fragment.startsWith('/') ? uri.fragment : '/${uri.fragment}';
+    final parsedFrag = _matchPath(Uri.parse('https://songbook.igrek.dev$frag'));
+    if (parsedFrag != null) return parsedFrag;
+  }
+
+  return _matchPath(uri);
+}
+
+String? _matchPath(Uri uri) {
+  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (segments.isEmpty) return null;
+
+  // Unified share: /s/{short_id}
+  if (segments[0] == 's' && segments.length >= 2) {
+    return '/s/${Uri.encodeComponent(segments[1])}';
+  }
+
+  // SongCast short link: /c/{short_id} or /cast/{short_id}
+  if ((segments[0] == 'c' || segments[0] == 'cast') && segments.length >= 2) {
+    return '/cast/${Uri.encodeComponent(segments[1])}';
+  }
+
+  // Legacy web SongCast spectate link: /ui/cast/{short_id}/spectate
+  if (segments[0] == 'ui' &&
+      segments.length >= 3 &&
+      segments[1] == 'cast') {
+    return '/cast/${Uri.encodeComponent(segments[2])}';
+  }
+
+  return null;
+}

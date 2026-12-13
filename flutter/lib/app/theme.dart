@@ -54,6 +54,11 @@ ThemeData buildSongbookTheme(Brightness brightness, {bool pureBlack = false}) {
     colorScheme: colorScheme,
     scaffoldBackgroundColor: useAmoled ? Colors.black : null,
     fontFamily: 'Roboto',
+    // Clear focus ring for keyboard & Android TV D-pad navigation.
+    focusColor: colorScheme.primary.withValues(alpha: 0.24),
+    listTileTheme: ListTileThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    ),
     appBarTheme: AppBarTheme(
       centerTitle: false,
       backgroundColor: colorScheme.surfaceContainer,

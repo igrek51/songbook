@@ -10,6 +10,7 @@ import '../../app/theme.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/device_identity_service.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
 import '../admin/admin_service.dart';
 import '../catalog/library_controller.dart';
@@ -833,6 +834,24 @@ class _BackupAccountSettingsBodyState
     final json = await ref
         .read(portableBackupServiceProvider)
         .exportPortableBackupJson();
+    final bridge = ref.read(platformBridgeProvider);
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final suggested =
+        'songbook-backup-${now.year}-${two(now.month)}-${two(now.day)}.json';
+
+    if (bridge.supportsNativeFilePicker) {
+      final saved = await bridge.saveTextFile(
+        suggestedName: suggested,
+        content: json,
+      );
+      if (saved && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Saved backup file ($suggested)')),
+        );
+        return;
+      }
+    }
     await Clipboard.setData(ClipboardData(text: json));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -840,6 +859,136 @@ class _BackupAccountSettingsBodyState
         content: Text('Portable backup JSON copied to clipboard'),
       ),
     );
+  }
+
+  Future<void> _importFromPickedFile() async {
+    final bridge = ref.read(platformBridgeProvider);
+    final picked = await bridge.pickOpenTextFile();
+    if (picked == null || picked.content.trim().isEmpty || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final isLegacyBak = picked.name.toLowerCase().endsWith('.bak');
+      final service = ref.read(portableBackupServiceProvider);
+      final report = isLegacyBak
+          ? await service.importLegacyV1Backup(picked.content, merge: true)
+          : await service.importPortableBackupJson(picked.content, merge: true);
+      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Imported "${picked.name}": ${report.customSongsCount} songs, ${report.playlistsCount} playlists.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('File import failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pickSafBackupFolder() async {
+    final bridge = ref.read(platformBridgeProvider);
+    final uri = await bridge.pickBackupFolder();
+    if (uri == null || uri.trim().isEmpty || !mounted) return;
+    final settings = ref.read(libraryControllerProvider).settings;
+    await ref
+        .read(libraryControllerProvider.notifier)
+        .updateSettings(
+          settings.copyWith(
+            localBackupFolderUri: uri,
+            syncBackupAutomatically: true,
+          ),
+        );
+    await _backupToLocalFolder(folderUri: uri);
+  }
+
+  Future<void> _backupToLocalFolder({String? folderUri}) async {
+    final target =
+        folderUri ?? ref.read(libraryControllerProvider).settings.localBackupFolderUri;
+    if (target == null || target.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final json = await ref
+          .read(portableBackupServiceProvider)
+          .exportPortableBackupJson();
+      final ok = await ref
+          .read(platformBridgeProvider)
+          .writeBackupToFolder(
+            folderUri: target,
+            filename: kDriveBackupFilename,
+            content: json,
+          );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ok
+                  ? 'Saved rolling backup to local folder'
+                  : 'Could not write to local backup folder',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Folder backup failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restoreFromLocalFolder() async {
+    final target = ref.read(libraryControllerProvider).settings.localBackupFolderUri;
+    if (target == null || target.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final raw = await ref
+          .read(platformBridgeProvider)
+          .readBackupFromFolder(
+            folderUri: target,
+            filename: kDriveBackupFilename,
+          );
+      if (raw == null || raw.trim().isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No backup file found in the selected folder yet.'),
+            ),
+          );
+        }
+        return;
+      }
+      final report = await ref
+          .read(portableBackupServiceProvider)
+          .importPortableBackupJson(raw, merge: true);
+      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Restored ${report.customSongsCount} songs and ${report.playlistsCount} playlists from folder.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Folder restore failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _importPortableJsonDialog() async {
@@ -1024,6 +1173,8 @@ class _BackupAccountSettingsBodyState
   @override
   Widget build(BuildContext context) {
     final driveClient = ref.watch(driveBackupClientProvider);
+    final bridge = ref.watch(platformBridgeProvider);
+    final settings = ref.watch(libraryControllerProvider).settings;
     final colorScheme = Theme.of(context).colorScheme;
 
     return ListView(
@@ -1061,15 +1212,26 @@ class _BackupAccountSettingsBodyState
         ListTile(
           leading: const Icon(Icons.file_download_outlined),
           title: const Text('Export portable backup (JSON)'),
-          subtitle: const Text(
-            'Copy all custom songs, playlists, favourites, tweaks, and settings',
+          subtitle: Text(
+            bridge.supportsNativeFilePicker
+                ? 'Save songbook-backup.json with all songs, playlists, favourites, and settings'
+                : 'Copy all custom songs, playlists, favourites, tweaks, and settings',
           ),
           onTap: _exportPortableJson,
         ),
+        if (bridge.supportsNativeFilePicker)
+          ListTile(
+            leading: const Icon(Icons.folder_open_outlined),
+            title: const Text('Import backup file (.json or v1 .bak)'),
+            subtitle: const Text(
+              'Pick a local backup file to merge into your library',
+            ),
+            onTap: _importFromPickedFile,
+          ),
         ListTile(
           leading: const Icon(Icons.file_upload_outlined),
           title: const Text('Import portable backup (JSON)'),
-          subtitle: const Text('Merge or restore from an exported v2 backup'),
+          subtitle: const Text('Paste & merge or restore from an exported v2 backup'),
           onTap: _importPortableJsonDialog,
         ),
         ListTile(
@@ -1080,6 +1242,52 @@ class _BackupAccountSettingsBodyState
           ),
           onTap: _importLegacyV1Dialog,
         ),
+        if (bridge.supportsSafFolderBackup) ...[
+          const Divider(),
+          const _SectionLabel('Automatic Local Folder Backup'),
+          ListTile(
+            leading: const Icon(Icons.create_new_folder_outlined),
+            title: Text(
+              settings.localBackupFolderUri == null
+                  ? 'Choose local backup folder'
+                  : 'Backup folder configured',
+            ),
+            subtitle: Text(
+              settings.localBackupFolderUri ??
+                  'Pick a visible folder (e.g. Documents/Songbook or Syncthing) for local backups',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _pickSafBackupFolder,
+          ),
+          if (settings.localBackupFolderUri != null) ...[
+            SwitchListTile(
+              title: const Text('Auto-backup to folder'),
+              subtitle: const Text(
+                'Keep songbook-backup-v2.json updated automatically',
+              ),
+              value: settings.syncBackupAutomatically,
+              onChanged: (v) => unawaited(
+                ref
+                    .read(libraryControllerProvider.notifier)
+                    .updateSettings(
+                      settings.copyWith(syncBackupAutomatically: v),
+                    ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.save_outlined),
+              title: const Text('Back up to folder now'),
+              onTap: () => unawaited(_backupToLocalFolder()),
+            ),
+            ListTile(
+              leading: const Icon(Icons.restore_outlined),
+              title: const Text('Restore & merge from folder'),
+              onTap: _restoreFromLocalFolder,
+            ),
+          ],
+        ],
         if (driveClient.isConfigured) ...[
           const Divider(),
           const _SectionLabel('Google Drive (Songbook/ folder)'),

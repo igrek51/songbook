@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -123,6 +124,59 @@ class SongbookAppShell extends ConsumerWidget {
     );
   }
 
+  bool _isTypingInTextField() {
+    final primary = FocusManager.instance.primaryFocus;
+    final ctx = primary?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  KeyEventResult _handleShellKey(
+    BuildContext context,
+    WidgetRef ref,
+    KeyEvent event,
+  ) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (_isTypingInTextField()) return KeyEventResult.ignored;
+
+    final key = event.logicalKey;
+    final altPressed = HardwareKeyboard.instance.isAltPressed;
+
+    // `/` jumps straight to the Search tab (index 1).
+    if (key == LogicalKeyboardKey.slash) {
+      _onSelectTab(1);
+      return KeyEventResult.handled;
+    }
+
+    // `R` opens a random song when not editing text.
+    if (key == LogicalKeyboardKey.keyR &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isMetaPressed &&
+        !altPressed) {
+      unawaited(openRandomSong(context, ref));
+      return KeyEventResult.handled;
+    }
+
+    // Alt+1..5 switches between primary tabs on Desktop/Web.
+    if (altPressed) {
+      final tabIndex = switch (key) {
+        LogicalKeyboardKey.digit1 => 0,
+        LogicalKeyboardKey.digit2 => 1,
+        LogicalKeyboardKey.digit3 => 2,
+        LogicalKeyboardKey.digit4 => 3,
+        LogicalKeyboardKey.digit5 => 4,
+        _ => null,
+      };
+      if (tabIndex != null) {
+        _onSelectTab(tabIndex);
+        return KeyEventResult.handled;
+      }
+    }
+
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final width = MediaQuery.sizeOf(context).width;
@@ -134,7 +188,11 @@ class SongbookAppShell extends ConsumerWidget {
       libraryControllerProvider.select((s) => s.excludedLanguages.length),
     );
 
-    return Scaffold(
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) => _handleShellKey(context, ref, event),
+      child: FocusTraversalGroup(
+        child: Scaffold(
       appBar: AppBar(
         title: Text('Songbook · ${currentTab.label}'),
         actions: [
@@ -192,6 +250,8 @@ class SongbookAppShell extends ConsumerWidget {
                   ),
               ],
             ),
+        ),
+      ),
     );
   }
 }

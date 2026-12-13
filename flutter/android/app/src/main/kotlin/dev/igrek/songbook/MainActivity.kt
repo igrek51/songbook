@@ -1,5 +1,443 @@
 package dev.igrek.songbook
 
+import android.app.Activity
+import android.content.Intent
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import android.view.KeyEvent
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    companion object {
+        private const val METHOD_CHANNEL = "dev.igrek.songbook/platform"
+        private const val EVENT_CHANNEL = "dev.igrek.songbook/platform_events"
+
+        private const val REQ_PICK_SAF_FOLDER = 9101
+        private const val REQ_OPEN_TEXT_FILE = 9102
+        private const val REQ_SAVE_TEXT_FILE = 9103
+    }
+
+    private var eventSink: EventChannel.EventSink? = null
+    private var interceptVolumeKeys: Boolean = false
+    private var interceptMediaButtons: Boolean = false
+    private var initialDeepLink: String? = null
+    private var mediaSession: MediaSession? = null
+
+    private var pendingResult: MethodChannel.Result? = null
+    private var pendingSaveContent: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        initialDeepLink = extractDeepLink(intent)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    eventSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    eventSink = null
+                }
+            })
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                handleMethodCall(call, result)
+            }
+    }
+
+    private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "setWakeLock" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                runOnUiThread {
+                    if (enabled) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    result.success(true)
+                }
+            }
+
+            "setVolumeKeyIntercept" -> {
+                interceptVolumeKeys = call.argument<Boolean>("enabled") ?: false
+                result.success(true)
+            }
+
+            "setMediaButtonIntercept" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                interceptMediaButtons = enabled
+                updateMediaSession(enabled)
+                result.success(true)
+            }
+
+            "getInitialDeepLink" -> {
+                val link = initialDeepLink
+                initialDeepLink = null
+                result.success(link)
+            }
+
+            "pickSafFolder" -> {
+                if (pendingResult != null) {
+                    result.error("BUSY", "Another file picker is already open", null)
+                    return
+                }
+                pendingResult = result
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                    )
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(picker, REQ_PICK_SAF_FOLDER)
+            }
+
+            "writeSafFile" -> {
+                val treeUriStr = call.argument<String>("treeUri")
+                val filename = call.argument<String>("filename")
+                val content = call.argument<String>("content") ?: ""
+                val mimeType = call.argument<String>("mimeType") ?: "application/json"
+                if (treeUriStr.isNullOrBlank() || filename.isNullOrBlank()) {
+                    result.error("INVALID_ARGS", "treeUri and filename are required", null)
+                    return
+                }
+                try {
+                    writeSafDocument(Uri.parse(treeUriStr), filename, content, mimeType)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("SAF_WRITE_ERROR", e.message, null)
+                }
+            }
+
+            "readSafFile" -> {
+                val treeUriStr = call.argument<String>("treeUri")
+                val filename = call.argument<String>("filename")
+                if (treeUriStr.isNullOrBlank() || filename.isNullOrBlank()) {
+                    result.error("INVALID_ARGS", "treeUri and filename are required", null)
+                    return
+                }
+                try {
+                    val text = readSafDocument(Uri.parse(treeUriStr), filename)
+                    result.success(text)
+                } catch (e: Exception) {
+                    result.error("SAF_READ_ERROR", e.message, null)
+                }
+            }
+
+            "pickOpenTextFile" -> {
+                if (pendingResult != null) {
+                    result.error("BUSY", "Another file picker is already open", null)
+                    return
+                }
+                pendingResult = result
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(
+                        Intent.EXTRA_MIME_TYPES,
+                        arrayOf("text/plain", "application/json", "application/octet-stream", "*/*")
+                    )
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(picker, REQ_OPEN_TEXT_FILE)
+            }
+
+            "saveTextFile" -> {
+                if (pendingResult != null) {
+                    result.error("BUSY", "Another file picker is already open", null)
+                    return
+                }
+                val suggestedName = call.argument<String>("suggestedName") ?: "songbook-backup.json"
+                val content = call.argument<String>("content") ?: ""
+                val mimeType = call.argument<String>("mimeType") ?: "application/json"
+                pendingResult = result
+                pendingSaveContent = content
+                val saver = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mimeType
+                    putExtra(Intent.EXTRA_TITLE, suggestedName)
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(saver, REQ_SAVE_TEXT_FILE)
+            }
+
+            else -> result.notImplemented()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = extractDeepLink(intent)
+        if (link != null) {
+            emitEvent(mapOf("type" to "deep_link", "url" to link))
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (interceptVolumeKeys) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    emitEvent(mapOf("type" to "volume_up"))
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    emitEvent(mapOf("type" to "volume_down"))
+                    return true
+                }
+            }
+        }
+        if (interceptMediaButtons) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_HEADSETHOOK,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                KeyEvent.KEYCODE_MEDIA_PLAY,
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    emitEvent(mapOf("type" to "media_play_pause"))
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    emitEvent(mapOf("type" to "media_next"))
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    emitEvent(mapOf("type" to "media_previous"))
+                    return true
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val pending = pendingResult
+        if (pending == null ||
+            (requestCode != REQ_PICK_SAF_FOLDER &&
+                requestCode != REQ_OPEN_TEXT_FILE &&
+                requestCode != REQ_SAVE_TEXT_FILE)
+        ) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+
+        pendingResult = null
+        val saveContent = pendingSaveContent
+        pendingSaveContent = null
+
+        if (resultCode != Activity.RESULT_OK || data?.data == null) {
+            pending.success(null)
+            return
+        }
+        val uri = data.data!!
+
+        try {
+            when (requestCode) {
+                REQ_PICK_SAF_FOLDER -> {
+                    val flags = data.flags and
+                        (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    contentResolver.takePersistableUriPermission(
+                        uri,
+                        if (flags != 0) flags else (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    )
+                    pending.success(uri.toString())
+                }
+
+                REQ_OPEN_TEXT_FILE -> {
+                    val text = readTextFromUri(uri)
+                    val name = queryDisplayName(uri) ?: "imported.txt"
+                    pending.success(mapOf("name" to name, "content" to text))
+                }
+
+                REQ_SAVE_TEXT_FILE -> {
+                    writeTextToUri(uri, saveContent ?: "")
+                    pending.success(true)
+                }
+            }
+        } catch (e: Exception) {
+            pending.error("FILE_IO_ERROR", e.message, null)
+        }
+    }
+
+    override fun onDestroy() {
+        updateMediaSession(false)
+        super.onDestroy()
+    }
+
+    private fun updateMediaSession(enabled: Boolean) {
+        if (!enabled) {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+            mediaSession = null
+            return
+        }
+        if (mediaSession != null) return
+        val session = MediaSession(this, "SongbookMediaSession")
+        session.setCallback(object : MediaSession.Callback() {
+            override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                val keyEvent: KeyEvent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                }
+                if (keyEvent?.action == KeyEvent.ACTION_DOWN) {
+                    when (keyEvent.keyCode) {
+                        KeyEvent.KEYCODE_HEADSETHOOK,
+                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                        KeyEvent.KEYCODE_MEDIA_PLAY,
+                        KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                            emitEvent(mapOf("type" to "media_play_pause"))
+                            return true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                            emitEvent(mapOf("type" to "media_next"))
+                            return true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                            emitEvent(mapOf("type" to "media_previous"))
+                            return true
+                        }
+                    }
+                }
+                return super.onMediaButtonEvent(mediaButtonIntent)
+            }
+
+            override fun onPlay() {
+                emitEvent(mapOf("type" to "media_play_pause"))
+            }
+
+            override fun onPause() {
+                emitEvent(mapOf("type" to "media_play_pause"))
+            }
+
+            override fun onSkipToNext() {
+                emitEvent(mapOf("type" to "media_next"))
+            }
+
+            override fun onSkipToPrevious() {
+                emitEvent(mapOf("type" to "media_previous"))
+            }
+        })
+        val state = PlaybackState.Builder()
+            .setActions(
+                PlaybackState.ACTION_PLAY or
+                    PlaybackState.ACTION_PAUSE or
+                    PlaybackState.ACTION_PLAY_PAUSE or
+                    PlaybackState.ACTION_SKIP_TO_NEXT or
+                    PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            )
+            .setState(PlaybackState.STATE_PAUSED, 0L, 1.0f)
+            .build()
+        session.setPlaybackState(state)
+        session.isActive = true
+        mediaSession = session
+    }
+
+    private fun extractDeepLink(intent: Intent?): String? {
+        if (intent == null) return null
+        if (intent.action == Intent.ACTION_VIEW) {
+            return intent.dataString
+        }
+        return null
+    }
+
+    private fun emitEvent(payload: Map<String, Any?>) {
+        runOnUiThread {
+            eventSink?.success(payload)
+        }
+    }
+
+    private fun findSafChildUri(treeUri: Uri, filename: String): Uri? {
+        val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        )
+        contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val docId = cursor.getString(0)
+                val name = cursor.getString(1)
+                if (name == filename) {
+                    return DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun writeSafDocument(
+        treeUri: Uri,
+        filename: String,
+        content: String,
+        mimeType: String
+    ) {
+        var targetUri = findSafChildUri(treeUri, filename)
+        if (targetUri == null) {
+            val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+            targetUri = DocumentsContract.createDocument(
+                contentResolver,
+                parentDocUri,
+                mimeType,
+                filename
+            ) ?: throw IllegalStateException("Failed to create SAF document $filename")
+        }
+        writeTextToUri(targetUri, content)
+    }
+
+    private fun readSafDocument(treeUri: Uri, filename: String): String? {
+        val targetUri = findSafChildUri(treeUri, filename) ?: return null
+        return readTextFromUri(targetUri)
+    }
+
+    private fun readTextFromUri(uri: Uri): String {
+        contentResolver.openInputStream(uri)?.use { stream ->
+            BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+                return reader.readText()
+            }
+        }
+        throw IllegalStateException("Could not open input stream for $uri")
+    }
+
+    private fun writeTextToUri(uri: Uri, content: String) {
+        contentResolver.openOutputStream(uri, "wt")?.use { stream ->
+            OutputStreamWriter(stream, Charsets.UTF_8).use { writer ->
+                writer.write(content)
+                writer.flush()
+            }
+        } ?: throw IllegalStateException("Could not open output stream for $uri")
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                return cursor.getString(0)
+            }
+        }
+        return null
+    }
+}

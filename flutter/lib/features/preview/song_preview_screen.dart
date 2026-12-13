@@ -9,6 +9,7 @@ import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../platform/platform_bridge.dart';
 import '../cast/cast_controller.dart';
 import '../cast/cast_preview_bar.dart';
 import '../catalog/catalog_search_engine.dart';
@@ -46,6 +47,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   final LyricsCanvasController _canvasController = LyricsCanvasController();
   late final AutoscrollController _autoscrollController;
   final FocusNode _keyboardFocusNode = FocusNode();
+  StreamSubscription<PlatformEvent>? _platformEventSub;
+  PlatformBridge? _platformBridge;
 
   int _transposition = 0;
   int _selectedVersionIndex = 0;
@@ -77,6 +80,74 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     _autoscrollController.addListener(_syncEyeFocusToCanvas);
     if (!widget.isCastLive) {
       unawaited(_loadSongTweaks());
+    }
+    _attachPlatformHardware(settings);
+  }
+
+  void _attachPlatformHardware(AppSettings settings) {
+    final bridge = ref.read(platformBridgeProvider);
+    _platformBridge = bridge;
+    if (settings.keepScreenOn) {
+      unawaited(bridge.setWakeLock(true));
+    }
+    if (settings.autoscrollSpeedVolumeKeys) {
+      unawaited(bridge.setVolumeKeyIntercept(true));
+    }
+    if (settings.mediaButtonBehaviour != MediaButtonBehaviour.doNothing) {
+      unawaited(bridge.setMediaButtonIntercept(true));
+    }
+    _platformEventSub = bridge.events.listen(_handlePlatformEvent);
+  }
+
+  void _handlePlatformEvent(PlatformEvent event) {
+    if (!mounted) return;
+    final settings = ref.read(libraryControllerProvider).settings;
+    switch (event.type) {
+      case PlatformEventType.volumeUp:
+        if (settings.autoscrollSpeedVolumeKeys) {
+          _autoscrollController.onVolumeUp();
+        }
+      case PlatformEventType.volumeDown:
+        if (settings.autoscrollSpeedVolumeKeys) {
+          _autoscrollController.onVolumeDown();
+        }
+      case PlatformEventType.mediaPlayPause:
+        _handleMediaButtonPress(settings.mediaButtonBehaviour);
+      case PlatformEventType.mediaNext:
+        if (settings.mediaButtonBehaviour != MediaButtonBehaviour.doNothing) {
+          _openAnotherRandomSong(_songRef);
+        }
+      case PlatformEventType.mediaPrevious:
+        if (settings.mediaButtonBehaviour != MediaButtonBehaviour.doNothing) {
+          _canvasController.resetScroll();
+        }
+      case PlatformEventType.deepLink:
+        break;
+    }
+  }
+
+  void _handleMediaButtonPress(MediaButtonBehaviour behaviour) {
+    switch (behaviour) {
+      case MediaButtonBehaviour.doNothing:
+        return;
+      case MediaButtonBehaviour.nextSong:
+        _openAnotherRandomSong(_songRef);
+      case MediaButtonBehaviour.scrollDown:
+        if (_autoscrollController.isRunning) {
+          _autoscrollController.toggle();
+        } else {
+          _canvasController.scrollByPixels(
+            dy: _canvasController.lineHeightPx * 6,
+          );
+        }
+      case MediaButtonBehaviour.scrollDownNextSong:
+        if (_canvasController.canScrollDown) {
+          _canvasController.scrollByPixels(
+            dy: _canvasController.lineHeightPx * 6,
+          );
+        } else {
+          _openAnotherRandomSong(_songRef);
+        }
     }
   }
 
@@ -210,9 +281,17 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final primary = FocusManager.instance.primaryFocus?.context;
+    if (primary != null &&
+        (primary.widget is EditableText ||
+            primary.findAncestorWidgetOfExactType<EditableText>() != null)) {
+      return KeyEventResult.ignored;
+    }
     final key = event.logicalKey;
 
-    if (key == LogicalKeyboardKey.space) {
+    if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.gameButtonA) {
       _autoscrollController.toggle();
       return KeyEventResult.handled;
     }
@@ -236,6 +315,46 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       }
       return KeyEventResult.handled;
     }
+    if (key == LogicalKeyboardKey.pageDown) {
+      _canvasController.scrollByPixels(
+        dy: _canvasController.lineHeightPx * 10,
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.pageUp) {
+      _canvasController.scrollByPixels(
+        dy: -_canvasController.lineHeightPx * 10,
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.equal ||
+        key == LogicalKeyboardKey.add ||
+        key == LogicalKeyboardKey.numpadAdd) {
+      _applyTransposition(_transposition + 1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.minus ||
+        key == LogicalKeyboardKey.numpadSubtract) {
+      _applyTransposition(_transposition - 1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.digit0 ||
+        key == LogicalKeyboardKey.numpad0) {
+      _applyTransposition(0);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyR &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isMetaPressed) {
+      _openAnotherRandomSong(_songRef);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyF &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isMetaPressed) {
+      setState(() => _isFullscreen = !_isFullscreen);
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.escape) {
       if (_isFullscreen) {
         setState(() => _isFullscreen = false);
@@ -251,6 +370,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   @override
   void dispose() {
+    unawaited(_platformEventSub?.cancel());
+    final bridge = _platformBridge;
+    if (bridge != null) {
+      unawaited(bridge.setWakeLock(false));
+      unawaited(bridge.setVolumeKeyIntercept(false));
+      unawaited(bridge.setMediaButtonIntercept(false));
+    }
     _autoscrollController.removeListener(_syncEyeFocusToCanvas);
     _autoscrollController.dispose();
     _canvasController.dispose();

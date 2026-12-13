@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Deep Material 3 slate/indigo TV banner backdrop -->
+    <path
+        android:fillColor="#111625"
+        android:pathData="M0,0h320v180h-320z" />
+    <!-- Subtle accent stripe -->
+    <path
+        android:fillColor="#1E3A5F"
+        android:pathData="M0,148 L320,118 L320,180 L0,180 Z" />
+    <!-- Circular icon medallion -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M160,44 A46,46 0 1,0 160,136 A46,46 0 1,0 160,44 Z" />
+    <!-- Eighth note emblem -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M156,64 L182,58 L182,102 C182,109 175,114 168,114 C161,114 156,109 156,103 C156,97 161,92 168,92 C171,92 174,93 176,95 L176,72 L162,75 L162,108 C162,115 155,120 148,120 C141,120 136,115 136,109 C136,103 141,98 148,98 C151,98 154,99 156,101 Z" />
+</vector>

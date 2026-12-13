@@ -1,0 +1,185 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'platform_bridge_interface.dart';
+
+const MethodChannel kSongbookPlatformMethodChannel = MethodChannel(
+  'dev.igrek.songbook/platform',
+);
+const EventChannel kSongbookPlatformEventChannel = EventChannel(
+  'dev.igrek.songbook/platform_events',
+);
+
+/// Native platform bridge for Android (Kotlin `MainActivity` MethodChannel +
+/// EventChannel) and Linux Desktop (local filesystem backup directory).
+class NativePlatformBridge implements PlatformBridge {
+  NativePlatformBridge({
+    MethodChannel? methodChannel,
+    EventChannel? eventChannel,
+    bool? forceAndroidChannel,
+  }) : _methodChannel = methodChannel ?? kSongbookPlatformMethodChannel,
+       _eventChannel = eventChannel ?? kSongbookPlatformEventChannel,
+       _useAndroidChannel = forceAndroidChannel ?? Platform.isAndroid;
+
+  final MethodChannel _methodChannel;
+  final EventChannel _eventChannel;
+  final bool _useAndroidChannel;
+
+  Stream<PlatformEvent>? _cachedEvents;
+
+  @override
+  bool get supportsSafFolderBackup => _useAndroidChannel || Platform.isLinux;
+
+  @override
+  bool get supportsNativeFilePicker => _useAndroidChannel;
+
+  @override
+  Stream<PlatformEvent> get events {
+    if (!_useAndroidChannel) {
+      return const Stream<PlatformEvent>.empty();
+    }
+    _cachedEvents ??= _eventChannel
+        .receiveBroadcastStream()
+        .map(PlatformEvent.fromMap)
+        .where((e) => e != null)
+        .cast<PlatformEvent>()
+        .handleError((Object _) {});
+    return _cachedEvents!;
+  }
+
+  Future<T?> _invokeSafely<T>(String method, [Map<String, Object?>? args]) async {
+    try {
+      return await _methodChannel.invokeMethod<T>(method, args);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> setWakeLock(bool enabled) async {
+    if (!_useAndroidChannel) return;
+    await _invokeSafely<bool>('setWakeLock', {'enabled': enabled});
+  }
+
+  @override
+  Future<void> setVolumeKeyIntercept(bool enabled) async {
+    if (!_useAndroidChannel) return;
+    await _invokeSafely<bool>('setVolumeKeyIntercept', {'enabled': enabled});
+  }
+
+  @override
+  Future<void> setMediaButtonIntercept(bool enabled) async {
+    if (!_useAndroidChannel) return;
+    await _invokeSafely<bool>('setMediaButtonIntercept', {'enabled': enabled});
+  }
+
+  @override
+  Future<String?> getInitialDeepLink() async {
+    if (!_useAndroidChannel) return null;
+    return _invokeSafely<String>('getInitialDeepLink');
+  }
+
+  @override
+  Future<String?> pickBackupFolder() async {
+    if (_useAndroidChannel) {
+      return _invokeSafely<String>('pickSafFolder');
+    }
+    if (Platform.isLinux) {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory('${docs.path}/Songbook');
+      if (!dir.existsSync()) {
+        dir.createSync(recursive: true);
+      }
+      return dir.path;
+    }
+    return null;
+  }
+
+  @override
+  Future<bool> writeBackupToFolder({
+    required String folderUri,
+    required String filename,
+    required String content,
+    String mimeType = 'application/json',
+  }) async {
+    if (_useAndroidChannel && folderUri.startsWith('content://')) {
+      final ok = await _invokeSafely<bool>('writeSafFile', {
+        'treeUri': folderUri,
+        'filename': filename,
+        'content': content,
+        'mimeType': mimeType,
+      });
+      return ok ?? false;
+    }
+    final dir = Directory(folderUri);
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
+    final primary = File('${dir.path}/$filename');
+    final temp = File('${dir.path}/$filename.tmp');
+    await temp.writeAsString(content, flush: true);
+    await temp.rename(primary.path);
+    return true;
+  }
+
+  @override
+  Future<String?> readBackupFromFolder({
+    required String folderUri,
+    required String filename,
+  }) async {
+    if (_useAndroidChannel && folderUri.startsWith('content://')) {
+      return _invokeSafely<String>('readSafFile', {
+        'treeUri': folderUri,
+        'filename': filename,
+      });
+    }
+    final file = File('$folderUri/$filename');
+    if (!file.existsSync()) return null;
+    return file.readAsString();
+  }
+
+  @override
+  Future<PickedTextFile?> pickOpenTextFile() async {
+    if (!_useAndroidChannel) return null;
+    final raw = await _invokeSafely<Map<Object?, Object?>>('pickOpenTextFile');
+    if (raw == null) return null;
+    final name = raw['name']?.toString() ?? 'imported.txt';
+    final content = raw['content']?.toString();
+    if (content == null) return null;
+    return PickedTextFile(name: name, content: content);
+  }
+
+  @override
+  Future<bool> saveTextFile({
+    required String suggestedName,
+    required String content,
+    String mimeType = 'application/json',
+  }) async {
+    if (_useAndroidChannel) {
+      final ok = await _invokeSafely<bool>('saveTextFile', {
+        'suggestedName': suggestedName,
+        'content': content,
+        'mimeType': mimeType,
+      });
+      return ok ?? false;
+    }
+    if (Platform.isLinux) {
+      final folder = await pickBackupFolder();
+      if (folder == null) return false;
+      return writeBackupToFolder(
+        folderUri: folder,
+        filename: suggestedName,
+        content: content,
+        mimeType: mimeType,
+      );
+    }
+    return false;
+  }
+}
+
+PlatformBridge createPlatformBridge() => NativePlatformBridge();

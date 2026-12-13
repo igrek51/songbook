@@ -9,7 +9,10 @@ import '../../app/theme.dart';
 import '../../core/api/api_providers.dart';
 import '../../core/api/catalog_sync_service.dart';
 import '../../core/models/models.dart';
+import '../../core/storage/debounced_saver.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../platform/platform_bridge.dart';
+import '../settings/backup_service.dart';
 import 'catalog_search_engine.dart';
 
 @immutable
@@ -104,14 +107,47 @@ class LibraryController extends Notifier<LibraryState> {
   static const _uuid = Uuid();
   final math.Random _random = math.Random();
   bool _initialized = false;
+  DebouncedSaver<String>? _autoBackupSaver;
 
   @override
   LibraryState build() {
     if (!_initialized) {
       _initialized = true;
+      _autoBackupSaver = DebouncedSaver<String>(
+        delay: const Duration(seconds: 3),
+        onSave: _performAutoFolderBackup,
+        onError: (_, _) {},
+      );
+      ref.onDispose(() {
+        unawaited(_autoBackupSaver?.dispose(flushPending: false));
+      });
       Future<void>.microtask(loadInitial);
     }
     return LibraryState();
+  }
+
+  void _scheduleAutoFolderBackup() {
+    final settings = state.settings;
+    final folderUri = settings.localBackupFolderUri;
+    if (!settings.syncBackupAutomatically ||
+        folderUri == null ||
+        folderUri.trim().isEmpty) {
+      return;
+    }
+    _autoBackupSaver?.schedule(folderUri);
+  }
+
+  Future<void> _performAutoFolderBackup(String folderUri) async {
+    final bridge = ref.read(platformBridgeProvider);
+    if (!bridge.supportsSafFolderBackup) return;
+    final json = await ref
+        .read(portableBackupServiceProvider)
+        .exportPortableBackupJson();
+    await bridge.writeBackupToFolder(
+      folderUri: folderUri,
+      filename: kDriveBackupFilename,
+      content: json,
+    );
   }
 
   Future<void> loadInitial() async {
@@ -209,6 +245,7 @@ class LibraryController extends Notifier<LibraryState> {
         .setFavourite(refItem, isFavourite: isNowFav);
     final updated = await ref.read(userDataStoreProvider).getFavourites();
     state = state.copyWith(favourites: updated);
+    _scheduleAutoFolderBackup();
   }
 
   Future<void> recordSongOpen(SongRef refItem) async {
@@ -228,6 +265,7 @@ class LibraryController extends Notifier<LibraryState> {
     await ref.read(userDataStoreProvider).upsertPlaylist(playlist);
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
+    _scheduleAutoFolderBackup();
     return playlist;
   }
 
@@ -391,6 +429,7 @@ class LibraryController extends Notifier<LibraryState> {
 
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
+    _scheduleAutoFolderBackup();
     return toSave;
   }
 
@@ -413,6 +452,7 @@ class LibraryController extends Notifier<LibraryState> {
 
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
+    _scheduleAutoFolderBackup();
   }
 
   Future<CustomSong?> restoreCustomSongSnapshot(
@@ -477,6 +517,7 @@ class LibraryController extends Notifier<LibraryState> {
     );
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
+    _scheduleAutoFolderBackup();
   }
 
   Future<void> deleteFolder(String folderName, {bool deleteSongs = false}) async {
@@ -498,6 +539,7 @@ class LibraryController extends Notifier<LibraryState> {
     );
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
+    _scheduleAutoFolderBackup();
   }
 
   Future<int> importCustomSongs(List<CustomSong> songs) async {

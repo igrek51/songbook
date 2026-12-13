@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../../platform/platform_bridge.dart';
 import '../account/account_screens.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
@@ -179,22 +180,18 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         .moveCustomSongToFolder(song.id, chosen.isEmpty ? null : chosen);
   }
 
-  Future<void> _showImportDialog() async {
-    final raw = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => const _TextInputDialog(
-        title: 'Import song or JSON',
-        hintText:
-            'Paste a .txt / .cho / .chordpro song (with {title:} headers) or customsongs.json...',
-        confirmLabel: 'Import',
-        maxLines: 10,
-      ),
-    );
-    if (raw == null || raw.trim().isEmpty || !mounted) return;
+  Future<void> _importFromFile() async {
+    final picked = await ref.read(platformBridgeProvider).pickOpenTextFile();
+    if (picked == null || picked.content.trim().isEmpty || !mounted) return;
+    await _importRawText(picked.content);
+  }
 
+  Future<void> _importRawText(String raw) async {
     final trimmed = raw.trim();
     try {
-      if (trimmed.startsWith('{') && !trimmed.startsWith('{title:') && !trimmed.startsWith('{t:') ||
+      if (trimmed.startsWith('{') &&
+              !trimmed.startsWith('{title:') &&
+              !trimmed.startsWith('{t:') ||
           trimmed.startsWith('[')) {
         final imported = SongTextCodec.importBulkJson(trimmed);
         final count = await ref
@@ -231,6 +228,21 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         );
       }
     }
+  }
+
+  Future<void> _showImportDialog() async {
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => const _TextInputDialog(
+        title: 'Import song or JSON',
+        hintText:
+            'Paste a .txt / .cho / .chordpro song (with {title:} headers) or customsongs.json...',
+        confirmLabel: 'Import',
+        maxLines: 10,
+      ),
+    );
+    if (raw == null || raw.trim().isEmpty || !mounted) return;
+    await _importRawText(raw);
   }
 
   Future<void> _showCustomSongMenu(CustomSong song) async {
@@ -470,42 +482,69 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                   tooltip: 'Import or export',
                   icon: const Icon(Icons.more_vert, size: 20),
                   onSelected: (action) {
-                    if (action == 'import') {
+                    if (action == 'import_file') {
+                      unawaited(_importFromFile());
+                    } else if (action == 'import') {
                       unawaited(_showImportDialog());
                     } else if (action == 'export_json') {
                       final json = SongTextCodec.exportBulkJson(
                         library.customSongs,
                       );
-                      unawaited(Clipboard.setData(ClipboardData(text: json)));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('All custom songs copied as JSON'),
-                        ),
-                      );
+                      final bridge = ref.read(platformBridgeProvider);
+                      if (bridge.supportsNativeFilePicker) {
+                        unawaited(
+                          bridge.saveTextFile(
+                            suggestedName: 'customsongs.json',
+                            content: json,
+                          ),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Exported customsongs.json'),
+                          ),
+                        );
+                      } else {
+                        unawaited(Clipboard.setData(ClipboardData(text: json)));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('All custom songs copied as JSON'),
+                          ),
+                        );
+                      }
                     } else if (action == 'tutorial') {
                       unawaited(context.push(AppRoutes.editorTutorial));
                     }
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(
+                  itemBuilder: (context) => [
+                    if (ref.read(platformBridgeProvider).supportsNativeFilePicker)
+                      const PopupMenuItem(
+                        value: 'import_file',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.folder_open_outlined),
+                          title: Text('Import from file (.txt / .json)'),
+                        ),
+                      ),
+                    const PopupMenuItem(
                       value: 'import',
                       child: ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(Icons.file_upload_outlined),
-                        title: Text('Import .txt or JSON'),
+                        title: Text('Paste .txt or JSON'),
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'export_json',
                       child: ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(Icons.file_download_outlined),
-                        title: Text('Copy all as JSON'),
+                        title: Text('Export all as JSON'),
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'tutorial',
                       child: ListTile(
                         dense: true,
