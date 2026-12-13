@@ -1,111 +1,1494 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/router.dart';
 import '../../app/theme.dart';
-import '../../core/models/enums.dart';
+import '../../core/models/models.dart';
+import '../../core/storage/device_identity_service.dart';
+import '../../core/storage/storage_providers.dart';
+import '../account/account_service.dart';
+import '../admin/admin_service.dart';
 import '../catalog/library_controller.dart';
+import '../catalog/song_actions.dart';
+import '../editor/cross_track_sheet.dart';
+import '../preview/chord_diagrams_screen.dart';
+import '../preview/preview_panels.dart';
+import '../secret/secret_commander.dart';
+import 'backup_service.dart';
 
-class SettingsScreen extends ConsumerWidget {
+enum _SettingsCategory {
+  display(
+    title: 'Display & Reading',
+    subtitle: 'Theme, pure black, fonts, chords layout, top bar shortcuts',
+    icon: Icons.palette_outlined,
+  ),
+  chords(
+    title: 'Chords & Instruments',
+    subtitle: 'Chord notation, sharp notes, instrument, diagram orientation',
+    icon: Icons.music_note_outlined,
+  ),
+  autoscroll(
+    title: 'Autoscroll & Controls',
+    subtitle: 'Scroll speed, auto-start, eye guide, volume & media keys',
+    icon: Icons.speed_outlined,
+  ),
+  catalog(
+    title: 'Catalog & Languages',
+    subtitle: 'Language filter, lyrics search, catalog sync, random pool',
+    icon: Icons.translate_outlined,
+  ),
+  backup(
+    title: 'Backup, Sync & Account',
+    subtitle: 'Nickname, CrossTrack, JSON & v1 .bak backups, Drive sync',
+    icon: Icons.cloud_sync_outlined,
+  ),
+  about(
+    title: 'About & Help',
+    subtitle: 'Chord format guide, FOSS license, admin login, secret commands',
+    icon: Icons.info_outline,
+  );
+
+  const _SettingsCategory({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+}
+
+class _SearchableSettingEntry {
+  const _SearchableSettingEntry({
+    required this.title,
+    required this.subtitle,
+    required this.keywords,
+    required this.category,
+  });
+
+  final String title;
+  final String subtitle;
+  final String keywords;
+  final _SettingsCategory category;
+}
+
+const List<_SearchableSettingEntry> _searchableEntries = [
+  _SearchableSettingEntry(
+    title: 'Theme (Dark / Light / System)',
+    subtitle: 'Choose app appearance',
+    keywords: 'theme dark light system color scheme',
+    category: _SettingsCategory.display,
+  ),
+  _SearchableSettingEntry(
+    title: 'Pure black (AMOLED)',
+    subtitle: 'Use true black surfaces in dark mode',
+    keywords: 'amoled oled black dark',
+    category: _SettingsCategory.display,
+  ),
+  _SearchableSettingEntry(
+    title: 'Font family & size',
+    subtitle: 'Adjust lyrics and editor typography',
+    keywords: 'font size roboto serif monospace text',
+    category: _SettingsCategory.display,
+  ),
+  _SearchableSettingEntry(
+    title: 'Chords display style',
+    subtitle: 'Chords above, inline, aligned right, chords/lyrics only',
+    keywords: 'inline above right lyrics only chords display style',
+    category: _SettingsCategory.display,
+  ),
+  _SearchableSettingEntry(
+    title: 'Preview top bar shortcuts',
+    subtitle: 'Customize up to 4 buttons in song preview',
+    keywords: 'toolbar top bar buttons random transpose autoscroll',
+    category: _SettingsCategory.display,
+  ),
+  _SearchableSettingEntry(
+    title: 'Keep screen on',
+    subtitle: 'Prevent screen sleep while reading songs',
+    keywords: 'wake lock screen sleep stay awake',
+    category: _SettingsCategory.display,
+  ),
+  _SearchableSettingEntry(
+    title: 'Chord notation',
+    subtitle: 'English (B), German (H), Solfege, Dutch, Japanese',
+    keywords: 'notation german english solfege h b',
+    category: _SettingsCategory.chords,
+  ),
+  _SearchableSettingEntry(
+    title: 'Instrument & fretboard diagrams',
+    subtitle: 'Guitar, ukulele, mandolin, piano, vertical or horizontal',
+    keywords: 'guitar ukulele mandolin piano diagrams orientation',
+    category: _SettingsCategory.chords,
+  ),
+  _SearchableSettingEntry(
+    title: 'Force sharp notes',
+    subtitle: 'Prefer F# and C# over Gb and Db',
+    keywords: 'sharps flats accidental',
+    category: _SettingsCategory.chords,
+  ),
+  _SearchableSettingEntry(
+    title: 'Autoscroll speed & behavior',
+    subtitle: 'Default speed, per-song speed, auto-start, eye guide',
+    keywords: 'scroll speed autoscroll eye focus auto advance',
+    category: _SettingsCategory.autoscroll,
+  ),
+  _SearchableSettingEntry(
+    title: 'Volume keys & headset button',
+    subtitle: 'Control scrolling and next song with hardware keys',
+    keywords: 'volume media button headphones remote',
+    category: _SettingsCategory.autoscroll,
+  ),
+  _SearchableSettingEntry(
+    title: 'Language filter & catalog sync',
+    subtitle: 'Hide languages, sync official songs, full-text lyrics search',
+    keywords: 'language polish english sync catalog search lyrics random',
+    category: _SettingsCategory.catalog,
+  ),
+  _SearchableSettingEntry(
+    title: 'Account nickname & device ID',
+    subtitle: 'Manage anonymous device account or delete server data',
+    keywords: 'account nickname profile gdpr delete server data',
+    category: _SettingsCategory.backup,
+  ),
+  _SearchableSettingEntry(
+    title: 'Portable JSON & v1 .bak backup',
+    subtitle: 'Export, merge, restore backups, or import Android v1 .bak',
+    keywords: 'backup export import restore migration bak json crosstrack drive',
+    category: _SettingsCategory.backup,
+  ),
+  _SearchableSettingEntry(
+    title: 'Chord format guide',
+    subtitle: 'Learn how to format inline chords and tabs',
+    keywords: 'tutorial guide format help',
+    category: _SettingsCategory.about,
+  ),
+  _SearchableSettingEntry(
+    title: 'Admin login & secret commands',
+    subtitle: 'Sign in with a scoped admin token or run power commands',
+    keywords: 'admin token login secret commands console udid reset',
+    category: _SettingsCategory.about,
+  ),
+];
+
+/// Searchable 6-category hierarchical Settings home screen.
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final themeMode = ref.watch(themeModeProvider);
-    final pureBlack = ref.watch(pureBlackThemeProvider);
-    final notifier = ref.read(themeModeProvider.notifier);
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _openCategory(_SettingsCategory category) {
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => _SettingsCategoryPage(category: category),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final trimmed = _query.trim().toLowerCase();
+    final matches = trimmed.isEmpty
+        ? const <_SearchableSettingEntry>[]
+        : _searchableEntries
+              .where(
+                (e) =>
+                    e.title.toLowerCase().contains(trimmed) ||
+                    e.subtitle.toLowerCase().contains(trimmed) ||
+                    e.keywords.contains(trimmed) ||
+                    e.category.title.toLowerCase().contains(trimmed),
+              )
+              .toList(growable: false);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
-      body: ListView(
+      body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Text(
-              'Display & Theme',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            child: TextField(
+              controller: _searchCtrl,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: 'Search settings...',
+                border: const OutlineInputBorder(),
+                isDense: true,
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
               ),
+              onChanged: (v) => setState(() => _query = v),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(
-                  value: ThemeMode.dark,
-                  icon: Icon(Icons.dark_mode_outlined),
-                  label: Text('Dark'),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.light,
-                  icon: Icon(Icons.light_mode_outlined),
-                  label: Text('Light'),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.system,
-                  icon: Icon(Icons.brightness_auto_outlined),
-                  label: Text('System'),
-                ),
-              ],
-              selected: {themeMode},
-              onSelectionChanged: (selection) {
-                final nextMode = selection.first;
-                notifier.setThemeMode(nextMode);
-                final pref = switch (nextMode) {
-                  ThemeMode.dark => ColorSchemePreference.dark,
-                  ThemeMode.light => ColorSchemePreference.bright,
-                  ThemeMode.system => ColorSchemePreference.system,
-                };
-                final lib = ref.read(libraryControllerProvider);
-                unawaited(
-                  ref
-                      .read(libraryControllerProvider.notifier)
-                      .updateSettings(lib.settings.copyWith(colorScheme: pref)),
-                );
-              },
-            ),
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.contrast_outlined),
-            title: const Text('Pure black (AMOLED)'),
-            subtitle: const Text('Use true black surfaces in dark mode'),
-            value: pureBlack,
-            onChanged: themeMode == ThemeMode.light
-                ? null
-                : (enabled) {
-                    ref
-                        .read(pureBlackThemeProvider.notifier)
-                        .setPureBlack(enabled);
-                    final lib = ref.read(libraryControllerProvider);
-                    unawaited(
-                      ref
-                          .read(libraryControllerProvider.notifier)
-                          .updateSettings(
-                            lib.settings.copyWith(pureBlackDarkTheme: enabled),
+          const Divider(height: 1),
+          Expanded(
+            child: trimmed.isNotEmpty
+                ? (matches.isEmpty
+                      ? Center(
+                          child: Text(
+                            'No settings matching "$_query"',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: colorScheme.onSurfaceVariant),
                           ),
-                    );
-                  },
-          ),
-          const Divider(),
-          const ListTile(
-            leading: Icon(Icons.music_note_outlined),
-            title: Text('Chords & Instruments'),
-            subtitle: Text('Chord notation, instrument, and fretboard diagrams'),
-          ),
-          const ListTile(
-            leading: Icon(Icons.sync_outlined),
-            title: Text('Backup & CrossTrack'),
-            subtitle: Text('Local backups, Google Drive sync, and v1 import'),
-          ),
-          const ListTile(
-            leading: Icon(Icons.info_outline),
-            title: Text('About Songbook'),
-            subtitle: Text('Free, open-source, and ad-free'),
+                        )
+                      : ListView.separated(
+                          itemCount: matches.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, idx) {
+                            final item = matches[idx];
+                            return ListTile(
+                              leading: Icon(
+                                item.category.icon,
+                                color: colorScheme.primary,
+                              ),
+                              title: Text(item.title),
+                              subtitle: Text(
+                                '${item.category.title} · ${item.subtitle}',
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => _openCategory(item.category),
+                            );
+                          },
+                        ))
+                : ListView.separated(
+                    itemCount: _SettingsCategory.values.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, idx) {
+                      final cat = _SettingsCategory.values[idx];
+                      return ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: colorScheme.secondaryContainer,
+                          foregroundColor: colorScheme.onSecondaryContainer,
+                          child: Icon(cat.icon, size: 20),
+                        ),
+                        title: Text(cat.title),
+                        subtitle: Text(cat.subtitle),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _openCategory(cat),
+                      );
+                    },
+                  ),
           ),
         ],
       ),
     );
   }
+}
+
+class _SettingsCategoryPage extends ConsumerWidget {
+  const _SettingsCategoryPage({required this.category});
+
+  final _SettingsCategory category;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      appBar: AppBar(title: Text(category.title)),
+      body: switch (category) {
+        _SettingsCategory.display => const _DisplaySettingsBody(),
+        _SettingsCategory.chords => const _ChordsSettingsBody(),
+        _SettingsCategory.autoscroll => const _AutoscrollSettingsBody(),
+        _SettingsCategory.catalog => const _CatalogSettingsBody(),
+        _SettingsCategory.backup => const _BackupAccountSettingsBody(),
+        _SettingsCategory.about => const _AboutHelpSettingsBody(),
+      },
+    );
+  }
+}
+
+class _DisplaySettingsBody extends ConsumerWidget {
+  const _DisplaySettingsBody();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryControllerProvider);
+    final settings = library.settings;
+    final themeMode = ref.watch(themeModeProvider);
+    final pureBlack = ref.watch(pureBlackThemeProvider);
+
+    void save(AppSettings next) {
+      unawaited(
+        ref.read(libraryControllerProvider.notifier).updateSettings(next),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
+      children: [
+        const _SectionLabel('Appearance'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: SegmentedButton<ThemeMode>(
+            segments: const [
+              ButtonSegment(
+                value: ThemeMode.dark,
+                icon: Icon(Icons.dark_mode_outlined),
+                label: Text('Dark'),
+              ),
+              ButtonSegment(
+                value: ThemeMode.light,
+                icon: Icon(Icons.light_mode_outlined),
+                label: Text('Light'),
+              ),
+              ButtonSegment(
+                value: ThemeMode.system,
+                icon: Icon(Icons.brightness_auto_outlined),
+                label: Text('System'),
+              ),
+            ],
+            selected: {themeMode},
+            onSelectionChanged: (selection) {
+              final nextMode = selection.first;
+              ref.read(themeModeProvider.notifier).setThemeMode(nextMode);
+              final pref = switch (nextMode) {
+                ThemeMode.dark => ColorSchemePreference.dark,
+                ThemeMode.light => ColorSchemePreference.bright,
+                ThemeMode.system => ColorSchemePreference.system,
+              };
+              save(settings.copyWith(colorScheme: pref));
+            },
+          ),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.contrast_outlined),
+          title: const Text('Pure black (AMOLED)'),
+          subtitle: const Text('Use true black surfaces in dark mode'),
+          value: pureBlack,
+          onChanged: themeMode == ThemeMode.light
+              ? null
+              : (enabled) {
+                  ref
+                      .read(pureBlackThemeProvider.notifier)
+                      .setPureBlack(enabled);
+                  save(settings.copyWith(pureBlackDarkTheme: enabled));
+                },
+        ),
+        const Divider(),
+        const _SectionLabel('Typography & Layout'),
+        ListTile(
+          title: const Text('Lyrics font'),
+          trailing: DropdownButton<FontFamilyPreference>(
+            value: settings.fontFamily,
+            underline: const SizedBox.shrink(),
+            items: [
+              for (final f in FontFamilyPreference.values)
+                DropdownMenuItem(value: f, child: Text(_fontLabel(f))),
+            ],
+            onChanged: (v) {
+              if (v != null) save(settings.copyWith(fontFamily: v));
+            },
+          ),
+        ),
+        ListTile(
+          title: const Text('Editor font'),
+          trailing: DropdownButton<FontFamilyPreference>(
+            value: settings.editorFontFamily,
+            underline: const SizedBox.shrink(),
+            items: [
+              for (final f in FontFamilyPreference.values)
+                DropdownMenuItem(value: f, child: Text(_fontLabel(f))),
+            ],
+            onChanged: (v) {
+              if (v != null) save(settings.copyWith(editorFontFamily: v));
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Row(
+            children: [
+              const Text('Default font size'),
+              const Spacer(),
+              Text('${settings.fontSize.round()} sp'),
+            ],
+          ),
+        ),
+        Slider(
+          value: settings.fontSize.clamp(12, 34),
+          min: 12,
+          max: 34,
+          divisions: 22,
+          onChanged: (v) => save(settings.copyWith(fontSize: v)),
+        ),
+        ListTile(
+          title: const Text('Chords display style'),
+          trailing: DropdownButton<ChordsDisplayStyle>(
+            value: settings.chordsDisplayStyle,
+            underline: const SizedBox.shrink(),
+            items: [
+              for (final s in ChordsDisplayStyle.values)
+                DropdownMenuItem(value: s, child: Text(displayStyleLabel(s))),
+            ],
+            onChanged: (v) {
+              if (v != null) save(settings.copyWith(chordsDisplayStyle: v));
+            },
+          ),
+        ),
+        SwitchListTile(
+          title: const Text('Horizontal scroll'),
+          subtitle: const Text('Keep long lyric lines unwrapped instead of wrapping'),
+          value: settings.horizontalScroll,
+          onChanged: (v) => save(settings.copyWith(horizontalScroll: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Keep screen on'),
+          subtitle: const Text('Prevent the screen from sleeping during song preview'),
+          value: settings.keepScreenOn,
+          onChanged: (v) => save(settings.copyWith(keepScreenOn: v)),
+        ),
+        const Divider(),
+        const _SectionLabel('Preview Top Bar Shortcuts (up to 4)'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final action in PreviewTopBarAction.values)
+                FilterChip(
+                  label: Text(previewActionLabel(action)),
+                  selected: settings.previewTopBarActions.contains(action),
+                  onSelected: (selected) {
+                    final next = List<PreviewTopBarAction>.of(
+                      settings.previewTopBarActions,
+                    );
+                    if (selected) {
+                      if (next.length >= 4) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Choose up to 4 top bar shortcuts.'),
+                          ),
+                        );
+                        return;
+                      }
+                      next.add(action);
+                    } else if (next.length > 1) {
+                      next.remove(action);
+                    }
+                    save(settings.copyWith(previewTopBarActions: next));
+                  },
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChordsSettingsBody extends ConsumerWidget {
+  const _ChordsSettingsBody();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(libraryControllerProvider).settings;
+    void save(AppSettings next) {
+      unawaited(
+        ref.read(libraryControllerProvider.notifier).updateSettings(next),
+      );
+    }
+
+    return ListView(
+      children: [
+        ListTile(
+          title: const Text('Chord notation'),
+          subtitle: Text(chordsNotationLabel(settings.chordsNotation)),
+          trailing: DropdownButton<ChordsNotation>(
+            value: settings.chordsNotation,
+            underline: const SizedBox.shrink(),
+            items: [
+              for (final n in ChordsNotation.values)
+                DropdownMenuItem(value: n, child: Text(chordsNotationLabel(n))),
+            ],
+            onChanged: (v) {
+              if (v != null) save(settings.copyWith(chordsNotation: v));
+            },
+          ),
+        ),
+        SwitchListTile(
+          title: const Text('Force sharp notes'),
+          subtitle: const Text('Display F#, C# instead of Gb, Db when transposing'),
+          value: settings.forceSharpNotes,
+          onChanged: (v) => save(settings.copyWith(forceSharpNotes: v)),
+        ),
+        const Divider(),
+        ListTile(
+          title: const Text('Instrument'),
+          subtitle: Text(instrumentLabel(settings.chordsInstrument)),
+          trailing: DropdownButton<ChordsInstrument>(
+            value: settings.chordsInstrument,
+            underline: const SizedBox.shrink(),
+            items: [
+              for (final inst in ChordsInstrument.values)
+                DropdownMenuItem(value: inst, child: Text(instrumentLabel(inst))),
+            ],
+            onChanged: (v) {
+              if (v != null) save(settings.copyWith(chordsInstrument: v));
+            },
+          ),
+        ),
+        ListTile(
+          title: const Text('Chord diagram orientation'),
+          trailing: SegmentedButton<ChordDiagramStyle>(
+            segments: const [
+              ButtonSegment(
+                value: ChordDiagramStyle.vertical,
+                label: Text('Vertical'),
+              ),
+              ButtonSegment(
+                value: ChordDiagramStyle.horizontal,
+                label: Text('Horizontal'),
+              ),
+            ],
+            selected: {settings.chordDiagramStyle},
+            onSelectionChanged: (s) =>
+                save(settings.copyWith(chordDiagramStyle: s.first)),
+          ),
+        ),
+        SwitchListTile(
+          title: const Text('Restore transposition per song'),
+          subtitle: const Text('Remember your transpose offset for each song'),
+          value: settings.restoreTransposition,
+          onChanged: (v) => save(settings.copyWith(restoreTransposition: v)),
+        ),
+      ],
+    );
+  }
+}
+
+class _AutoscrollSettingsBody extends ConsumerWidget {
+  const _AutoscrollSettingsBody();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(libraryControllerProvider).settings;
+    void save(AppSettings next) {
+      unawaited(
+        ref.read(libraryControllerProvider.notifier).updateSettings(next),
+      );
+    }
+
+    return ListView(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Row(
+            children: [
+              const Text('Default autoscroll speed'),
+              const Spacer(),
+              Text(settings.autoscrollSpeed.toStringAsFixed(2)),
+            ],
+          ),
+        ),
+        Slider(
+          value: settings.autoscrollSpeed.clamp(0.05, 0.80),
+          min: 0.05,
+          max: 0.80,
+          divisions: 30,
+          onChanged: (v) => save(settings.copyWith(autoscrollSpeed: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Auto-adjust speed'),
+          subtitle: const Text('Adapt scroll speed automatically when you nudge the screen'),
+          value: settings.autoscrollSpeedAutoAdjustment,
+          onChanged: (v) =>
+              save(settings.copyWith(autoscrollSpeedAutoAdjustment: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Remember speed per song'),
+          subtitle: const Text('Save custom scroll speed for each song individually'),
+          value: settings.autoscrollIndividualSpeed,
+          onChanged: (v) =>
+              save(settings.copyWith(autoscrollIndividualSpeed: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Start automatically'),
+          subtitle: const Text('Begin scrolling as soon as you open a song'),
+          value: settings.autoscrollAutostart,
+          onChanged: (v) => save(settings.copyWith(autoscrollAutostart: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Auto-advance to next song'),
+          subtitle: const Text('Continue to the next playlist song when scroll finishes'),
+          value: settings.autoscrollForwardNextSong,
+          onChanged: (v) =>
+              save(settings.copyWith(autoscrollForwardNextSong: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Show eye-focus guide line'),
+          subtitle: const Text('Display a subtle horizontal reading line while scrolling'),
+          value: settings.autoscrollShowEyeFocus,
+          onChanged: (v) => save(settings.copyWith(autoscrollShowEyeFocus: v)),
+        ),
+        const Divider(),
+        const _SectionLabel('Hardware Controls'),
+        SwitchListTile(
+          title: const Text('Volume buttons adjust speed'),
+          subtitle: const Text('Use hardware volume up/down to speed up or slow down'),
+          value: settings.autoscrollSpeedVolumeKeys,
+          onChanged: (v) =>
+              save(settings.copyWith(autoscrollSpeedVolumeKeys: v)),
+        ),
+        ListTile(
+          title: const Text('Headset / media button'),
+          trailing: DropdownButton<MediaButtonBehaviour>(
+            value: settings.mediaButtonBehaviour,
+            underline: const SizedBox.shrink(),
+            items: [
+              for (final b in MediaButtonBehaviour.values)
+                DropdownMenuItem(value: b, child: Text(_mediaBehaviourLabel(b))),
+            ],
+            onChanged: (v) {
+              if (v != null) save(settings.copyWith(mediaButtonBehaviour: v));
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CatalogSettingsBody extends ConsumerWidget {
+  const _CatalogSettingsBody();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryControllerProvider);
+    final settings = library.settings;
+    final syncState = library.syncState;
+    void save(AppSettings next) {
+      unawaited(
+        ref.read(libraryControllerProvider.notifier).updateSettings(next),
+      );
+    }
+
+    return ListView(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.filter_list),
+          title: const Text('Song languages'),
+          subtitle: Text(
+            settings.excludedLanguages.isEmpty
+                ? 'Showing all catalog languages'
+                : 'Hidden: ${settings.excludedLanguages.map((e) => e.toUpperCase()).join(', ')}',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => unawaited(showLanguageFilterSheet(context, ref)),
+        ),
+        SwitchListTile(
+          title: const Text('Search inside song lyrics'),
+          subtitle: const Text('Include full lyric text when searching the catalog'),
+          value: settings.songLyricsSearch,
+          onChanged: (v) => save(settings.copyWith(songLyricsSearch: v)),
+        ),
+        const Divider(),
+        const _SectionLabel('Catalog Sync'),
+        ListTile(
+          leading: const Icon(Icons.sync),
+          title: const Text('Sync song catalog now'),
+          subtitle: Text(
+            '${library.publicSongs.length} songs · catalog v${syncState.catalogVersion} · rev ${syncState.lastRevision}',
+          ),
+          trailing: library.isSyncing
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : FilledButton.tonal(
+                  onPressed: () async {
+                    final res = await ref
+                        .read(libraryControllerProvider.notifier)
+                        .syncCatalog();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            res == null
+                                ? 'Could not reach catalog server'
+                                : 'Catalog up to date (rev ${res.syncState.lastRevision})',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  child: const Text('Sync'),
+                ),
+        ),
+        const Divider(),
+        const _SectionLabel('Random Song'),
+        SwitchListTile(
+          title: const Text('Pick from favourites only'),
+          value: settings.randomFavouriteSongsOnly,
+          onChanged: (v) =>
+              save(settings.copyWith(randomFavouriteSongsOnly: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Pick from playlists only'),
+          value: settings.randomPlaylistSongs,
+          onChanged: (v) => save(settings.copyWith(randomPlaylistSongs: v)),
+        ),
+      ],
+    );
+  }
+}
+
+class _BackupAccountSettingsBody extends ConsumerStatefulWidget {
+  const _BackupAccountSettingsBody();
+
+  @override
+  ConsumerState<_BackupAccountSettingsBody> createState() =>
+      _BackupAccountSettingsBodyState();
+}
+
+class _BackupAccountSettingsBodyState
+    extends ConsumerState<_BackupAccountSettingsBody> {
+  String _redactedDeviceId = '...';
+  String _nickname = '';
+  bool _driveSignedIn = false;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadInfo());
+  }
+
+  Future<void> _loadInfo() async {
+    final identity = ref.read(deviceIdentityServiceProvider);
+    final deviceId = await identity.getOrCreateDeviceId();
+    final driveSignedIn = await ref.read(driveBackupClientProvider).isSignedIn();
+    var nickname = '';
+    try {
+      final me = await ref.read(accountServiceProvider).getMe();
+      nickname = me.displayName;
+    } catch (_) {
+      // Offline — keep empty.
+    }
+    if (!mounted) return;
+    setState(() {
+      _redactedDeviceId = DeviceIdentityService.redactSecret(deviceId);
+      _nickname = nickname;
+      _driveSignedIn = driveSignedIn;
+    });
+  }
+
+  Future<void> _editNickname() async {
+    final next = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _SimpleTextDialog(
+        title: 'Account nickname',
+        label: 'Display name (optional)',
+        initialValue: _nickname,
+        confirmLabel: 'Save',
+      ),
+    );
+    if (next == null || !mounted) return;
+    try {
+      final updated = await ref
+          .read(accountServiceProvider)
+          .updateDisplayName(next);
+      if (!mounted) return;
+      setState(() => _nickname = updated.displayName);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nickname updated')),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update nickname: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _exportPortableJson() async {
+    final json = await ref
+        .read(portableBackupServiceProvider)
+        .exportPortableBackupJson();
+    await Clipboard.setData(ClipboardData(text: json));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Portable backup JSON copied to clipboard'),
+      ),
+    );
+  }
+
+  Future<void> _importPortableJsonDialog() async {
+    final result = await showDialog<({String raw, bool merge})>(
+      context: context,
+      builder: (dialogContext) => const _ImportBackupDialog(
+        title: 'Import Portable JSON Backup',
+        hintText: 'Paste exported Songbook v2 JSON backup...',
+      ),
+    );
+    if (result == null || result.raw.trim().isEmpty || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final report = await ref
+          .read(portableBackupServiceProvider)
+          .importPortableBackupJson(result.raw, merge: result.merge);
+      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Imported ${report.customSongsCount} custom songs, ${report.playlistsCount} playlists, ${report.favouritesCount} favourites.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Import failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _importLegacyV1Dialog() async {
+    final result = await showDialog<({String raw, bool merge})>(
+      context: context,
+      builder: (dialogContext) => const _ImportBackupDialog(
+        title: 'Import Legacy Android v1 (.bak)',
+        hintText: 'Paste the contents of your songbook-backup-*.bak file...',
+      ),
+    );
+    if (result == null || result.raw.trim().isEmpty || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final report = await ref
+          .read(portableBackupServiceProvider)
+          .importLegacyV1Backup(result.raw, merge: result.merge);
+      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Migrated ${report.customSongsCount} songs, ${report.playlistsCount} playlists (${report.remappedLegacyCount} catalog links remapped).',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('v1 migration failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _backupToDrive() async {
+    setState(() => _busy = true);
+    try {
+      final json = await ref
+          .read(portableBackupServiceProvider)
+          .exportPortableBackupJson();
+      await ref.read(driveBackupClientProvider).uploadBackupJson(json);
+      final settings = ref.read(libraryControllerProvider).settings;
+      await ref
+          .read(libraryControllerProvider.notifier)
+          .updateSettings(
+            settings.copyWith(
+              lastDriveBackupTimestamp: DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Backup saved to Google Drive / Songbook/'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Drive backup failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restoreFromDrive() async {
+    setState(() => _busy = true);
+    try {
+      final raw = await ref
+          .read(driveBackupClientProvider)
+          .downloadBackupJson();
+      if (raw == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No backup found in Google Drive / Songbook/'),
+            ),
+          );
+        }
+        return;
+      }
+      final report = await ref
+          .read(portableBackupServiceProvider)
+          .importPortableBackupJson(raw, merge: true);
+      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Merged ${report.customSongsCount} songs and ${report.playlistsCount} playlists from Drive.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Drive restore failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteServerAccount() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete server account data?'),
+        content: const Text(
+          'This permanently deletes your anonymous account, feedback threads, and server shares. Your local songs on this device stay untouched.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete server data'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await ref.read(accountServiceProvider).deleteMyAccount();
+      if (mounted) {
+        setState(() => _nickname = '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Server account data deleted')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Delete failed: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final driveClient = ref.watch(driveBackupClientProvider);
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
+      children: [
+        if (_busy) const LinearProgressIndicator(),
+        const _SectionLabel('Device Account'),
+        ListTile(
+          leading: const Icon(Icons.person_outline),
+          title: const Text('Display nickname'),
+          subtitle: Text(
+            _nickname.isEmpty ? 'Not set (anonymous)' : _nickname,
+          ),
+          trailing: const Icon(Icons.edit_outlined),
+          onTap: _editNickname,
+        ),
+        ListTile(
+          leading: const Icon(Icons.fingerprint),
+          title: const Text('Anonymous device ID'),
+          subtitle: Text(_redactedDeviceId),
+        ),
+        const Divider(),
+        const _SectionLabel('Cross-Device Editing'),
+        ListTile(
+          leading: const Icon(Icons.sync_alt),
+          title: const Text('CrossTrack (24h sync)'),
+          subtitle: const Text(
+            'Edit your personal songs seamlessly between phone and desktop browser',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => unawaited(showCrossTrackSheet(context, ref)),
+        ),
+        const Divider(),
+        const _SectionLabel('Portable Backups & Migration'),
+        ListTile(
+          leading: const Icon(Icons.file_download_outlined),
+          title: const Text('Export portable backup (JSON)'),
+          subtitle: const Text(
+            'Copy all custom songs, playlists, favourites, tweaks, and settings',
+          ),
+          onTap: _exportPortableJson,
+        ),
+        ListTile(
+          leading: const Icon(Icons.file_upload_outlined),
+          title: const Text('Import portable backup (JSON)'),
+          subtitle: const Text('Merge or restore from an exported v2 backup'),
+          onTap: _importPortableJsonDialog,
+        ),
+        ListTile(
+          leading: const Icon(Icons.history_edu_outlined),
+          title: const Text('Import legacy Android v1 backup (.bak)'),
+          subtitle: const Text(
+            'Migrate songs, playlists, favourites, and transpositions from Songbook v1',
+          ),
+          onTap: _importLegacyV1Dialog,
+        ),
+        if (driveClient.isConfigured) ...[
+          const Divider(),
+          const _SectionLabel('Google Drive (Songbook/ folder)'),
+          if (!_driveSignedIn)
+            ListTile(
+              leading: const Icon(Icons.add_to_drive),
+              title: const Text('Sign in with Google'),
+              subtitle: const Text(
+                'Store backups directly in your visible Songbook/ Drive folder',
+              ),
+              trailing: FilledButton(
+                onPressed: () {
+                  final pkce = DriveBackupClient.generatePkcePair();
+                  final authUri = driveClient.buildAuthorizationUri(
+                    redirectUri: 'https://songbook.igrek.dev/app/',
+                    codeChallenge: pkce.codeChallenge,
+                  );
+                  unawaited(
+                    Clipboard.setData(ClipboardData(text: authUri.toString())),
+                  );
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Google sign-in link ready (copied for browser OAuth).',
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Sign in'),
+              ),
+            )
+          else ...[
+            ListTile(
+              leading: const Icon(Icons.cloud_upload_outlined),
+              title: const Text('Back up to Google Drive now'),
+              subtitle: const Text('Updates Songbook/songbook-backup-v2.json'),
+              onTap: _backupToDrive,
+            ),
+            ListTile(
+              leading: const Icon(Icons.cloud_download_outlined),
+              title: const Text('Restore & merge from Google Drive'),
+              onTap: _restoreFromDrive,
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('Disconnect Google Drive'),
+              onTap: () async {
+                await driveClient.signOut();
+                if (mounted) setState(() => _driveSignedIn = false);
+              },
+            ),
+          ],
+        ],
+        const Divider(),
+        const _SectionLabel('Privacy & Data'),
+        ListTile(
+          leading: Icon(Icons.delete_forever_outlined, color: colorScheme.error),
+          title: Text(
+            'Delete my server data',
+            style: TextStyle(color: colorScheme.error),
+          ),
+          subtitle: const Text(
+            'Remove anonymous account, shares, and feedback threads from songbook.igrek.dev',
+          ),
+          onTap: _deleteServerAccount,
+        ),
+      ],
+    );
+  }
+}
+
+class _AboutHelpSettingsBody extends ConsumerWidget {
+  const _AboutHelpSettingsBody();
+
+  Future<void> _openSecretCommandsDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final openAdmin = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => const _SecretCommandsDialog(),
+    );
+    if (openAdmin == true && context.mounted) {
+      unawaited(context.push(AppRoutes.admin));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryControllerProvider);
+    final isAdmin = ref.watch(adminAuthProvider.select((s) => s.isSignedIn));
+
+    return ListView(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.school_outlined),
+          title: const Text('Chord format guide'),
+          subtitle: const Text(
+            'Learn how inline chords and guitar tabs work across screen sizes',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => unawaited(context.push(AppRoutes.editorTutorial)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.forum_outlined),
+          title: const Text('Feedback & Proposals'),
+          subtitle: const Text('Report issues, request songs, or track submissions'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => unawaited(context.push(AppRoutes.feedback)),
+        ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: const Text('Songbook v2.0.0'),
+          subtitle: Text(
+            'Catalog v${library.syncState.catalogVersion} · rev ${library.syncState.lastRevision} · ${library.publicSongs.length} songs',
+          ),
+        ),
+        const ListTile(
+          leading: Icon(Icons.verified_outlined),
+          title: Text('Free & Open-Source (GPL-3.0)'),
+          subtitle: Text(
+            'Zero ads, zero in-app purchases, zero analytics, and F-Droid ready.',
+          ),
+        ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.admin_panel_settings_outlined),
+          title: Text(isAdmin ? 'Open Admin Panel' : 'Admin login'),
+          subtitle: Text(
+            isAdmin
+                ? 'Signed in with scoped admin token'
+                : 'Sign in with a scoped token to review proposals and feedback',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => unawaited(context.push(AppRoutes.admin)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.terminal_outlined),
+          title: const Text('Secret commands'),
+          subtitle: const Text('Power-user diagnostics and quick commands'),
+          onTap: () => unawaited(_openSecretCommandsDialog(context, ref)),
+        ),
+      ],
+    );
+  }
+}
+
+class _SecretCommandsDialog extends ConsumerStatefulWidget {
+  const _SecretCommandsDialog();
+
+  @override
+  ConsumerState<_SecretCommandsDialog> createState() =>
+      _SecretCommandsDialogState();
+}
+
+class _SecretCommandsDialogState extends ConsumerState<_SecretCommandsDialog> {
+  final TextEditingController _cmdCtrl = TextEditingController();
+  final SecretCommander _commander = SecretCommander();
+  String _output = 'Type "help" to see available commands.';
+  bool _isError = false;
+  bool _running = false;
+
+  @override
+  void dispose() {
+    _cmdCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run() async {
+    final cmd = _cmdCtrl.text;
+    setState(() => _running = true);
+    final res = await _commander.execute(ref, cmd);
+    if (!mounted) return;
+    _cmdCtrl.clear();
+    if (res.openAdminPanel) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _output = res.message;
+      _isError = res.isError;
+      _running = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Secret Commands'),
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              constraints: const BoxConstraints(maxHeight: 200),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colorScheme.outlineVariant),
+              ),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  _output,
+                  style: TextStyle(
+                    fontFamily: 'RobotoMono',
+                    fontSize: 12,
+                    color: _isError
+                        ? colorScheme.error
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _cmdCtrl,
+              autofocus: true,
+              enabled: !_running,
+              decoration: const InputDecoration(
+                labelText: 'Command',
+                hintText: 'help, udid, login <token>, moo...',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              onSubmitted: (_) => unawaited(_run()),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Close'),
+        ),
+        FilledButton(
+          onPressed: _running ? null : _run,
+          child: const Text('Run'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SimpleTextDialog extends StatefulWidget {
+  const _SimpleTextDialog({
+    required this.title,
+    required this.label,
+    required this.confirmLabel,
+    this.initialValue = '',
+  });
+
+  final String title;
+  final String label;
+  final String confirmLabel;
+  final String initialValue;
+
+  @override
+  State<_SimpleTextDialog> createState() => _SimpleTextDialogState();
+}
+
+class _SimpleTextDialogState extends State<_SimpleTextDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        decoration: InputDecoration(
+          labelText: widget.label,
+          border: const OutlineInputBorder(),
+        ),
+        onSubmitted: (v) => Navigator.of(context).pop(v),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _ImportBackupDialog extends StatefulWidget {
+  const _ImportBackupDialog({
+    required this.title,
+    required this.hintText,
+  });
+
+  final String title;
+  final String hintText;
+
+  @override
+  State<_ImportBackupDialog> createState() => _ImportBackupDialogState();
+}
+
+class _ImportBackupDialogState extends State<_ImportBackupDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+  bool _merge = true;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _ctrl,
+              maxLines: 8,
+              autofocus: true,
+              decoration: InputDecoration(
+                hintText: widget.hintText,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Merge with existing data'),
+              subtitle: const Text(
+                'Keep current songs/playlists and merge incoming items',
+              ),
+              value: _merge,
+              onChanged: (v) => setState(() => _merge = v),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.of(context).pop((raw: _ctrl.text, merge: _merge)),
+          child: const Text('Import'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+          color: Theme.of(context).colorScheme.primary,
+        ),
+      ),
+    );
+  }
+}
+
+String _fontLabel(FontFamilyPreference pref) {
+  return switch (pref) {
+    FontFamilyPreference.sans => 'Roboto (Sans)',
+    FontFamilyPreference.serif => 'Noto Serif',
+    FontFamilyPreference.monospace => 'Roboto Mono',
+  };
+}
+
+String _mediaBehaviourLabel(MediaButtonBehaviour b) {
+  return switch (b) {
+    MediaButtonBehaviour.scrollDownNextSong => 'Scroll & next song',
+    MediaButtonBehaviour.scrollDown => 'Scroll down',
+    MediaButtonBehaviour.nextSong => 'Next song',
+    MediaButtonBehaviour.doNothing => 'Do nothing',
+  };
 }

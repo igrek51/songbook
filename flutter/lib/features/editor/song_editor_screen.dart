@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../account/account_screens.dart';
 import '../catalog/library_controller.dart';
 import '../preview/lyrics_canvas.dart';
 import '../preview/preview_panels.dart';
@@ -1003,6 +1004,13 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               onPressed: () =>
                   setState(() => _showMobilePreview = !_showMobilePreview),
+            ),
+          if (_editingSong != null)
+            IconButton(
+              tooltip: 'Propose to catalog',
+              icon: const Icon(Icons.publish_outlined),
+              onPressed: () =>
+                  unawaited(showProposeSongDialog(context, ref, _editingSong!)),
             ),
           if (_editingSong != null)
             IconButton(

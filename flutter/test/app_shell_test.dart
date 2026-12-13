@@ -138,10 +138,14 @@ void main() {
 
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Display & Theme'), findsOneWidget);
+    expect(find.text('Display & Reading'), findsOneWidget);
+
+    await tester.tap(find.text('Display & Reading'));
+    await tester.pumpAndSettle();
+    expect(find.text('Appearance'), findsOneWidget);
 
     expect(
-      Theme.of(tester.element(find.text('Display & Theme'))).brightness,
+      Theme.of(tester.element(find.text('Appearance'))).brightness,
       Brightness.dark,
     );
 
@@ -149,7 +153,7 @@ void main() {
     await tester.tap(find.text('Pure black (AMOLED)'));
     await tester.pumpAndSettle();
     expect(
-      Theme.of(tester.element(find.text('Display & Theme')))
+      Theme.of(tester.element(find.text('Appearance')))
           .scaffoldBackgroundColor,
       Colors.black,
     );
@@ -158,7 +162,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      Theme.of(tester.element(find.text('Display & Theme'))).brightness,
+      Theme.of(tester.element(find.text('Appearance'))).brightness,
       Brightness.light,
     );
   });

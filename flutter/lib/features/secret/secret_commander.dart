@@ -1,0 +1,217 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/models/models.dart';
+import '../../core/storage/device_identity_service.dart';
+import '../../core/storage/storage_providers.dart';
+import '../../core/storage/user_data_store.dart';
+import '../admin/admin_service.dart';
+import '../catalog/library_controller.dart';
+
+@immutable
+class SecretCommandResult {
+  const SecretCommandResult({
+    required this.message,
+    this.isError = false,
+    this.openAdminPanel = false,
+  });
+
+  final String message;
+  final bool isError;
+  final bool openAdminPanel;
+}
+
+/// Safe Secret Command dispatcher for power-user diagnostics and admin sign-in.
+/// Intentionally omits unsafe/removed legacy commands (`shell`, `unlock`, `ad`,
+/// `shop`, `bt-share`, `firebase`).
+class SecretCommander {
+  static const Set<String> _removedLegacyCommands = {
+    'shell',
+    'unlock',
+    'ad',
+    'ads',
+    'shop',
+    'billing',
+    'bt-share',
+    'firebase',
+  };
+
+  static const String helpText = '''Available commands:
+- help : Show this list
+- login <token> : Sign in to the Admin Panel with a scoped token
+- logout : Sign out of the Admin Panel
+- admin : Open the Admin Panel
+- udid : Show redacted device ID (use "udid full" for full ID)
+- udid set <id> : Set custom device ID (16+ chars)
+- reset config : Restore default app settings
+- reset songs : Re-sync the public song catalog
+- reset user : Clear local custom songs, playlists, favourites, and history
+- moo : Say hi to the Songbook cow''';
+
+  static const String _cowArt = r'''
+  __________________
+ < Songbook v2 rocks! >
+  ------------------
+         \   ^__^
+          \  (oo)\_______
+             (__)\       )\/\
+                 ||----w |
+                 ||     ||''';
+
+  Future<SecretCommandResult> execute(WidgetRef ref, String rawInput) async {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) {
+      return const SecretCommandResult(
+        message: 'Enter a command or type "help".',
+        isError: true,
+      );
+    }
+
+    final parts = trimmed.split(RegExp(r'\s+'));
+    final cmd = parts.first.toLowerCase();
+
+    if (_removedLegacyCommands.contains(cmd)) {
+      return SecretCommandResult(
+        message:
+            'Command "$cmd" was removed in Songbook v2 for security and F-Droid compliance.',
+        isError: true,
+      );
+    }
+
+    switch (cmd) {
+      case 'help' || '?':
+        return const SecretCommandResult(message: helpText);
+
+      case 'moo' || 'dupa' || 'okon':
+        return const SecretCommandResult(message: _cowArt);
+
+      case 'admin':
+        if (parts.length >= 2 && parts[1].toLowerCase() == 'login') {
+          if (parts.length < 3) {
+            return const SecretCommandResult(
+              message: 'Usage: admin login <token>',
+              isError: true,
+            );
+          }
+          return _login(ref, parts.sublist(2).join(' '));
+        }
+        if (parts.length >= 2 && parts[1].toLowerCase() == 'logout') {
+          return _logout(ref);
+        }
+        return const SecretCommandResult(
+          message: 'Opening Admin Panel...',
+          openAdminPanel: true,
+        );
+
+      case 'login':
+        if (parts.length < 2) {
+          return const SecretCommandResult(
+            message: 'Usage: login <admin-token>',
+            isError: true,
+          );
+        }
+        return _login(ref, parts.sublist(1).join(' '));
+
+      case 'logout':
+        return _logout(ref);
+
+      case 'udid' || 'device':
+        final identity = ref.read(deviceIdentityServiceProvider);
+        if (parts.length >= 3 && parts[1].toLowerCase() == 'set') {
+          final nextId = parts.sublist(2).join('').trim();
+          final ok = await identity.setDeviceId(nextId);
+          if (!ok) {
+            return const SecretCommandResult(
+              message: 'Device ID must be at least 16 characters.',
+              isError: true,
+            );
+          }
+          return SecretCommandResult(
+            message:
+                'Device ID updated to ${DeviceIdentityService.redactSecret(nextId)}.',
+          );
+        }
+        final current = await identity.getOrCreateDeviceId();
+        final showFull = parts.length >= 2 && parts[1].toLowerCase() == 'full';
+        return SecretCommandResult(
+          message: showFull
+              ? 'Device ID: $current'
+              : 'Device ID: ${DeviceIdentityService.redactSecret(current)} (run "udid full" to reveal)',
+        );
+
+      case 'reset':
+        if (parts.length < 2) {
+          return const SecretCommandResult(
+            message: 'Usage: reset config | reset songs | reset user',
+            isError: true,
+          );
+        }
+        final target = parts[1].toLowerCase();
+        if (target == 'config') {
+          await ref
+              .read(libraryControllerProvider.notifier)
+              .updateSettings(AppSettings());
+          return const SecretCommandResult(
+            message: 'App settings restored to defaults.',
+          );
+        }
+        if (target == 'songs') {
+          final result = await ref
+              .read(libraryControllerProvider.notifier)
+              .syncCatalog(forceFull: true);
+          return SecretCommandResult(
+            message: result == null
+                ? 'Catalog sync could not complete (offline or server error).'
+                : 'Public catalog re-synced (revision ${result.syncState.lastRevision}).',
+            isError: result == null,
+          );
+        }
+        if (target == 'user') {
+          final currentSettings = ref.read(libraryControllerProvider).settings;
+          await ref
+              .read(userDataStoreProvider)
+              .importSnapshot(
+                UserDataSnapshot(settings: currentSettings),
+                replace: true,
+              );
+          await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+          return const SecretCommandResult(
+            message:
+                'Cleared local custom songs, playlists, favourites, and history.',
+          );
+        }
+        return SecretCommandResult(
+          message: 'Unknown reset target "$target". Try config, songs, or user.',
+          isError: true,
+        );
+
+      default:
+        return SecretCommandResult(
+          message: 'Unknown command "$cmd". Type "help" for available commands.',
+          isError: true,
+        );
+    }
+  }
+
+  Future<SecretCommandResult> _login(WidgetRef ref, String token) async {
+    try {
+      final info = await ref.read(adminAuthProvider.notifier).signIn(token);
+      return SecretCommandResult(
+        message: 'Signed in as admin token "${info.name}".',
+        openAdminPanel: true,
+      );
+    } catch (e) {
+      return SecretCommandResult(
+        message: 'Admin login failed: $e',
+        isError: true,
+      );
+    }
+  }
+
+  Future<SecretCommandResult> _logout(WidgetRef ref) async {
+    await ref.read(adminAuthProvider.notifier).signOut();
+    return const SecretCommandResult(
+      message: 'Signed out of Admin Panel.',
+    );
+  }
+}

@@ -1,0 +1,313 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:songbook/app/app.dart';
+import 'package:songbook/app/router.dart';
+import 'package:songbook/core/api/api_providers.dart';
+import 'package:songbook/core/api/catalog_seed_loader.dart';
+import 'package:songbook/core/models/models.dart';
+import 'package:songbook/core/storage/catalog_store.dart';
+import 'package:songbook/core/storage/device_identity_service.dart';
+import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
+import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
+import 'package:songbook/core/storage/drift/songbook_database.dart';
+import 'package:songbook/core/storage/migration/legacy_backup_codec.dart';
+import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/core/storage/user_data_store.dart';
+import 'package:songbook/features/settings/backup_service.dart';
+import 'package:songbook/platform/secure_kv.dart';
+
+class _NoopSeedLoader extends CatalogSeedLoader {
+  _NoopSeedLoader(CatalogStore store) : super(catalogStore: store);
+
+  @override
+  Future<bool> seedIfEmpty() async => false;
+}
+
+class _MockDriveAdapter implements HttpClientAdapter {
+  _MockDriveAdapter(this.handler);
+
+  final Future<(int, Object?, String)> Function(RequestOptions opts) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final (status, body, contentType) = await handler(options);
+    final str = body is String ? body : jsonEncode(body);
+    return ResponseBody.fromString(
+      str,
+      status,
+      headers: {
+        Headers.contentTypeHeader: [contentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+void main() {
+  group('PortableBackupService', () {
+    test('exports portable JSON, merges LWW custom songs, and migrates v1 .bak', () async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final userStore = DriftUserDataStore(db);
+      final identity = DeviceIdentityService(InMemorySecureKvStore());
+
+      await catalogStore.upsertSongs([
+        Song(
+          id: 'uuid-catalog-42',
+          legacyId: 42,
+          title: 'Wish You Were Here',
+          artists: const [Artist(id: 'pf', name: 'Pink Floyd')],
+          versions: [
+            SongVersion(
+              id: 'v42',
+              songId: 'uuid-catalog-42',
+              versionNumber: 1,
+              isDefault: true,
+              content: '[Em7]So, so you think you can tell',
+            ),
+          ],
+        ),
+      ]);
+
+      await userStore.upsertCustomSong(
+        CustomSong(
+          id: 'local-1',
+          title: 'Local Draft',
+          content: '[C]Old lyrics',
+          updateTimeMs: 1000,
+        ),
+      );
+
+      final service = PortableBackupService(
+        userDataStore: userStore,
+        catalogStore: catalogStore,
+        identityService: identity,
+      );
+
+      final exported = await service.exportPortableBackupJson();
+      expect(exported, contains('Local Draft'));
+
+      // Incoming backup updates local-1 with newer timestamp and adds local-2.
+      final incomingSnapshot = UserDataSnapshot(
+        customSongs: [
+          CustomSong(
+            id: 'local-1',
+            title: 'Local Draft Updated',
+            content: '[C]New lyrics',
+            updateTimeMs: 2000,
+          ),
+          CustomSong(
+            id: 'local-2',
+            title: 'Campfire Song',
+            content: '[G]Fire',
+            updateTimeMs: 1500,
+          ),
+        ],
+        favourites: const [SongRef(songId: 'uuid-catalog-42', isCustom: false)],
+      );
+      final mergeReport = await service.importPortableBackupJson(
+        jsonEncode(incomingSnapshot.toJson()),
+        merge: true,
+      );
+      expect(mergeReport.customSongsCount, 2);
+      final songsAfterMerge = await userStore.getCustomSongs();
+      expect(songsAfterMerge.length, 2);
+      expect(
+        songsAfterMerge.firstWhere((s) => s.id == 'local-1').title,
+        'Local Draft Updated',
+      );
+
+      // Now import a synthetic Android v1 composite .bak referencing legacy song ID 42.
+      final codec = LegacyBackupCodec();
+      final bakJson = codec.encodeCompositeBackup({
+        'favourites.1.json': jsonEncode({
+          'favourites': [
+            {'songId': 42, 'custom': false},
+          ],
+        }),
+        'playlist.1.json': jsonEncode({
+          'playlists': [
+            {
+              'id': 1,
+              'name': 'V1 Classics',
+              'songs': [
+                {'songId': 42, 'custom': false},
+              ],
+            },
+          ],
+        }),
+      });
+
+      final v1Report = await service.importLegacyV1Backup(bakJson, merge: true);
+      expect(v1Report.playlistsCount, 1);
+      expect(v1Report.remappedLegacyCount, greaterThanOrEqualTo(1));
+
+      final playlists = await userStore.getPlaylists();
+      final v1Pl = playlists.firstWhere((p) => p.name == 'V1 Classics');
+      expect(v1Pl.songs.single.songId, 'uuid-catalog-42');
+    });
+  });
+
+  group('DriveBackupClient (pure OAuth2 PKCE + Drive v3)', () {
+    test('generates PKCE pair, builds drive.file auth URI, and handles upload/live edit', () async {
+      final kv = InMemorySecureKvStore();
+      String? savedContent;
+      var folderCreated = false;
+
+      final dio = Dio();
+      dio.httpClientAdapter = _MockDriveAdapter((opts) async {
+        if (opts.path.endsWith('/drive/v3/files') && opts.method == 'GET') {
+          final q = (opts.queryParameters['q'] ?? '').toString();
+          if (q.contains("mimeType = 'application/vnd.google-apps.folder'")) {
+            return (
+              200,
+              {
+                'files': folderCreated
+                    ? [
+                        {'id': 'folder-1', 'name': 'Songbook'},
+                      ]
+                    : <Object?>[],
+              },
+              'application/json',
+            );
+          }
+          if (q.contains(kDriveBackupFilename)) {
+            return (200, {'files': <Object?>[]}, 'application/json');
+          }
+          return (
+            200,
+            {
+              'files': [
+                {
+                  'id': 'song-file-1',
+                  'name': 'campfire.txt',
+                  'mimeType': 'text/plain',
+                },
+              ],
+            },
+            'application/json',
+          );
+        }
+        if (opts.path.contains('/upload/drive/v3/files') &&
+            opts.method == 'POST') {
+          return (200, {'id': 'backup-file-1'}, 'application/json');
+        }
+        if (opts.path.endsWith('/drive/v3/files') && opts.method == 'POST') {
+          folderCreated = true;
+          return (200, {'id': 'folder-1'}, 'application/json');
+        }
+        if (opts.path.endsWith('/drive/v3/files/song-file-1') &&
+            opts.method == 'GET') {
+          return (200, '[G]Hello Drive', 'text/plain');
+        }
+        if (opts.path.endsWith('/upload/drive/v3/files/song-file-1') &&
+            opts.method == 'PATCH') {
+          savedContent = opts.data?.toString();
+          return (200, {'id': 'song-file-1'}, 'application/json');
+        }
+        throw StateError('Unexpected Drive call ${opts.method} ${opts.path}');
+      });
+
+      final unconfigured = DriveBackupClient(kv: kv, dio: dio, clientId: '');
+      expect(unconfigured.isConfigured, isFalse);
+
+      final client = DriveBackupClient(
+        kv: kv,
+        dio: dio,
+        clientId: 'test-client-id.apps.googleusercontent.com',
+      );
+      expect(client.isConfigured, isTrue);
+
+      final pkce = DriveBackupClient.generatePkcePair();
+      expect(pkce.codeVerifier.length, greaterThanOrEqualTo(40));
+      expect(pkce.codeChallenge, isNot(contains('=')));
+
+      final authUri = client.buildAuthorizationUri(
+        redirectUri: 'https://songbook.igrek.dev/app/',
+        codeChallenge: pkce.codeChallenge,
+      );
+      expect(authUri.queryParameters['scope'], kGoogleDriveScope);
+      expect(authUri.queryParameters['code_challenge_method'], 'S256');
+
+      await client.storeAccessTokenDirectly(accessToken: 'fake-access-token');
+      expect(await client.isSignedIn(), isTrue);
+
+      final uploadedId = await client.uploadBackupJson('{"schema_version":2}');
+      expect(uploadedId, 'backup-file-1');
+
+      final driveSongs = await client.listDriveSongs();
+      expect(driveSongs.single.name, 'campfire.txt');
+      expect(await client.readDriveFile('song-file-1'), '[G]Hello Drive');
+
+      await client.saveDriveFileInPlace('song-file-1', '[G]Edited in place');
+      expect(savedContent, '[G]Edited in place');
+    });
+  });
+
+  group('Hierarchical Settings UI', () {
+    testWidgets('shows 6 categories, filters by search, and hides Drive when unconfigured', (
+      tester,
+    ) async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final userStore = DriftUserDataStore(db);
+
+      final router = createAppRouter(initialLocation: AppRoutes.settings);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            catalogStoreProvider.overrideWithValue(catalogStore),
+            userDataStoreProvider.overrideWithValue(userStore),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Display & Reading'), findsOneWidget);
+      expect(find.text('Chords & Instruments'), findsOneWidget);
+      expect(find.text('Autoscroll & Controls'), findsOneWidget);
+      expect(find.text('Catalog & Languages'), findsOneWidget);
+      expect(find.text('Backup, Sync & Account'), findsOneWidget);
+      expect(find.text('About & Help'), findsOneWidget);
+
+      // Search for AMOLED filters to Pure black entry
+      await tester.enterText(find.byType(TextField), 'amoled');
+      await tester.pumpAndSettle();
+      expect(find.text('Pure black (AMOLED)'), findsOneWidget);
+
+      // Clear search and drill into Backup, Sync & Account
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Backup, Sync & Account'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Export portable backup (JSON)'), findsOneWidget);
+      expect(find.text('Import legacy Android v1 backup (.bak)'), findsOneWidget);
+      // Unconfigured build omits Google Drive section cleanly.
+      expect(find.text('Sign in with Google'), findsNothing);
+    });
+  });
+}

@@ -44,7 +44,9 @@ DEFAULT_ROUTES = [
     ("tutorial", "/app/#/editor-tutorial"),
     ("cast", "/app/#/cast"),
     ("chord_diagrams", "/app/#/chord-diagrams"),
+    ("feedback", "/app/#/feedback"),
     ("settings", "/app/#/settings"),
+    ("admin", "/app/#/admin"),
 ]
 
 

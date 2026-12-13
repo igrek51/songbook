@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/account/account_service.dart';
+import '../features/admin/admin_service.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/catalog/song_actions.dart';
 import 'router.dart';
@@ -101,12 +103,13 @@ const List<_DrawerEntry> _toolEntries = [
     icon: Icons.settings_outlined,
     route: AppRoutes.settings,
   ),
-  _DrawerEntry(
-    label: 'Admin',
-    icon: Icons.admin_panel_settings_outlined,
-    route: AppRoutes.admin,
-  ),
 ];
+
+const _DrawerEntry _adminDrawerEntry = _DrawerEntry(
+  label: 'Admin',
+  icon: Icons.admin_panel_settings_outlined,
+  route: AppRoutes.admin,
+);
 
 class SongbookAppShell extends ConsumerWidget {
   const SongbookAppShell({super.key, required this.navigationShell});
@@ -193,18 +196,24 @@ class SongbookAppShell extends ConsumerWidget {
   }
 }
 
-class SongbookDrawer extends StatelessWidget {
+class SongbookDrawer extends ConsumerWidget {
   const SongbookDrawer({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).uri.path;
     final colorScheme = Theme.of(context).colorScheme;
+    final unreadFeedback = ref.watch(unreadFeedbackCountProvider);
+    final isAdminSignedIn = ref.watch(
+      adminAuthProvider.select((s) => s.isSignedIn),
+    );
 
-    Widget buildTile(_DrawerEntry entry) {
+    Widget buildTile(_DrawerEntry entry, {int badgeCount = 0}) {
       final selected = location == entry.route;
       return ListTile(
-        leading: Icon(entry.icon),
+        leading: badgeCount > 0
+            ? Badge(label: Text('$badgeCount'), child: Icon(entry.icon))
+            : Icon(entry.icon),
         title: Text(entry.label),
         selected: selected,
         onTap: () {
@@ -266,7 +275,14 @@ class SongbookDrawer extends StatelessWidget {
                 ),
               ),
             ),
-            for (final entry in _toolEntries) buildTile(entry),
+            for (final entry in _toolEntries)
+              buildTile(
+                entry,
+                badgeCount: entry.route == AppRoutes.feedback
+                    ? unreadFeedback
+                    : 0,
+              ),
+            if (isAdminSignedIn) buildTile(_adminDrawerEntry),
           ],
         ),
       ),

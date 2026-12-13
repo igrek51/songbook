@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../account/account_screens.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
@@ -285,6 +286,18 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(_showMoveToFolderDialog(song));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.publish_outlined),
+              title: Text(
+                song.originalSongId != null
+                    ? 'Propose improvement to catalog'
+                    : 'Propose to catalog',
+              ),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                unawaited(showProposeSongDialog(context, ref, song));
               },
             ),
             ListTile(

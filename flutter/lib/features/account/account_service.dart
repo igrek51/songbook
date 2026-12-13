@@ -1,0 +1,200 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/api/api_providers.dart';
+import 'account_models.dart';
+
+/// Client for passwordless Device Accounts (`/api/v2/accounts`),
+/// 2-way Feedback Inbox (`/api/v2/feedback`), and Song Proposals (`/api/v2/proposals`).
+class AccountService {
+  AccountService(this._dio);
+
+  final Dio _dio;
+
+  Map<String, Object?> _asJsonMap(Object? data) {
+    if (data is Map) {
+      return data.map((k, v) => MapEntry(k.toString(), v));
+    }
+    throw const FormatException('Expected JSON object from API');
+  }
+
+  Future<AccountProfile> registerOrTouchAccount() {
+    return runApiRequest(() async {
+      final response = await _dio.post<Object?>('/accounts');
+      return AccountProfile.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<AccountProfile> getMe() {
+    return runApiRequest(() async {
+      final response = await _dio.get<Object?>('/accounts/me');
+      return AccountProfile.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<AccountProfile> updateDisplayName(String displayName) {
+    return runApiRequest(() async {
+      final response = await _dio.patch<Object?>(
+        '/accounts/me',
+        data: <String, Object?>{'display_name': displayName.trim()},
+      );
+      return AccountProfile.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<void> deleteMyAccount() {
+    return runApiRequest(() async {
+      await _dio.delete<Object?>('/accounts/me');
+    });
+  }
+
+  Future<ProposalListPage> listMyProposals({String? cursor, int limit = 50}) {
+    return runApiRequest(() async {
+      final response = await _dio.get<Object?>(
+        '/accounts/me/proposals',
+        queryParameters: <String, Object?>{
+          'limit': limit,
+          'cursor': ?cursor,
+        },
+      );
+      return ProposalListPage.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<SongProposal> submitProposal({
+    required String title,
+    required String content,
+    String? artist,
+    String? language,
+    String? key,
+    Map<String, Object?>? metadata,
+    String? originalSongId,
+    String? appVersion,
+  }) {
+    return runApiRequest(() async {
+      final response = await _dio.post<Object?>(
+        '/proposals',
+        data: <String, Object?>{
+          'title': title.trim(),
+          'artist': artist?.trim() ?? '',
+          'content': content,
+          'language': ?language,
+          'key': ?key,
+          'metadata': ?metadata,
+          'original_song_id': ?originalSongId,
+          'app_version': ?appVersion,
+        },
+      );
+      return SongProposal.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<SongProposal> getProposal(String id) {
+    return runApiRequest(() async {
+      final response = await _dio.get<Object?>('/proposals/$id');
+      return SongProposal.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<FeedbackThreadListPage> listFeedbackThreads({
+    String? cursor,
+    int limit = 50,
+  }) {
+    return runApiRequest(() async {
+      final response = await _dio.get<Object?>(
+        '/feedback/threads',
+        queryParameters: <String, Object?>{
+          'limit': limit,
+          'cursor': ?cursor,
+        },
+      );
+      return FeedbackThreadListPage.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<FeedbackThread> createFeedbackThread({
+    required String subject,
+    required String message,
+    String category = 'feedback',
+    Map<String, Object?>? metadata,
+  }) {
+    return runApiRequest(() async {
+      final response = await _dio.post<Object?>(
+        '/feedback/threads',
+        data: <String, Object?>{
+          'subject': subject.trim(),
+          'message': message.trim(),
+          'category': category,
+          'metadata': ?metadata,
+        },
+      );
+      final map = _asJsonMap(response.data);
+      final threadMap = map['thread'];
+      if (threadMap is Map) {
+        return FeedbackThread.fromJson(
+          threadMap.map((k, v) => MapEntry(k.toString(), v)),
+        );
+      }
+      return FeedbackThread.fromJson(map);
+    });
+  }
+
+  Future<FeedbackThread> getFeedbackThread(String id) {
+    return runApiRequest(() async {
+      final response = await _dio.get<Object?>('/feedback/threads/$id');
+      return FeedbackThread.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<FeedbackMessage> replyFeedbackThread(String id, String body) {
+    return runApiRequest(() async {
+      final response = await _dio.post<Object?>(
+        '/feedback/threads/$id/messages',
+        data: <String, Object?>{'body': body.trim()},
+      );
+      return FeedbackMessage.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<int> markFeedbackThreadRead(String id) {
+    return runApiRequest(() async {
+      final response = await _dio.post<Object?>('/feedback/threads/$id/read');
+      final map = _asJsonMap(response.data);
+      return (map['updated'] as num?)?.toInt() ?? 0;
+    });
+  }
+
+  Future<void> deleteFeedbackThread(String id) {
+    return runApiRequest(() async {
+      await _dio.delete<Object?>('/feedback/threads/$id');
+    });
+  }
+}
+
+final accountServiceProvider = Provider<AccountService>((ref) {
+  return AccountService(ref.watch(songbookDioProvider));
+});
+
+class UnreadFeedbackNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void setCount(int count) {
+    state = count < 0 ? 0 : count;
+  }
+
+  Future<void> refresh() async {
+    try {
+      final page = await ref
+          .read(accountServiceProvider)
+          .listFeedbackThreads(limit: 20);
+      state = page.unreadTotal;
+    } catch (_) {
+      // Offline or unreachable — keep last known badge count.
+    }
+  }
+}
+
+final unreadFeedbackCountProvider =
+    NotifierProvider<UnreadFeedbackNotifier, int>(UnreadFeedbackNotifier.new);
