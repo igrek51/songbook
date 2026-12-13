@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../features/account/account_screens.dart';
 import '../features/admin/admin_screen.dart';
@@ -40,7 +41,36 @@ abstract final class AppRoutes {
 GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
   return GoRouter(
     initialLocation: initialLocation,
+    errorBuilder: (context, state) => Scaffold(
+      appBar: AppBar(title: const Text('Songbook')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.music_off_outlined, size: 48),
+              const SizedBox(height: 12),
+              Text(
+                'Page not found',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () => context.go(AppRoutes.top),
+                icon: const Icon(Icons.home_outlined),
+                label: const Text('Back to Top Songs'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
     routes: [
+      GoRoute(
+        path: '/',
+        redirect: (_, _) => AppRoutes.top,
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
             SongbookAppShell(navigationShell: navigationShell),

@@ -1,0 +1,6 @@
+Songbook v2.0.0:
+- Nowa, otwartoźródłowa wersja w Material 3 (motyw ciemny, jasny oraz Pure Black AMOLED)
+- Katalog działający offline, obsługa tabulatur, wektorowe diagramy akordów, wykrywacz chwytów i wzory bicia
+- Foldery własnych piosenek, historia wersji oraz CrossTrack do edycji między urządzeniami
+- SongCast v2 na WebSocketach z udostępnianiem playlist i linkami do pokoju
+- Całkowicie za darmo, bez reklam i bez zamkniętych zależności Google Play (gotowe dla F-Droid)

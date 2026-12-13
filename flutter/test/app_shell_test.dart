@@ -172,4 +172,10 @@ void main() {
 
     expect(find.textContaining('#809102'), findsOneWidget);
   });
+
+  testWidgets('root path / redirects cleanly to Top Songs', (tester) async {
+    await pumpApp(tester, initialLocation: '/');
+
+    expect(find.text('Songbook · Top'), findsOneWidget);
+  });
 }

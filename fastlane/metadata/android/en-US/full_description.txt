@@ -1,0 +1,13 @@
+Songbook is a free, open-source song lyrics and chords viewer for guitar, ukulele, mandolin, piano, and singing.
+
+Key features:
+- Offline song catalog with fast search across titles, artists, and lyrics, plus language filtering
+- Clean chord rendering (chords above lyrics, inline, aligned right, chords only, or lyrics only) and non-wrapping guitar tab sections
+- Instant transposition with per-song memory and multiple notations (English, German, Dutch, Solfege, Japanese)
+- Smooth autoscroll with eye-focus guide, volume key speed control, and headset media button support
+- Vector chord diagrams for guitar, ukulele, mandolin, and piano, plus a reverse fretboard chord detector
+- Strumming pattern viewer and beat playback
+- Personal songs organized in folders, full chord editor with 11 formatting tools, and local version history
+- CrossTrack for quick cross-device editing and SongCast for live shared setlists and synchronized scrolling
+- User-owned backups via portable JSON files, local/SAF folders, and Android v1 backup import
+- 100% free and open-source (GPL-3.0): zero ads, zero in-app purchases, zero analytics, and zero proprietary Google Play dependencies

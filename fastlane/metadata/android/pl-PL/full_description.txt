@@ -1,0 +1,13 @@
+Śpiewnik (Songbook) to darmowa, otwartoźródłowa aplikacja z tekstami piosenek i akordami na gitarę, ukulele, mandolinę, pianino oraz do wspólnego śpiewania.
+
+Najważniejsze funkcje:
+- Katalog piosenek działający offline z szybkim wyszukiwaniem po tytule, wykonawcy i tekście oraz filtrem języków
+- Czytelne wyświetlanie akordów (nad tekstem, w linii, z prawej, same akordy lub sam tekst) oraz obsługa tabulatur gitarowych
+- Błyskawiczna transpozycja z zapamiętywaniem ustawień dla piosenki i wieloma notacjami akordów
+- Płynne autoprzewijanie z regulacją prędkości przyciskami głośności oraz obsługą przycisku słuchawek
+- Wektorowe diagramy chwytów na gitarę, ukulele, mandolinę i pianino oraz wykrywacz akordów na gryfie
+- Podgląd i odtwarzanie wzorów bicia gitarowego
+- Własne piosenki w folderach, edytor akordów z narzędziami formatowania i lokalna historia wersji
+- CrossTrack do wygodnej edycji między urządzeniami oraz SongCast do wspólnego grania na żywo
+- Kopie zapasowe w otwartym formacie JSON, automatyczny zapis do wybranego folderu i import kopii ze starej wersji v1
+- W 100% darmowa i open-source (GPL-3.0): zero reklam, zero mikropłatności i zero zamkniętych bibliotek Google Play

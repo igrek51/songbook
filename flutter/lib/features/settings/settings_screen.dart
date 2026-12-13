@@ -222,7 +222,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               .toList(growable: false);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(
+        leading: context.canPop()
+            ? null
+            : IconButton(
+                tooltip: 'Back to Songbook',
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go(AppRoutes.top),
+              ),
+        title: const Text('Settings'),
+      ),
       body: Column(
         children: [
           Padding(

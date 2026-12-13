@@ -30,23 +30,28 @@ class TopSongsScreen extends ConsumerWidget {
       );
     }
 
-    return ListView.separated(
-      key: const PageStorageKey<String>('tab_top_list'),
-      itemCount: songs.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final item = songs[index];
-        return SongListTile(
-          item: item,
-          leading: CircleAvatar(
-            radius: 16,
-            child: Text(
-              '${index + 1}',
-              style: const TextStyle(fontSize: 12),
-            ),
-          ),
-        );
+    return RefreshIndicator(
+      onRefresh: () async {
+        await ref.read(libraryControllerProvider.notifier).syncCatalog();
       },
+      child: ListView.separated(
+        key: const PageStorageKey<String>('tab_top_list'),
+        itemCount: songs.length,
+        separatorBuilder: (_, _) => const Divider(height: 1),
+        itemBuilder: (context, index) {
+          final item = songs[index];
+          return SongListTile(
+            item: item,
+            leading: CircleAvatar(
+              radius: 16,
+              child: Text(
+                '${index + 1}',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }

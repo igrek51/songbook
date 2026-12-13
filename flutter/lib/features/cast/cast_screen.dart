@@ -77,6 +77,13 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: context.canPop()
+            ? null
+            : IconButton(
+                tooltip: 'Back to Songbook',
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go(AppRoutes.top),
+              ),
         title: Text(
           cast.isInRoom ? 'SongCast · #${cast.shortId}' : 'SongCast',
         ),

@@ -286,6 +286,13 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
     final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
+        leading: context.canPop()
+            ? null
+            : IconButton(
+                tooltip: 'Back to Songbook',
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go(AppRoutes.top),
+              ),
         title: const Text('Feedback & Proposals'),
         actions: [
           IconButton(

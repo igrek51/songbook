@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../catalog/catalog_search_engine.dart';
@@ -319,16 +321,24 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
     );
     final colorScheme = Theme.of(context).colorScheme;
 
+    final homeLeading = context.canPop()
+        ? null
+        : IconButton(
+            tooltip: 'Back to Songbook',
+            icon: const Icon(Icons.home_outlined),
+            onPressed: () => context.go(AppRoutes.top),
+          );
+
     if (_loading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Shared Link')),
+        appBar: AppBar(leading: homeLeading, title: const Text('Shared Link')),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
 
     if (_error != null || _resolution == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Shared Link')),
+        appBar: AppBar(leading: homeLeading, title: const Text('Shared Link')),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -377,7 +387,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                   onPressed: () =>
                       setState(() => _previewingPlaylistSong = null),
                 )
-              : null,
+              : homeLeading,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -448,7 +458,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
     // Shared Playlist view
     final playlist = _resolution!.playlist!;
     return Scaffold(
-      appBar: AppBar(title: Text(playlist.name)),
+      appBar: AppBar(leading: homeLeading, title: Text(playlist.name)),
       body: Column(
         children: [
           Material(
