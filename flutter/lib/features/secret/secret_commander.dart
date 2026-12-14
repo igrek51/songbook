@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/logging/app_log_buffer.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/device_identity_service.dart';
 import '../../core/storage/storage_providers.dart';
@@ -14,11 +15,13 @@ class SecretCommandResult {
     required this.message,
     this.isError = false,
     this.openAdminPanel = false,
+    this.openLogsViewer = false,
   });
 
   final String message;
   final bool isError;
   final bool openAdminPanel;
+  final bool openLogsViewer;
 }
 
 /// Safe Secret Command dispatcher for power-user diagnostics and admin sign-in.
@@ -46,6 +49,7 @@ class SecretCommander {
 - reset config : Restore default app settings
 - reset songs : Re-sync the public song catalog
 - reset user : Clear local custom songs, playlists, favourites, and history
+- logs [clear] : Open or clear the in-app session log viewer
 - moo : Say hi to the Songbook cow''';
 
   static const String _cowArt = r'''
@@ -69,6 +73,11 @@ class SecretCommander {
 
     final parts = trimmed.split(RegExp(r'\s+'));
     final cmd = parts.first.toLowerCase();
+    AppLogBuffer.instance.log(
+      cmd == 'login' || (cmd == 'admin' && parts.length > 2)
+          ? 'secret: $cmd <redacted>'
+          : 'secret: $trimmed',
+    );
 
     if (_removedLegacyCommands.contains(cmd)) {
       return SecretCommandResult(
@@ -84,6 +93,16 @@ class SecretCommander {
 
       case 'moo' || 'dupa' || 'okon':
         return const SecretCommandResult(message: _cowArt);
+
+      case 'logs':
+        if (parts.length >= 2 && parts[1].toLowerCase() == 'clear') {
+          AppLogBuffer.instance.clear();
+          return const SecretCommandResult(message: 'Session logs cleared.');
+        }
+        return SecretCommandResult(
+          message: AppLogBuffer.instance.dumpReversed(),
+          openLogsViewer: true,
+        );
 
       case 'admin':
         if (parts.length >= 2 && parts[1].toLowerCase() == 'login') {

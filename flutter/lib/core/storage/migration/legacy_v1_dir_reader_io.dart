@@ -1,6 +1,19 @@
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
+
 import 'legacy_v1_migrator.dart';
+
+/// Resolves the Android v1 internal `files/` directory when running on Android.
+Future<String?> resolveLegacyV1DirectoryPath() async {
+  if (!Platform.isAndroid) return null;
+  try {
+    final dir = await getApplicationSupportDirectory();
+    return dir.path;
+  } catch (_) {
+    return null;
+  }
+}
 
 /// Reads Android v1 internal JSON files (and their `.write.bak` mirrors) from
 /// [directoryPath] (e.g. `/data/data/igrek.songbook/files`).

@@ -1,15 +1,19 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/models/models.dart';
 import '../features/account/account_service.dart';
 import '../features/admin/admin_service.dart';
 import '../features/cast/cast_controller.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/catalog/song_actions.dart';
+import '../l10n/app_strings.dart';
+import '../platform/web_storage_persistence.dart';
 import 'keyboard_shortcuts_dialog.dart';
 import 'router.dart';
 
@@ -114,10 +118,72 @@ const _DrawerEntry _adminDrawerEntry = _DrawerEntry(
   route: AppRoutes.admin,
 );
 
-class SongbookAppShell extends ConsumerWidget {
+class SongbookAppShell extends ConsumerStatefulWidget {
   const SongbookAppShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
+
+  @override
+  ConsumerState<SongbookAppShell> createState() => _SongbookAppShellState();
+}
+
+class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
+  bool _appliedHomeScreen = false;
+  bool _showNonPersistentBanner = false;
+
+  StatefulNavigationShell get navigationShell => widget.navigationShell;
+
+  @override
+  void initState() {
+    super.initState();
+    if (kIsWeb) {
+      unawaited(_checkWebStoragePersistence());
+    }
+  }
+
+  Future<void> _checkWebStoragePersistence() async {
+    final persistent = await isStoragePersistent();
+    if (!persistent && mounted) {
+      setState(() => _showNonPersistentBanner = true);
+    }
+  }
+
+  void _maybeApplyHomeScreen(LibraryState library) {
+    if (_appliedHomeScreen || library.isLoading) return;
+    _appliedHomeScreen = true;
+    final pref = library.settings.homeScreen;
+    if (pref == HomeScreenPreference.topSongs ||
+        navigationShell.currentIndex != 0) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      switch (pref) {
+        case HomeScreenPreference.topSongs:
+          break;
+        case HomeScreenPreference.songSearch:
+          _onSelectTab(1);
+        case HomeScreenPreference.songTree:
+          _onSelectTab(2);
+        case HomeScreenPreference.latestSongs:
+          _onSelectTab(3);
+        case HomeScreenPreference.customSongs:
+          _onSelectTab(4);
+        case HomeScreenPreference.playlists:
+          unawaited(context.push(AppRoutes.playlists));
+        case HomeScreenPreference.favourites:
+          unawaited(context.push(AppRoutes.favourites));
+        case HomeScreenPreference.history:
+          unawaited(context.push(AppRoutes.history));
+        case HomeScreenPreference.lastSong:
+          if (library.history.isNotEmpty) {
+            unawaited(
+              context.push(songPreviewPath(library.history.first.songRef)),
+            );
+          }
+      }
+    });
+  }
 
   void _onSelectTab(int index) {
     navigationShell.goBranch(
@@ -187,16 +253,28 @@ class SongbookAppShell extends ConsumerWidget {
     return KeyEventResult.ignored;
   }
 
+  String _tabLabel(AppStrings s, int index) {
+    return switch (index) {
+      0 => s.tabTop,
+      1 => s.tabSearch,
+      2 => s.tabArtists,
+      3 => s.tabLatest,
+      4 => s.tabMySongs,
+      _ => _primaryTabs[index].label,
+    };
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final library = ref.watch(libraryControllerProvider);
+    _maybeApplyHomeScreen(library);
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= kWideLayoutBreakpoint;
-    final currentTab = _primaryTabs[navigationShell.currentIndex];
+    final currentTabLabel = _tabLabel(s, navigationShell.currentIndex);
     final showLangFilter =
         navigationShell.currentIndex == 0 || navigationShell.currentIndex == 2;
-    final excludedCount = ref.watch(
-      libraryControllerProvider.select((s) => s.excludedLanguages.length),
-    );
+    final excludedCount = library.excludedLanguages.length;
     final cast = ref.watch(castControllerProvider);
     final colorScheme = Theme.of(context).colorScheme;
 
@@ -220,7 +298,7 @@ class SongbookAppShell extends ConsumerWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'SongCast #${cast.shortId} · ${cast.isPresenter ? 'Presenting' : 'Spectating'}',
+                        'SongCast #${cast.shortId} · ${cast.isPresenter ? s.liveCastPresenting : s.liveCastSpectating}',
                         style: Theme.of(context).textTheme.labelMedium
                             ?.copyWith(
                               color: colorScheme.onPrimaryContainer,
@@ -231,7 +309,7 @@ class SongbookAppShell extends ConsumerWidget {
                       ),
                     ),
                     Text(
-                      'Open',
+                      s.openLabel,
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: colorScheme.onPrimaryContainer,
                       ),
@@ -248,9 +326,51 @@ class SongbookAppShell extends ConsumerWidget {
           )
         : null;
 
+    final storageWarningBanner = _showNonPersistentBanner
+        ? Material(
+            color: colorScheme.tertiaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.cloud_off_outlined,
+                    size: 16,
+                    color: colorScheme.onTertiaryContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.nonPersistentStorageWarning,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onTertiaryContainer,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _showNonPersistentBanner = false);
+                      unawaited(context.push(AppRoutes.settings));
+                    },
+                    child: Text(s.backupLabel),
+                  ),
+                  IconButton(
+                    tooltip: s.dismissLabel,
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 16),
+                    onPressed: () =>
+                        setState(() => _showNonPersistentBanner = false),
+                  ),
+                ],
+              ),
+            ),
+          )
+        : null;
+
     final mainContent = Column(
       children: [
         ?liveCastBanner,
+        ?storageWarningBanner,
         Expanded(child: navigationShell),
       ],
     );
@@ -268,11 +388,11 @@ class SongbookAppShell extends ConsumerWidget {
         child: FocusTraversalGroup(
           child: Scaffold(
             appBar: AppBar(
-              title: Text('Songbook · ${currentTab.label}'),
+              title: Text('${s.appTitle} · $currentTabLabel'),
               actions: [
                 if (showLangFilter)
                   IconButton(
-                    tooltip: 'Filter languages',
+                    tooltip: s.tooltipFilterLanguages,
                     icon: Badge(
                       isLabelVisible: excludedCount > 0,
                       label: Text('$excludedCount'),
@@ -282,7 +402,7 @@ class SongbookAppShell extends ConsumerWidget {
                         unawaited(showLanguageFilterSheet(context, ref)),
                   ),
                 IconButton(
-                  tooltip: 'Random song',
+                  tooltip: s.tooltipRandomSong,
                   icon: const Icon(Icons.shuffle),
                   onPressed: () => unawaited(openRandomSong(context, ref)),
                 ),
@@ -297,11 +417,11 @@ class SongbookAppShell extends ConsumerWidget {
                         onDestinationSelected: _onSelectTab,
                         labelType: NavigationRailLabelType.all,
                         destinations: [
-                          for (final tab in _primaryTabs)
+                          for (var i = 0; i < _primaryTabs.length; i++)
                             NavigationRailDestination(
-                              icon: Icon(tab.icon),
-                              selectedIcon: Icon(tab.selectedIcon),
-                              label: Text(tab.label),
+                              icon: Icon(_primaryTabs[i].icon),
+                              selectedIcon: Icon(_primaryTabs[i].selectedIcon),
+                              label: Text(_tabLabel(s, i)),
                             ),
                         ],
                       ),
@@ -316,11 +436,11 @@ class SongbookAppShell extends ConsumerWidget {
                     selectedIndex: navigationShell.currentIndex,
                     onDestinationSelected: _onSelectTab,
                     destinations: [
-                      for (final tab in _primaryTabs)
+                      for (var i = 0; i < _primaryTabs.length; i++)
                         NavigationDestination(
-                          icon: Icon(tab.icon),
-                          selectedIcon: Icon(tab.selectedIcon),
-                          label: tab.label,
+                          icon: Icon(_primaryTabs[i].icon),
+                          selectedIcon: Icon(_primaryTabs[i].selectedIcon),
+                          label: _tabLabel(s, i),
                         ),
                     ],
                   ),
@@ -336,6 +456,7 @@ class SongbookDrawer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final location = GoRouterState.of(context).uri.path;
     final colorScheme = Theme.of(context).colorScheme;
     final unreadFeedback = ref.watch(unreadFeedbackCountProvider);
@@ -343,13 +464,27 @@ class SongbookDrawer extends ConsumerWidget {
       adminAuthProvider.select((s) => s.isSignedIn),
     );
 
+    String drawerLabel(String route, String fallback) {
+      return switch (route) {
+        AppRoutes.playlists => s.drawerPlaylists,
+        AppRoutes.favourites => s.drawerFavourites,
+        AppRoutes.history => s.drawerHistory,
+        AppRoutes.cast => s.drawerSongCast,
+        AppRoutes.chordDiagrams => s.drawerChordDiagrams,
+        AppRoutes.feedback => s.drawerFeedback,
+        AppRoutes.settings => s.drawerSettings,
+        AppRoutes.admin => s.drawerAdmin,
+        _ => fallback,
+      };
+    }
+
     Widget buildTile(_DrawerEntry entry, {int badgeCount = 0}) {
       final selected = location == entry.route;
       return ListTile(
         leading: badgeCount > 0
             ? Badge(label: Text('$badgeCount'), child: Icon(entry.icon))
             : Icon(entry.icon),
-        title: Text(entry.label),
+        title: Text(drawerLabel(entry.route, entry.label)),
         selected: selected,
         onTap: () {
           Navigator.of(context).pop();
@@ -375,11 +510,11 @@ class SongbookDrawer extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Songbook',
+                        s.appTitle,
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                       Text(
-                        'Lyrics & Chords',
+                        s.appSubtitle,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),

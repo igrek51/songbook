@@ -111,7 +111,10 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
             routes: [
               GoRoute(
                 path: AppRoutes.customSongs,
-                builder: (context, state) => const CustomSongsScreen(),
+                builder: (context, state) => CustomSongsScreen(
+                  initialCrossTrackSessionId:
+                      state.uri.queryParameters['crosstrack'],
+                ),
               ),
             ],
           ),

@@ -263,6 +263,9 @@ class DriveBackupClient {
   static const String _refreshTokenKey = 'songbook.drive.refresh_token';
   static const String _expiresAtKey = 'songbook.drive.expires_at_ms';
   static const String _accountEmailKey = 'songbook.drive.account_label';
+  static const String _pendingVerifierKey = 'songbook.drive.pkce_verifier';
+  static const String _pendingRedirectKey = 'songbook.drive.pkce_redirect';
+  static const String _pendingStateKey = 'songbook.drive.pkce_state';
 
   final SecureKvStore kv;
   final Dio _dio;
@@ -295,6 +298,104 @@ class DriveBackupClient {
       'code_challenge_method': 'S256',
       if (state != null && state.isNotEmpty) 'state': state,
     });
+  }
+
+  /// Starts a PKCE authorization session by persisting the `code_verifier`,
+  /// `redirect_uri`, and anti-CSRF `state` in [kv], then returning the OAuth URI.
+  Future<Uri> beginAuthorization({
+    required String redirectUri,
+    Random? random,
+  }) async {
+    final pkce = generatePkcePair(random: random);
+    final rng = random ?? Random.secure();
+    final stateBytes = List<int>.generate(16, (_) => rng.nextInt(256));
+    final state = base64UrlEncode(stateBytes).replaceAll('=', '');
+    await kv.write(_pendingVerifierKey, pkce.codeVerifier);
+    await kv.write(_pendingRedirectKey, redirectUri);
+    await kv.write(_pendingStateKey, state);
+    return buildAuthorizationUri(
+      redirectUri: redirectUri,
+      codeChallenge: pkce.codeChallenge,
+      state: state,
+    );
+  }
+
+  /// Completes a pending PKCE session from a redirect callback [callbackUri]
+  /// containing `?code=...&state=...`. Returns `true` if tokens were stored.
+  Future<bool> completeAuthorizationCallback(Uri callbackUri) async {
+    final code = callbackUri.queryParameters['code']?.trim();
+    if (code == null || code.isEmpty) return false;
+    final expectedState = await kv.read(_pendingStateKey);
+    final returnedState = callbackUri.queryParameters['state']?.trim();
+    if (expectedState != null &&
+        expectedState.isNotEmpty &&
+        returnedState != null &&
+        returnedState.isNotEmpty &&
+        expectedState != returnedState) {
+      throw const FormatException('OAuth state mismatch');
+    }
+    return completeAuthorizationWithCode(code);
+  }
+
+  /// Exchanges a raw authorization [code] (or full redirect URL containing
+  /// `?code=...`) using the persisted PKCE `code_verifier`.
+  Future<bool> completeAuthorizationWithCode(String rawInput) async {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) return false;
+    String code = trimmed;
+    final parsedUri = Uri.tryParse(trimmed);
+    if (parsedUri != null && parsedUri.queryParameters.containsKey('code')) {
+      code = parsedUri.queryParameters['code']!.trim();
+    }
+    final verifier = await kv.read(_pendingVerifierKey);
+    final redirectUri = await kv.read(_pendingRedirectKey);
+    if (verifier == null ||
+        verifier.isEmpty ||
+        redirectUri == null ||
+        redirectUri.isEmpty) {
+      throw const FormatException('No pending Google sign-in session found');
+    }
+    await exchangeAuthorizationCode(
+      code: code,
+      redirectUri: redirectUri,
+      codeVerifier: verifier,
+    );
+    await kv.delete(_pendingVerifierKey);
+    await kv.delete(_pendingRedirectKey);
+    await kv.delete(_pendingStateKey);
+    return true;
+  }
+
+  /// Runs a daily automatic Drive backup if enabled, signed in, and not yet
+  /// backed up today. Never throws.
+  Future<bool> performDailyAutoBackupIfDue({
+    required PortableBackupService backupService,
+    required AppSettings settings,
+    required Future<void> Function(AppSettings next) onSettingsUpdated,
+  }) async {
+    if (!isConfigured || !settings.syncBackupAutomatically) return false;
+    if (!await isSignedIn()) return false;
+    final now = DateTime.now();
+    if (settings.lastDriveBackupTimestamp > 0) {
+      final last = DateTime.fromMillisecondsSinceEpoch(
+        settings.lastDriveBackupTimestamp,
+      );
+      if (last.year == now.year &&
+          last.month == now.month &&
+          last.day == now.day) {
+        return false;
+      }
+    }
+    try {
+      final json = await backupService.exportPortableBackupJson();
+      await uploadBackupJson(json);
+      await onSettingsUpdated(
+        settings.copyWith(lastDriveBackupTimestamp: now.millisecondsSinceEpoch),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> exchangeAuthorizationCode({
@@ -562,6 +663,42 @@ class DriveBackupClient {
       data: content,
       options: _authOptions(token, contentType: 'text/plain; charset=UTF-8'),
     );
+  }
+
+  Future<String> createDriveSongFile({
+    required String filename,
+    required String content,
+  }) async {
+    final token = await _requireAccessToken();
+    final folderId = await findOrCreateSongbookFolder();
+    const boundary = 'songbook_drive_song_boundary_v2';
+    final metadata = jsonEncode(<String, Object?>{
+      'name': filename,
+      'parents': [folderId],
+      'mimeType': 'text/plain',
+    });
+    final body =
+        '--$boundary\r\n'
+        'Content-Type: application/json; charset=UTF-8\r\n\r\n'
+        '$metadata\r\n'
+        '--$boundary\r\n'
+        'Content-Type: text/plain; charset=UTF-8\r\n\r\n'
+        '$content\r\n'
+        '--$boundary--';
+
+    final createResp = await _dio.post<Object?>(
+      'https://www.googleapis.com/upload/drive/v3/files',
+      queryParameters: const <String, Object?>{'uploadType': 'multipart'},
+      data: body,
+      options: _authOptions(
+        token,
+        contentType: 'multipart/related; boundary=$boundary',
+      ),
+    );
+    if (createResp.data is Map) {
+      return ((createResp.data! as Map)['id'] as String?) ?? '';
+    }
+    return '';
   }
 
   List<DriveFileEntry> _extractFiles(Object? raw) {

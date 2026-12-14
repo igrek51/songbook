@@ -183,8 +183,10 @@ class LyricsCanvasWidget extends StatefulWidget {
     required this.fontSize,
     required this.transposition,
     required this.forceSharps,
+    this.trimWhitespaces = true,
     required this.horizontalScroll,
     required this.showEyeFocus,
+    this.slideWindowLines,
     this.onFontSizeChanged,
     this.onChordTap,
     this.onCanvasTap,
@@ -204,8 +206,10 @@ class LyricsCanvasWidget extends StatefulWidget {
   final double fontSize;
   final int transposition;
   final bool forceSharps;
+  final bool trimWhitespaces;
   final bool horizontalScroll;
   final bool showEyeFocus;
+  final int? slideWindowLines;
   final ValueChanged<double>? onFontSizeChanged;
   final ValueChanged<String>? onChordTap;
   final VoidCallback? onCanvasTap;
@@ -243,6 +247,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
       fontSize: (widget.fontSize * 10).round(),
       transposition: widget.transposition,
       forceSharps: widget.forceSharps,
+      trimWhitespaces: widget.trimWhitespaces,
       horizontalScroll: widget.horizontalScroll,
       widthBucket: usableWidth.round(),
     );
@@ -266,6 +271,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
       measurer: measurer,
       transposition: widget.transposition,
       forceSharps: widget.forceSharps,
+      trimWhitespaces: widget.trimWhitespaces,
       horizontalScroll: widget.horizontalScroll,
     );
 
@@ -455,6 +461,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
                   tabBgColor: tabBgColor,
                   scrollColor: scrollColor,
                   showEyeFocus: widget.showEyeFocus,
+                  slideWindowLines: widget.slideWindowLines,
                 ),
               ),
             ),
@@ -481,6 +488,7 @@ class _LyricsCustomPainter extends CustomPainter {
     required this.tabBgColor,
     required this.scrollColor,
     required this.showEyeFocus,
+    this.slideWindowLines,
   }) : super(repaint: controller);
 
   final LyricsCanvasController controller;
@@ -497,6 +505,7 @@ class _LyricsCustomPainter extends CustomPainter {
   final Color tabBgColor;
   final Color scrollColor;
   final bool showEyeFocus;
+  final int? slideWindowLines;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -504,6 +513,25 @@ class _LyricsCustomPainter extends CustomPainter {
 
     final scrollY = controller.scrollY;
     final scrollX = controller.scrollX;
+
+    // 0. Presenter Slides focus window highlight (1 / 2 / 4 / 8 lines)
+    if (slideWindowLines != null && slideWindowLines! > 0) {
+      final startIdx = math.max(0, (scrollY / lineHeight).round());
+      final boxTop = topPadding + startIdx * lineHeight - scrollY - 2;
+      final boxHeight = slideWindowLines! * lineHeight + 4;
+      final slideRect = Rect.fromLTWH(4, boxTop, size.width - 8, boxHeight);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(slideRect, const Radius.circular(8)),
+        Paint()..color = const Color(0x1E3A82C5),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(slideRect, const Radius.circular(8)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..color = const Color(0x883A82C5),
+      );
+    }
 
     // 1. Eye-focus zone gradient on right edge (during autoscroll)
     if (showEyeFocus && controller.eyeFocusLines > 0) {
@@ -648,6 +676,7 @@ class _LyricsCustomPainter extends CustomPainter {
       oldDelegate.fontSize != fontSize ||
       oldDelegate.bgColor != bgColor ||
       oldDelegate.textColor != textColor ||
+      oldDelegate.slideWindowLines != slideWindowLines ||
       oldDelegate.chordColor != chordColor ||
       oldDelegate.showEyeFocus != showEyeFocus;
 }
@@ -663,6 +692,7 @@ class _ArrangeKey {
     required this.fontSize,
     required this.transposition,
     required this.forceSharps,
+    required this.trimWhitespaces,
     required this.horizontalScroll,
     required this.widthBucket,
   });
@@ -676,6 +706,7 @@ class _ArrangeKey {
   final int fontSize;
   final int transposition;
   final bool forceSharps;
+  final bool trimWhitespaces;
   final bool horizontalScroll;
   final int widthBucket;
 
@@ -692,6 +723,7 @@ class _ArrangeKey {
           fontSize == other.fontSize &&
           transposition == other.transposition &&
           forceSharps == other.forceSharps &&
+          trimWhitespaces == other.trimWhitespaces &&
           horizontalScroll == other.horizontalScroll &&
           widthBucket == other.widthBucket;
 
@@ -706,6 +738,7 @@ class _ArrangeKey {
     fontSize,
     transposition,
     forceSharps,
+    trimWhitespaces,
     horizontalScroll,
     widthBucket,
   );

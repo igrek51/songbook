@@ -15,12 +15,16 @@ import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
 import '../catalog/string_simplifier.dart';
+import '../settings/backup_service.dart';
 import 'cross_track_service.dart';
 import 'cross_track_sheet.dart';
+import 'drive_songs_sheet.dart';
 import 'song_editor_screen.dart';
 
 class CustomSongsScreen extends ConsumerStatefulWidget {
-  const CustomSongsScreen({super.key});
+  const CustomSongsScreen({super.key, this.initialCrossTrackSessionId});
+
+  final String? initialCrossTrackSessionId;
 
   @override
   ConsumerState<CustomSongsScreen> createState() => _CustomSongsScreenState();
@@ -30,11 +34,71 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   static const _uuid = Uuid();
   String? _openFolder;
   String? _crossTrackSessionId;
+  String? _handledCrossTrackLink;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_refreshCrossTrackBadge());
+    unawaited(_initCrossTrack());
+  }
+
+  @override
+  void didUpdateWidget(covariant CustomSongsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialCrossTrackSessionId !=
+        oldWidget.initialCrossTrackSessionId) {
+      unawaited(_handleCrossTrackDeepLink(widget.initialCrossTrackSessionId));
+    }
+  }
+
+  Future<void> _initCrossTrack() async {
+    await _refreshCrossTrackBadge();
+    if (widget.initialCrossTrackSessionId != null &&
+        widget.initialCrossTrackSessionId!.trim().isNotEmpty) {
+      await _handleCrossTrackDeepLink(widget.initialCrossTrackSessionId);
+      return;
+    }
+    if (!mounted) return;
+    final keepInSync =
+        ref.read(libraryControllerProvider).settings.keepCustomSongsInSync;
+    if (keepInSync) {
+      final result = await ref
+          .read(crossTrackServiceProvider)
+          .syncIfAutoEnabled(keepInSync: true);
+      if (result != null && mounted) {
+        await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+      }
+    }
+  }
+
+  Future<void> _handleCrossTrackDeepLink(String? sessionId) async {
+    final clean = sessionId?.trim();
+    if (clean == null || clean.isEmpty || clean == _handledCrossTrackLink) {
+      return;
+    }
+    _handledCrossTrackLink = clean;
+    try {
+      final service = ref.read(crossTrackServiceProvider);
+      await service.joinSession(clean);
+      await _refreshCrossTrackBadge();
+      final result = await service.syncNow(explicitSessionId: clean);
+      if (!mounted) return;
+      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'CrossTrack synced (${result.pulledCount} pulled, ${result.pushedCount} pushed)',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not join CrossTrack session: $e')),
+        );
+      }
+    }
   }
 
   Future<void> _refreshCrossTrackBadge() async {
@@ -180,13 +244,44 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         .moveCustomSongToFolder(song.id, chosen.isEmpty ? null : chosen);
   }
 
-  Future<void> _importFromFile() async {
-    final picked = await ref.read(platformBridgeProvider).pickOpenTextFile();
-    if (picked == null || picked.content.trim().isEmpty || !mounted) return;
-    await _importRawText(picked.content);
+  String _titleFromFilename(String filename) {
+    final stripped = filename
+        .replaceAll(RegExp(r'\.(txt|cho|chordpro|pdf|json)$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .trim();
+    if (stripped.isEmpty) return 'Imported Song';
+    return stripped[0].toUpperCase() + stripped.substring(1);
   }
 
-  Future<void> _importRawText(String raw) async {
+  String _safeFilename(String title) {
+    final cleaned = title
+        .replaceAll(RegExp(r'[^\w\s.-]+'), '')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '_');
+    return cleaned.isEmpty ? 'song.txt' : '$cleaned.txt';
+  }
+
+  Future<void> _importFromFile() async {
+    final picked = await ref.read(platformBridgeProvider).pickOpenTextFile();
+    if (picked == null || !mounted) return;
+    if (picked.content.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No readable text found in the selected file.'),
+        ),
+      );
+      return;
+    }
+    await _importRawText(
+      picked.content,
+      fallbackTitle: _titleFromFilename(picked.name),
+    );
+  }
+
+  Future<void> _importRawText(
+    String raw, {
+    String fallbackTitle = 'Imported Song',
+  }) async {
     final trimmed = raw.trim();
     try {
       if (trimmed.startsWith('{') &&
@@ -208,6 +303,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         final parsed = SongTextCodec.importSongText(
           trimmed,
           id: _uuid.v4().replaceAll('-', ''),
+          fallbackTitle: fallbackTitle,
         );
         final withFolder = _openFolder != null && parsed.folder == null
             ? parsed.copyWith(folder: _openFolder)
@@ -236,7 +332,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
       builder: (dialogContext) => const _TextInputDialog(
         title: 'Import song or JSON',
         hintText:
-            'Paste a .txt / .cho / .chordpro song (with {title:} headers) or customsongs.json...',
+            'Paste a .txt / .cho / .chordpro song (or pick a .txt / .pdf file) or customsongs.json...',
         confirmLabel: 'Import',
         maxLines: 10,
       ),
@@ -314,6 +410,35 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.ios_share_outlined),
+              title: const Text('Export as .txt file'),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                final exported = SongTextCodec.exportSongText(song);
+                final saved = await ref
+                    .read(platformBridgeProvider)
+                    .saveTextFile(
+                      suggestedName: _safeFilename(song.title),
+                      content: exported,
+                      mimeType: 'text/plain',
+                    );
+                if (!saved) {
+                  await Clipboard.setData(ClipboardData(text: exported));
+                }
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        saved
+                            ? 'Exported "${song.title}" as .txt'
+                            : 'Song exported to clipboard',
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy_outlined),
               title: const Text('Copy as .txt (with metadata)'),
               onTap: () {
                 Navigator.of(sheetContext).pop();
@@ -340,6 +465,20 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                 await ref
                     .read(libraryControllerProvider.notifier)
                     .deleteCustomSong(song.id);
+                final keepInSync = ref
+                    .read(libraryControllerProvider)
+                    .settings
+                    .keepCustomSongsInSync;
+                if (keepInSync) {
+                  unawaited(
+                    ref
+                        .read(crossTrackServiceProvider)
+                        .syncIfAutoEnabled(
+                          keepInSync: true,
+                          ignoreThrottle: true,
+                        ),
+                  );
+                }
               },
             ),
           ],
@@ -511,6 +650,8 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                           ),
                         );
                       }
+                    } else if (action == 'drive') {
+                      unawaited(showDriveSongsSheet(context, ref));
                     } else if (action == 'tutorial') {
                       unawaited(context.push(AppRoutes.editorTutorial));
                     }
@@ -523,7 +664,17 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           leading: Icon(Icons.folder_open_outlined),
-                          title: Text('Import from file (.txt / .json)'),
+                          title: Text('Import from file (.txt / .pdf / .json)'),
+                        ),
+                      ),
+                    if (ref.read(driveBackupClientProvider).isConfigured)
+                      const PopupMenuItem(
+                        value: 'drive',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.add_to_drive),
+                          title: Text('Open from Google Drive'),
                         ),
                       ),
                     const PopupMenuItem(

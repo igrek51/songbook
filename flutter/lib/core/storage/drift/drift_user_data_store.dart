@@ -155,6 +155,17 @@ class DriftUserDataStore implements UserDataStore {
   }
 
   @override
+  Future<void> reorderPlaylists(List<String> orderedIds) async {
+    await _db.transaction(() async {
+      for (var i = 0; i < orderedIds.length; i++) {
+        await (_db.update(_db.playlistsTable)
+              ..where((t) => t.id.equals(orderedIds[i])))
+            .write(PlaylistsTableCompanion(sortOrder: Value(i)));
+      }
+    });
+  }
+
+  @override
   Future<List<HistoryEntry>> getHistory() async {
     final rows = await (_db.select(
       _db.historyTable,

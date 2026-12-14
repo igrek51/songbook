@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import '../core/storage/pdf_text_extractor.dart';
 import 'platform_bridge_interface.dart';
 
 /// Web/PWA platform bridge using Screen Wake Lock API, Blob file downloads,
@@ -77,7 +80,8 @@ class WebPlatformBridge implements PlatformBridge {
     final completer = Completer<PickedTextFile?>();
     final input = web.HTMLInputElement()
       ..type = 'file'
-      ..accept = '.json,.txt,.cho,.chordpro,.bak,text/plain,application/json';
+      ..accept =
+          '.json,.txt,.cho,.chordpro,.bak,.pdf,text/plain,application/json,application/pdf';
 
     input.onchange = ((web.Event _) {
       final files = input.files;
@@ -90,8 +94,23 @@ class WebPlatformBridge implements PlatformBridge {
         if (!completer.isCompleted) completer.complete(null);
         return;
       }
+      final isPdf = file.name.toLowerCase().endsWith('.pdf') ||
+          file.type == 'application/pdf';
       final reader = web.FileReader();
       reader.onload = ((web.Event _) {
+        if (isPdf) {
+          final buf = reader.result as JSArrayBuffer?;
+          final bytes = buf != null
+              ? buf.toDart.asUint8List()
+              : Uint8List(0);
+          final text = PdfTextExtractor.isPdfBytes(bytes)
+              ? PdfTextExtractor.extractText(bytes)
+              : utf8.decode(bytes, allowMalformed: true);
+          if (!completer.isCompleted) {
+            completer.complete(PickedTextFile(name: file.name, content: text));
+          }
+          return;
+        }
         final text = (reader.result as JSString?)?.toDart ?? '';
         if (!completer.isCompleted) {
           completer.complete(PickedTextFile(name: file.name, content: text));
@@ -100,7 +119,11 @@ class WebPlatformBridge implements PlatformBridge {
       reader.onerror = ((web.Event _) {
         if (!completer.isCompleted) completer.complete(null);
       }).toJS;
-      reader.readAsText(file);
+      if (isPdf) {
+        reader.readAsArrayBuffer(file);
+      } else {
+        reader.readAsText(file);
+      }
     }).toJS;
 
     input.click();
@@ -131,6 +154,37 @@ class WebPlatformBridge implements PlatformBridge {
     web.URL.revokeObjectURL(url);
     return true;
   }
+
+  @override
+  Future<bool> shareText({required String text, String? subject}) async {
+    try {
+      final nav = web.window.navigator as JSObject;
+      if (!nav.hasProperty('share'.toJS).toDart) return false;
+      final payload = JSObject();
+      payload.setProperty('text'.toJS, text.toJS);
+      if (subject != null && subject.isNotEmpty) {
+        payload.setProperty('title'.toJS, subject.toJS);
+      }
+      final promise = nav.callMethod<JSPromise<JSAny?>>('share'.toJS, payload);
+      await promise.toDart;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    try {
+      web.window.open(url, '_blank');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> playStrumTone(String strokeType) async => false;
 }
 
 PlatformBridge createPlatformBridge() => WebPlatformBridge();

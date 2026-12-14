@@ -8,15 +8,19 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/keyboard_shortcuts_dialog.dart';
 import '../../app/router.dart';
 import '../../app/theme.dart';
+import '../../core/logging/app_log_buffer.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/device_identity_service.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../l10n/app_strings.dart';
+import '../../platform/drive_oauth_helper.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
 import '../admin/admin_service.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
 import '../editor/cross_track_sheet.dart';
+import '../editor/drive_songs_sheet.dart';
 import '../preview/chord_diagrams_screen.dart';
 import '../preview/preview_panels.dart';
 import '../secret/secret_commander.dart';
@@ -208,6 +212,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final trimmed = _query.trim().toLowerCase();
     final matches = trimmed.isEmpty
@@ -218,7 +223,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     e.title.toLowerCase().contains(trimmed) ||
                     e.subtitle.toLowerCase().contains(trimmed) ||
                     e.keywords.contains(trimmed) ||
-                    e.category.title.toLowerCase().contains(trimmed),
+                    e.category.title.toLowerCase().contains(trimmed) ||
+                    s.categoryTitle(e.category.name).toLowerCase().contains(
+                      trimmed,
+                    ),
               )
               .toList(growable: false);
 
@@ -231,7 +239,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 icon: const Icon(Icons.home_outlined),
                 onPressed: () => context.go(AppRoutes.top),
               ),
-        title: const Text('Settings'),
+        title: Text(s.settingsTitle),
       ),
       body: Column(
         children: [
@@ -241,7 +249,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               controller: _searchCtrl,
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
-                hintText: 'Search settings...',
+                hintText: s.searchSettingsHint,
                 border: const OutlineInputBorder(),
                 isDense: true,
                 suffixIcon: _query.isEmpty
@@ -299,8 +307,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           foregroundColor: colorScheme.onSecondaryContainer,
                           child: Icon(cat.icon, size: 20),
                         ),
-                        title: Text(cat.title),
-                        subtitle: Text(cat.subtitle),
+                        title: Text(s.categoryTitle(cat.name)),
+                        subtitle: Text(s.categorySubtitle(cat.name)),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _openCategory(cat),
                       );
@@ -320,8 +328,9 @@ class _SettingsCategoryPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(category.title)),
+      appBar: AppBar(title: Text(s.categoryTitle(category.name))),
       body: switch (category) {
         _SettingsCategory.display => const _DisplaySettingsBody(),
         _SettingsCategory.chords => const _ChordsSettingsBody(),
@@ -350,28 +359,50 @@ class _DisplaySettingsBody extends ConsumerWidget {
       );
     }
 
+    final s = AppStrings.of(context);
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: [
-        const _SectionLabel('Appearance'),
+        _SectionLabel(s.appearanceSection),
+        ListTile(
+          leading: const Icon(Icons.language_outlined),
+          title: Text(s.appLanguageLabel),
+          trailing: DropdownButton<String>(
+            value: const {'', 'en', 'pl'}.contains(settings.appLanguage)
+                ? settings.appLanguage
+                : '',
+            underline: const SizedBox.shrink(),
+            items: [
+              DropdownMenuItem(
+                value: '',
+                child: Text(s.languageSystemDefault),
+              ),
+              const DropdownMenuItem(value: 'en', child: Text('English')),
+              const DropdownMenuItem(value: 'pl', child: Text('Polski')),
+            ],
+            onChanged: (v) {
+              if (v != null) save(settings.copyWith(appLanguage: v));
+            },
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           child: SegmentedButton<ThemeMode>(
-            segments: const [
+            segments: [
               ButtonSegment(
                 value: ThemeMode.dark,
-                icon: Icon(Icons.dark_mode_outlined),
-                label: Text('Dark'),
+                icon: const Icon(Icons.dark_mode_outlined),
+                label: Text(s.darkLabel),
               ),
               ButtonSegment(
                 value: ThemeMode.light,
-                icon: Icon(Icons.light_mode_outlined),
-                label: Text('Light'),
+                icon: const Icon(Icons.light_mode_outlined),
+                label: Text(s.lightLabel),
               ),
               ButtonSegment(
                 value: ThemeMode.system,
-                icon: Icon(Icons.brightness_auto_outlined),
-                label: Text('System'),
+                icon: const Icon(Icons.brightness_auto_outlined),
+                label: Text(s.systemLabel),
               ),
             ],
             selected: {themeMode},
@@ -389,8 +420,8 @@ class _DisplaySettingsBody extends ConsumerWidget {
         ),
         SwitchListTile(
           secondary: const Icon(Icons.contrast_outlined),
-          title: const Text('Pure black (AMOLED)'),
-          subtitle: const Text('Use true black surfaces in dark mode'),
+          title: Text(s.pureBlackLabel),
+          subtitle: Text(s.pureBlackSubtitle),
           value: pureBlack,
           onChanged: themeMode == ThemeMode.light
               ? null
@@ -402,7 +433,7 @@ class _DisplaySettingsBody extends ConsumerWidget {
                 },
         ),
         const Divider(),
-        const _SectionLabel('Typography & Layout'),
+        _SectionLabel(s.typographySection),
         ListTile(
           title: const Text('Lyrics font'),
           trailing: DropdownButton<FontFamilyPreference>(
@@ -473,6 +504,27 @@ class _DisplaySettingsBody extends ConsumerWidget {
           subtitle: const Text('Prevent the screen from sleeping during song preview'),
           value: settings.keepScreenOn,
           onChanged: (v) => save(settings.copyWith(keepScreenOn: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Trim extra whitespace'),
+          subtitle: const Text('Clean up trailing spaces and tabs when rendering lyrics'),
+          value: settings.trimWhitespaces,
+          onChanged: (v) => save(settings.copyWith(trimWhitespaces: v)),
+        ),
+        ListTile(
+          title: const Text('Start screen'),
+          subtitle: Text(_homeScreenLabel(settings.homeScreen)),
+          trailing: DropdownButton<HomeScreenPreference>(
+            value: settings.homeScreen,
+            underline: const SizedBox.shrink(),
+            items: [
+              for (final h in HomeScreenPreference.values)
+                DropdownMenuItem(value: h, child: Text(_homeScreenLabel(h))),
+            ],
+            onChanged: (v) {
+              if (v != null) save(settings.copyWith(homeScreen: v));
+            },
+          ),
         ),
         const Divider(),
         const _SectionLabel('Preview Top Bar Shortcuts (up to 4)'),
@@ -680,6 +732,14 @@ class _AutoscrollSettingsBody extends ConsumerWidget {
               if (v != null) save(settings.copyWith(mediaButtonBehaviour: v));
             },
           ),
+        ),
+        SwitchListTile(
+          title: const Text('Swipe for random song'),
+          subtitle: const Text(
+            'Horizontal swipe opens another random song outside playlists',
+          ),
+          value: settings.swipeToRandomizeAgain,
+          onChanged: (v) => save(settings.copyWith(swipeToRandomizeAgain: v)),
         ),
       ],
     );
@@ -1180,6 +1240,86 @@ class _BackupAccountSettingsBodyState
     }
   }
 
+  Future<void> _signInWithGoogleDrive() async {
+    final driveClient = ref.read(driveBackupClientProvider);
+    final bridge = ref.read(platformBridgeProvider);
+    setState(() => _busy = true);
+    try {
+      // On Linux desktop, run a local loopback OAuth callback server.
+      final loopbackOk = await tryLoopbackDriveSignIn(
+        driveClient: driveClient,
+        bridge: bridge,
+      );
+      if (loopbackOk != null) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _driveSignedIn = loopbackOk;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              loopbackOk
+                  ? 'Signed in to Google Drive.'
+                  : 'Google Drive sign-in did not complete.',
+            ),
+          ),
+        );
+        return;
+      }
+
+      // On Web & Android, persist PKCE verifier and open browser OAuth URL.
+      final authUri = await driveClient.beginAuthorization(
+        redirectUri: 'https://songbook.igrek.dev/app/',
+      );
+      final opened = await bridge.openExternalUrl(authUri.toString());
+      if (!opened) {
+        await Clipboard.setData(ClipboardData(text: authUri.toString()));
+      }
+      if (!mounted) return;
+      setState(() => _busy = false);
+
+      final pasted = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => const _SimpleTextDialog(
+          title: 'Finish Google Drive sign-in',
+          label:
+              'Paste redirect URL or authorization code (if not redirected automatically)',
+          confirmLabel: 'Connect',
+        ),
+      );
+      if (pasted == null || pasted.trim().isEmpty || !mounted) return;
+      setState(() => _busy = true);
+      final ok = await driveClient.completeAuthorizationWithCode(pasted);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _driveSignedIn = ok;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok ? 'Connected to Google Drive.' : 'Could not complete sign-in.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Google Drive sign-in failed: $e')),
+        );
+      }
+    }
+  }
+
+  String _formatBackupTime(int ms) {
+    if (ms <= 0) return 'Not backed up yet';
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return 'Last backup: ${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final driveClient = ref.watch(driveBackupClientProvider);
@@ -1309,37 +1449,46 @@ class _BackupAccountSettingsBodyState
                 'Store backups directly in your visible Songbook/ Drive folder',
               ),
               trailing: FilledButton(
-                onPressed: () {
-                  final pkce = DriveBackupClient.generatePkcePair();
-                  final authUri = driveClient.buildAuthorizationUri(
-                    redirectUri: 'https://songbook.igrek.dev/app/',
-                    codeChallenge: pkce.codeChallenge,
-                  );
-                  unawaited(
-                    Clipboard.setData(ClipboardData(text: authUri.toString())),
-                  );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Google sign-in link ready (copied for browser OAuth).',
-                      ),
-                    ),
-                  );
-                },
+                onPressed: _busy ? null : _signInWithGoogleDrive,
                 child: const Text('Sign in'),
               ),
             )
           else ...[
+            SwitchListTile(
+              title: const Text('Automatic daily Drive backup'),
+              subtitle: Text(
+                _formatBackupTime(settings.lastDriveBackupTimestamp),
+              ),
+              value: settings.syncBackupAutomatically,
+              onChanged: (v) => unawaited(
+                ref
+                    .read(libraryControllerProvider.notifier)
+                    .updateSettings(
+                      settings.copyWith(syncBackupAutomatically: v),
+                    ),
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.cloud_upload_outlined),
               title: const Text('Back up to Google Drive now'),
-              subtitle: const Text('Updates Songbook/songbook-backup-v2.json'),
+              subtitle: Text(
+                'Songbook/songbook-backup-v2.json · ${_formatBackupTime(settings.lastDriveBackupTimestamp)}',
+              ),
               onTap: _backupToDrive,
             ),
             ListTile(
               leading: const Icon(Icons.cloud_download_outlined),
               title: const Text('Restore & merge from Google Drive'),
               onTap: _restoreFromDrive,
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_document),
+              title: const Text('Browse & edit Drive songs'),
+              subtitle: const Text(
+                'Open .txt / .cho files from Songbook/ and save in-place',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => unawaited(showDriveSongsSheet(context, ref)),
             ),
             ListTile(
               leading: const Icon(Icons.logout),
@@ -1376,12 +1525,18 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final openAdmin = await showDialog<bool>(
+    final action = await showDialog<String>(
       context: context,
       builder: (dialogContext) => const _SecretCommandsDialog(),
     );
-    if (openAdmin == true && context.mounted) {
+    if (!context.mounted) return;
+    if (action == 'admin') {
       unawaited(context.push(AppRoutes.admin));
+    } else if (action == 'logs') {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => const _AppLogsDialog(),
+      );
     }
   }
 
@@ -1421,6 +1576,19 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
           title: const Text('Songbook v2.0.0'),
           subtitle: Text(
             'Catalog v${library.syncState.catalogVersion} · rev ${library.syncState.lastRevision} · ${library.publicSongs.length} songs',
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.history_edu_outlined),
+          title: const Text('Changelog'),
+          subtitle: const Text('View release notes and version history'),
+          trailing: const Icon(Icons.open_in_new, size: 18),
+          onTap: () => unawaited(
+            ref
+                .read(platformBridgeProvider)
+                .openExternalUrl(
+                  'https://igrek51.github.io/android-songbook/CHANGELOG/',
+                ),
           ),
         ),
         const ListTile(
@@ -1481,7 +1649,11 @@ class _SecretCommandsDialogState extends ConsumerState<_SecretCommandsDialog> {
     if (!mounted) return;
     _cmdCtrl.clear();
     if (res.openAdminPanel) {
-      Navigator.of(context).pop(true);
+      Navigator.of(context).pop('admin');
+      return;
+    }
+    if (res.openLogsViewer) {
+      Navigator.of(context).pop('logs');
       return;
     }
     setState(() {
@@ -1541,12 +1713,62 @@ class _SecretCommandsDialogState extends ConsumerState<_SecretCommandsDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: () => Navigator.of(context).pop(),
           child: const Text('Close'),
         ),
         FilledButton(
           onPressed: _running ? null : _run,
           child: const Text('Run'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AppLogsDialog extends StatefulWidget {
+  const _AppLogsDialog();
+
+  @override
+  State<_AppLogsDialog> createState() => _AppLogsDialogState();
+}
+
+class _AppLogsDialogState extends State<_AppLogsDialog> {
+  @override
+  Widget build(BuildContext context) {
+    final dump = AppLogBuffer.instance.dumpReversed();
+    return AlertDialog(
+      title: const Text('Session Logs'),
+      content: SizedBox(
+        width: 500,
+        height: 320,
+        child: SingleChildScrollView(
+          child: SelectableText(
+            dump,
+            style: const TextStyle(fontFamily: 'RobotoMono', fontSize: 12),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            AppLogBuffer.instance.clear();
+            setState(() {});
+          },
+          child: const Text('Clear'),
+        ),
+        TextButton.icon(
+          onPressed: () {
+            unawaited(Clipboard.setData(ClipboardData(text: dump)));
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Logs copied to clipboard')),
+            );
+          },
+          icon: const Icon(Icons.copy, size: 16),
+          label: const Text('Copy'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
         ),
       ],
     );
@@ -1715,5 +1937,19 @@ String _mediaBehaviourLabel(MediaButtonBehaviour b) {
     MediaButtonBehaviour.scrollDown => 'Scroll down',
     MediaButtonBehaviour.nextSong => 'Next song',
     MediaButtonBehaviour.doNothing => 'Do nothing',
+  };
+}
+
+String _homeScreenLabel(HomeScreenPreference pref) {
+  return switch (pref) {
+    HomeScreenPreference.topSongs => 'Top Songs',
+    HomeScreenPreference.songTree => 'Artists',
+    HomeScreenPreference.songSearch => 'Search',
+    HomeScreenPreference.latestSongs => 'Latest',
+    HomeScreenPreference.playlists => 'Playlists',
+    HomeScreenPreference.customSongs => 'My Songs',
+    HomeScreenPreference.favourites => 'Favourites',
+    HomeScreenPreference.history => 'History',
+    HomeScreenPreference.lastSong => 'Last opened song',
   };
 }

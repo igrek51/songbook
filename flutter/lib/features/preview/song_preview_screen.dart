@@ -64,13 +64,18 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   _DockedPanel _activePanel = _DockedPanel.none;
   List<String> _uniqueChords = const [];
   String? _detectedKeyLabel;
+  ArrangedLyricsResult? _lastPipelineResult;
   bool _presenterBroadcastedInitial = false;
   double _lastAppliedCastScrollStart = -1;
+  bool _spectatorShowFullLyrics = false;
   String? _hudMessage;
   bool _autostartTriggered = false;
   double? _liveFontSize;
   double? _lastSettingsFontSize;
   late AppSettings _latestSettings;
+  bool _appliedKeepScreenOn = false;
+  bool _appliedVolumeIntercept = false;
+  bool _appliedMediaIntercept = false;
 
   SongRef get _songRef =>
       SongRef(songId: widget.songId, isCustom: widget.isCustom);
@@ -188,16 +193,36 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   void _attachPlatformHardware(AppSettings settings) {
     final bridge = ref.read(platformBridgeProvider);
     _platformBridge = bridge;
-    if (settings.keepScreenOn) {
-      unawaited(bridge.setWakeLock(true));
-    }
-    if (settings.autoscrollSpeedVolumeKeys) {
-      unawaited(bridge.setVolumeKeyIntercept(true));
-    }
-    if (settings.mediaButtonBehaviour != MediaButtonBehaviour.doNothing) {
-      unawaited(bridge.setMediaButtonIntercept(true));
-    }
+    _syncPlatformHardware(settings, force: true);
     _platformEventSub = bridge.events.listen(_handlePlatformEvent);
+  }
+
+  void _syncPlatformHardware(AppSettings settings, {bool force = false}) {
+    final bridge = _platformBridge;
+    if (bridge == null) return;
+    final wantWake = settings.keepScreenOn;
+    final wantVol = settings.autoscrollSpeedVolumeKeys;
+    final wantMedia =
+        settings.mediaButtonBehaviour != MediaButtonBehaviour.doNothing;
+
+    if (force || wantWake != _appliedKeepScreenOn) {
+      _appliedKeepScreenOn = wantWake;
+      if (wantWake || !force) {
+        unawaited(bridge.setWakeLock(wantWake));
+      }
+    }
+    if (force || wantVol != _appliedVolumeIntercept) {
+      _appliedVolumeIntercept = wantVol;
+      if (wantVol || !force) {
+        unawaited(bridge.setVolumeKeyIntercept(wantVol));
+      }
+    }
+    if (force || wantMedia != _appliedMediaIntercept) {
+      _appliedMediaIntercept = wantMedia;
+      if (wantMedia || !force) {
+        unawaited(bridge.setMediaButtonIntercept(wantMedia));
+      }
+    }
   }
 
   void _handlePlatformEvent(PlatformEvent event) {
@@ -278,22 +303,48 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     if (!cast.isPresenter) return;
     final startLines =
         _canvasController.scrollY / _canvasController.lineHeightPx;
-    final visibleLines =
-        _canvasController.viewportHeightPx / _canvasController.lineHeightPx;
+    final slideCount = slideLineCountForMode(cast.scrollMode);
+    String? visibleText;
+    double endLines;
+    if (slideCount > 0) {
+      endLines = startLines + slideCount;
+      final arranged = _lastPipelineResult?.arranged;
+      if (arranged != null && arranged.lines.isNotEmpty) {
+        final startIdx = startLines.round().clamp(0, arranged.lines.length - 1);
+        final endIdx = (startIdx + slideCount).clamp(0, arranged.lines.length);
+        final slice = <String>[];
+        for (var i = startIdx; i < endIdx; i++) {
+          final lineText = arranged.lines[i].fragments
+              .where((f) => f.type != LyricsTextType.lineWrapper)
+              .map((f) => f.text)
+              .join(' ')
+              .trimRight();
+          slice.add(lineText);
+        }
+        visibleText = slice.join('\n').trim();
+      }
+    } else {
+      final visibleLines =
+          _canvasController.viewportHeightPx / _canvasController.lineHeightPx;
+      endLines = startLines + visibleLines;
+    }
     ref
         .read(castControllerProvider.notifier)
         .broadcastScrollThrottled(
           viewStartLines: startLines,
-          viewEndLines: startLines + visibleLines,
+          viewEndLines: endLines,
+          visibleText: visibleText,
         );
   }
 
   Future<void> _loadSongTweaks() async {
     final userStore = ref.read(userDataStoreProvider);
-    final settings = ref.read(libraryControllerProvider).settings;
+    final library = ref.read(libraryControllerProvider);
+    final settings = library.settings;
     final tweak = await userStore.getTweak(_songRef);
     if (!mounted) return;
 
+    var appliedCustomSpeed = false;
     if (tweak != null) {
       if (settings.restoreTransposition && tweak.transposition != 0) {
         setState(() => _transposition = tweak.transposition);
@@ -304,6 +355,16 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           tweak.autoscrollSpeed!,
           notifyPersistence: false,
         );
+        appliedCustomSpeed = true;
+      }
+    }
+    if (!appliedCustomSpeed) {
+      final item = library.resolveRef(_songRef);
+      final metaSpeed =
+          item?.publicSong?.defaultVersion?.scrollSpeed ??
+          item?.customSong?.scrollSpeed;
+      if (metaSpeed != null && metaSpeed > 0.01 && metaSpeed <= 2.0) {
+        _autoscrollController.setSpeed(metaSpeed, notifyPersistence: false);
       }
     }
   }
@@ -545,12 +606,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       }
     }
 
-    // Keep autoscroll toggles synced with live settings.
+    // Keep autoscroll toggles and native hardware hooks synced with live settings.
     _autoscrollController.autoSpeedAdjustment =
         settings.autoscrollSpeedAutoAdjustment;
     _autoscrollController.volumeKeysSpeedControl =
         settings.autoscrollSpeedVolumeKeys;
     _autoscrollController.forwardNextSong = settings.autoscrollForwardNextSong;
+    _syncPlatformHardware(settings);
 
     final SongListItem? resolvedItem;
     if (widget.isCastLive) {
@@ -669,6 +731,22 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
               activePlaylist.songs.indexWhere(
                 (s) => s.storageKey == _songRef.storageKey,
               ));
+
+    final presenterSlideLines = cast.isPresenter
+        ? slideLineCountForMode(cast.scrollMode)
+        : 0;
+    final remoteScroll = cast.session?.scroll;
+    final spectatorSlideText =
+        (widget.isCastLive &&
+                cast.isSpectator &&
+                cast.followScroll &&
+                remoteScroll != null &&
+                slideLineCountForMode(remoteScroll.mode) > 0 &&
+                (remoteScroll.visibleText?.trim().isNotEmpty ?? false))
+            ? remoteScroll.visibleText!.trim()
+            : null;
+    final showSpectatorSlides =
+        spectatorSlideText != null && !_spectatorShowFullLyrics;
 
     return Focus(
       focusNode: _keyboardFocusNode,
@@ -852,66 +930,104 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     !strummingPattern.isEmpty)
                   StrummingBarWidget(pattern: strummingPattern),
                 Expanded(
-                  child: LyricsCanvasWidget(
-                    controller: _canvasController,
-                    rawContent: rawContent,
-                    separateTabs: version?.tabs,
-                    sourceNotation: sourceNotation,
-                    targetNotation: settings.chordsNotation,
-                    displayStyle: settings.chordsDisplayStyle,
-                    fontFamily: settings.fontFamily,
-                    fontSize: _liveFontSize ?? settings.fontSize,
-                    transposition: _transposition,
-                    forceSharps: settings.forceSharpNotes,
-                    horizontalScroll: settings.horizontalScroll,
-                    showEyeFocus: settings.autoscrollShowEyeFocus,
-                    onFontSizeChanged: (nextSize) {
-                      setState(() => _liveFontSize = nextSize);
-                      _fontSizeSaver.schedule(nextSize);
-                    },
-                    onChordTap: (chordName) {
-                      if (_autoscrollController.isRunning) {
-                        _autoscrollController.stop();
-                      }
-                      _openChordsSheet(initialChord: chordName);
-                    },
-                    onCanvasTap: () {
-                      if (_autoscrollController.isRunning) {
-                        _autoscrollController.stop();
-                      }
-                    },
-                    onCanvasDoubleTap: _toggleAutoscrollWithHud,
-                    onManualScrollLines: (delta) {
-                      _autoscrollController.onManualScroll(delta);
-                      _broadcastPresenterScroll();
-                    },
-                    onHorizontalFling: settings.swipeToRandomizeAgain
-                        ? (_) => _openAnotherRandomSong(item.ref)
-                        : null,
-                    onPipelineUpdated: (result) {
-                      final unique = result.uniqueChordNames.toList(
-                        growable: false,
-                      );
-                      final key = unique.isEmpty
-                          ? null
-                          : ChordNames.formatNoteName(
-                              settings.chordsNotation,
-                              result.detectedKey.baseMajorNote,
-                              minor: false,
-                            );
-                      if (!mounted) return;
-                      if (_detectedKeyLabel != key ||
-                          _uniqueChords.length != unique.length ||
-                          (_uniqueChords.isNotEmpty &&
-                              unique.isNotEmpty &&
-                              _uniqueChords.first != unique.first)) {
-                        setState(() {
-                          _uniqueChords = unique;
-                          _detectedKeyLabel = key;
-                        });
-                      }
-                    },
-                  ),
+                  child: showSpectatorSlides
+                      ? _SpectatorSlideView(
+                          slideText: spectatorSlideText,
+                          fontFamily: settings.fontFamily.fontFamily,
+                          baseFontSize: _liveFontSize ?? settings.fontSize,
+                          onSwitchToFullLyrics: () => setState(
+                            () => _spectatorShowFullLyrics = true,
+                          ),
+                        )
+                      : Stack(
+                          children: [
+                            LyricsCanvasWidget(
+                              controller: _canvasController,
+                              rawContent: rawContent,
+                              separateTabs: version?.tabs,
+                              sourceNotation: sourceNotation,
+                              targetNotation: settings.chordsNotation,
+                              displayStyle: settings.chordsDisplayStyle,
+                              fontFamily: settings.fontFamily,
+                              fontSize: _liveFontSize ?? settings.fontSize,
+                              transposition: _transposition,
+                              forceSharps: settings.forceSharpNotes,
+                              trimWhitespaces: settings.trimWhitespaces,
+                              horizontalScroll: settings.horizontalScroll,
+                              showEyeFocus: settings.autoscrollShowEyeFocus,
+                              slideWindowLines: presenterSlideLines > 0
+                                  ? presenterSlideLines
+                                  : null,
+                              onFontSizeChanged: (nextSize) {
+                                setState(() => _liveFontSize = nextSize);
+                                _fontSizeSaver.schedule(nextSize);
+                              },
+                              onChordTap: (chordName) {
+                                if (_autoscrollController.isRunning) {
+                                  _autoscrollController.stop();
+                                }
+                                _openChordsSheet(initialChord: chordName);
+                              },
+                              onCanvasTap: () {
+                                if (_autoscrollController.isRunning) {
+                                  _autoscrollController.stop();
+                                }
+                              },
+                              onCanvasDoubleTap: _toggleAutoscrollWithHud,
+                              onManualScrollLines: (delta) {
+                                _autoscrollController.onManualScroll(delta);
+                                _broadcastPresenterScroll();
+                              },
+                              onHorizontalFling: (dir) {
+                                if (_resolvePlaylistStep(dir) != null) {
+                                  _openPlaylistSongStep(dir);
+                                } else if (settings.swipeToRandomizeAgain) {
+                                  _openAnotherRandomSong(item.ref);
+                                }
+                              },
+                              onPipelineUpdated: (result) {
+                                _lastPipelineResult = result;
+                                final unique = result.uniqueChordNames.toList(
+                                  growable: false,
+                                );
+                                final key = unique.isEmpty
+                                    ? null
+                                    : ChordNames.formatNoteName(
+                                        settings.chordsNotation,
+                                        result.detectedKey.baseMajorNote,
+                                        minor: false,
+                                      );
+                                if (!mounted) return;
+                                if (_detectedKeyLabel != key ||
+                                    _uniqueChords.length != unique.length ||
+                                    (_uniqueChords.isNotEmpty &&
+                                        unique.isNotEmpty &&
+                                        _uniqueChords.first != unique.first)) {
+                                  setState(() {
+                                    _uniqueChords = unique;
+                                    _detectedKeyLabel = key;
+                                  });
+                                }
+                              },
+                            ),
+                            if (spectatorSlideText != null &&
+                                _spectatorShowFullLyrics)
+                              Positioned(
+                                top: 8,
+                                right: 8,
+                                child: ActionChip(
+                                  avatar: const Icon(
+                                    Icons.slideshow_outlined,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Slides view'),
+                                  onPressed: () => setState(
+                                    () => _spectatorShowFullLyrics = false,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                 ),
                 if (_activePanel == _DockedPanel.transpose)
                   TransposeDockedPanel(
@@ -1079,6 +1195,61 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       PreviewTopBarAction.randomSong => Icons.shuffle,
       PreviewTopBarAction.cast => Icons.cast_outlined,
     };
+  }
+}
+
+class _SpectatorSlideView extends StatelessWidget {
+  const _SpectatorSlideView({
+    required this.slideText,
+    required this.fontFamily,
+    required this.baseFontSize,
+    required this.onSwitchToFullLyrics,
+  });
+
+  final String slideText;
+  final String fontFamily;
+  final double baseFontSize;
+  final VoidCallback onSwitchToFullLyrics;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final slideSize = (baseFontSize * 1.35).clamp(22.0, 44.0);
+
+    return Stack(
+      children: [
+        Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              child: Text(
+                slideText,
+                key: ValueKey(slideText),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: slideSize,
+                  height: 1.45,
+                  fontWeight: FontWeight.w500,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: ActionChip(
+            avatar: const Icon(Icons.article_outlined, size: 16),
+            label: const Text('Full lyrics'),
+            onPressed: onSwitchToFullLyrics,
+          ),
+        ),
+      ],
+    );
   }
 }
 

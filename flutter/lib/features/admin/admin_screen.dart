@@ -147,6 +147,7 @@ class _AuthenticatedAdminViewState
 
   bool _loadingFeedback = true;
   String? _feedbackError;
+  String? _feedbackStatusFilter = 'open';
   List<AdminFeedbackThreadSummary> _feedbackThreads = const [];
 
   final TextEditingController _catalogQueryCtrl = TextEditingController();
@@ -198,7 +199,7 @@ class _AuthenticatedAdminViewState
     try {
       final list = await ref
           .read(adminServiceProvider)
-          .listFeedbackThreads(status: 'open');
+          .listFeedbackThreads(status: _feedbackStatusFilter);
       if (!mounted) return;
       setState(() {
         _feedbackThreads = list;
@@ -491,48 +492,105 @@ class _AuthenticatedAdminViewState
   }
 
   Widget _buildFeedbackTab(ColorScheme colorScheme) {
+    final filterBar = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Wrap(
+        spacing: 8,
+        children: [
+          for (final entry in const [
+            ('open', 'Open'),
+            ('closed', 'Closed'),
+            (null, 'All'),
+          ])
+            ChoiceChip(
+              label: Text(entry.$2),
+              selected: _feedbackStatusFilter == entry.$1,
+              onSelected: (_) {
+                if (_feedbackStatusFilter == entry.$1) return;
+                setState(() => _feedbackStatusFilter = entry.$1);
+                unawaited(_loadFeedback());
+              },
+            ),
+        ],
+      ),
+    );
     if (_loadingFeedback) {
-      return const Center(child: CircularProgressIndicator());
+      return Column(
+        children: [
+          filterBar,
+          const Expanded(child: Center(child: CircularProgressIndicator())),
+        ],
+      );
     }
     if (_feedbackError != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(_feedbackError!, textAlign: TextAlign.center),
-        ),
+      return Column(
+        children: [
+          filterBar,
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(_feedbackError!, textAlign: TextAlign.center),
+              ),
+            ),
+          ),
+        ],
       );
     }
     if (_feedbackThreads.isEmpty) {
-      return const Center(child: Text('No open feedback threads.'));
+      return Column(
+        children: [
+          filterBar,
+          Expanded(
+            child: Center(
+              child: Text(
+                _feedbackStatusFilter == null
+                    ? 'No feedback threads.'
+                    : 'No $_feedbackStatusFilter feedback threads.',
+              ),
+            ),
+          ),
+        ],
+      );
     }
-    return ListView.separated(
-      itemCount: _feedbackThreads.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, idx) {
-        final t = _feedbackThreads[idx];
-        return ListTile(
-          leading: Badge(
-            isLabelVisible: t.unreadCount > 0,
-            label: Text('${t.unreadCount}'),
-            child: const Icon(Icons.forum_outlined),
+    return Column(
+      children: [
+        filterBar,
+        const Divider(height: 1),
+        Expanded(
+          child: ListView.separated(
+            itemCount: _feedbackThreads.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, idx) {
+              final t = _feedbackThreads[idx];
+              return ListTile(
+                leading: Badge(
+                  isLabelVisible: t.unreadCount > 0,
+                  label: Text('${t.unreadCount}'),
+                  child: const Icon(Icons.forum_outlined),
+                ),
+                title: Text(
+                  t.subject?.isNotEmpty == true
+                      ? t.subject!
+                      : 'Feedback thread',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  t.lastMessagePreview,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: Text(
+                  formatShortDateTime(t.lastMessageAt),
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+                onTap: () => unawaited(_openAdminFeedbackThread(t)),
+              );
+            },
           ),
-          title: Text(
-            t.subject?.isNotEmpty == true ? t.subject! : 'Feedback thread',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            t.lastMessagePreview,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: Text(
-            formatShortDateTime(t.lastMessageAt),
-            style: Theme.of(context).textTheme.labelSmall,
-          ),
-          onTap: () => unawaited(_openAdminFeedbackThread(t)),
-        );
-      },
+        ),
+      ],
     );
   }
 }
@@ -772,6 +830,15 @@ class _AdminProposalReviewSheetState
   }
 }
 
+/// Launches the full Admin Catalog Song editor dialog (title, rank, language,
+/// key, lyrics/chords content, and song deletion). Returns `true` if mutated.
+Future<bool?> showAdminEditSongDialog(BuildContext context, Song song) {
+  return showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => _AdminEditSongDialog(song: song),
+  );
+}
+
 class _AdminEditSongDialog extends ConsumerStatefulWidget {
   const _AdminEditSongDialog({required this.song});
 
@@ -785,20 +852,30 @@ class _AdminEditSongDialog extends ConsumerStatefulWidget {
 class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _rankCtrl;
+  late final TextEditingController _langCtrl;
+  late final TextEditingController _keyCtrl;
+  late final TextEditingController _contentCtrl;
   bool _saving = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    final ver = widget.song.defaultVersion;
     _titleCtrl = TextEditingController(text: widget.song.title);
     _rankCtrl = TextEditingController(text: widget.song.rank?.toString() ?? '');
+    _langCtrl = TextEditingController(text: ver?.language ?? '');
+    _keyCtrl = TextEditingController(text: ver?.key ?? '');
+    _contentCtrl = TextEditingController(text: ver?.content ?? '');
   }
 
   @override
   void dispose() {
     _titleCtrl.dispose();
     _rankCtrl.dispose();
+    _langCtrl.dispose();
+    _keyCtrl.dispose();
+    _contentCtrl.dispose();
     super.dispose();
   }
 
@@ -809,13 +886,91 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
     });
     try {
       final rank = double.tryParse(_rankCtrl.text.trim());
+      final ver = widget.song.defaultVersion;
+      final editedContent = _contentCtrl.text;
+      final editedLang = _langCtrl.text.trim().toLowerCase();
+      final editedKey = _keyCtrl.text.trim();
+
+      List<Map<String, Object?>>? versionsPayload;
+      if (ver != null &&
+          (editedContent != ver.content ||
+              editedLang != (ver.language ?? '') ||
+              editedKey != (ver.key ?? ''))) {
+        versionsPayload = [
+          for (final v in widget.song.versions)
+            if (v.id == ver.id)
+              {
+                'id': v.id,
+                'version_number': v.versionNumber,
+                'is_default': v.isDefault,
+                'content': editedContent,
+                if (editedLang.isNotEmpty) 'language': editedLang,
+                if (editedKey.isNotEmpty) 'key': editedKey,
+                if (v.chordsNotation != null)
+                  'chords_notation_id': v.chordsNotation!.id,
+                'metadata': v.metadata,
+              }
+            else
+              {
+                'id': v.id,
+                'version_number': v.versionNumber,
+                'is_default': v.isDefault,
+                'content': v.content,
+                if (v.language != null) 'language': v.language,
+                if (v.key != null) 'key': v.key,
+                if (v.chordsNotation != null)
+                  'chords_notation_id': v.chordsNotation!.id,
+                'metadata': v.metadata,
+              },
+        ];
+      }
+
       await ref
           .read(adminServiceProvider)
           .updateSong(
             widget.song.id,
             title: _titleCtrl.text.trim(),
             rank: rank,
+            versions: versionsPayload,
           );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _deleteSong() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete catalog song?'),
+        content: Text(
+          'Permanently delete "${widget.song.title}" from the public catalog?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref.read(adminServiceProvider).deleteSong(widget.song.id);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
@@ -829,47 +984,98 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return AlertDialog(
       title: const Text('Edit Catalog Song'),
       content: SizedBox(
-        width: 400,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: _titleCtrl,
-              enabled: !_saving,
-              decoration: const InputDecoration(
-                labelText: 'Title',
-                border: OutlineInputBorder(),
-                isDense: true,
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _titleCtrl,
+                enabled: !_saving,
+                decoration: const InputDecoration(
+                  labelText: 'Title',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _rankCtrl,
-              enabled: !_saving,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _rankCtrl,
+                      enabled: !_saving,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Rank',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _langCtrl,
+                      enabled: !_saving,
+                      decoration: const InputDecoration(
+                        labelText: 'Language',
+                        hintText: 'en',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _keyCtrl,
+                      enabled: !_saving,
+                      decoration: const InputDecoration(
+                        labelText: 'Key',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              decoration: const InputDecoration(
-                labelText: 'Rank (optional)',
-                border: OutlineInputBorder(),
-                isDense: true,
+              const SizedBox(height: 10),
+              TextField(
+                controller: _contentCtrl,
+                enabled: !_saving,
+                maxLines: 10,
+                style: const TextStyle(fontFamily: 'RobotoMono', fontSize: 13),
+                decoration: const InputDecoration(
+                  labelText: 'Lyrics & Chords (default version)',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(),
+                ),
               ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: TextStyle(color: colorScheme.error),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
+        TextButton.icon(
+          onPressed: _saving ? null : _deleteSong,
+          icon: Icon(Icons.delete_outline, color: colorScheme.error, size: 18),
+          label: Text('Delete', style: TextStyle(color: colorScheme.error)),
+        ),
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),

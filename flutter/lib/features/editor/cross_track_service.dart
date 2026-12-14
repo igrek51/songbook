@@ -299,6 +299,9 @@ class CrossTrackService {
   final Future<String?> Function() readSavedSessionId;
   final Future<void> Function(String? sessionId) writeSavedSessionId;
 
+  DateTime? _lastAutoSyncAt;
+  bool _autoSyncInFlight = false;
+
   Map<String, Object?> _asMap(Object? data) {
     if (data is Map) {
       return data.map((k, v) => MapEntry(k.toString(), v));
@@ -428,6 +431,33 @@ class CrossTrackService {
     );
 
     return reconciliation;
+  }
+
+  /// Runs a throttled background CrossTrack sync when an active session exists
+  /// and `keepCustomSongsInSync` is enabled. Never throws.
+  Future<CrossTrackReconciliation?> syncIfAutoEnabled({
+    required bool keepInSync,
+    Duration throttle = const Duration(seconds: 10),
+    bool ignoreThrottle = false,
+  }) async {
+    if (!keepInSync || _autoSyncInFlight) return null;
+    final sessionId = await readSavedSessionId();
+    if (sessionId == null || sessionId.trim().isEmpty) return null;
+    final now = DateTime.now();
+    if (!ignoreThrottle &&
+        _lastAutoSyncAt != null &&
+        now.difference(_lastAutoSyncAt!) < throttle) {
+      return null;
+    }
+    _autoSyncInFlight = true;
+    _lastAutoSyncAt = now;
+    try {
+      return await syncNow(explicitSessionId: sessionId);
+    } catch (_) {
+      return null;
+    } finally {
+      _autoSyncInFlight = false;
+    }
   }
 }
 

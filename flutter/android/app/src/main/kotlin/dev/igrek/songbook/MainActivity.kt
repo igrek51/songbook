@@ -2,6 +2,9 @@ package dev.igrek.songbook
 
 import android.app.Activity
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -17,8 +20,12 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -157,7 +164,13 @@ class MainActivity : FlutterActivity() {
                     type = "*/*"
                     putExtra(
                         Intent.EXTRA_MIME_TYPES,
-                        arrayOf("text/plain", "application/json", "application/octet-stream", "*/*")
+                        arrayOf(
+                            "text/plain",
+                            "application/json",
+                            "application/pdf",
+                            "application/octet-stream",
+                            "*/*"
+                        )
                     )
                 }
                 @Suppress("DEPRECATION")
@@ -181,6 +194,45 @@ class MainActivity : FlutterActivity() {
                 }
                 @Suppress("DEPRECATION")
                 startActivityForResult(saver, REQ_SAVE_TEXT_FILE)
+            }
+
+            "shareText" -> {
+                val text = call.argument<String>("text") ?: ""
+                val subject = call.argument<String>("subject")
+                if (text.isEmpty()) {
+                    result.success(false)
+                    return
+                }
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                    if (!subject.isNullOrBlank()) {
+                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                    }
+                }
+                startActivity(Intent.createChooser(shareIntent, subject ?: "Share"))
+                result.success(true)
+            }
+
+            "openExternalUrl" -> {
+                val url = call.argument<String>("url")
+                if (url.isNullOrBlank()) {
+                    result.success(false)
+                    return
+                }
+                try {
+                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    startActivity(viewIntent)
+                    result.success(true)
+                } catch (_: Exception) {
+                    result.success(false)
+                }
+            }
+
+            "playStrumTone" -> {
+                val strokeType = call.argument<String>("strokeType") ?: "down"
+                playSynthesizedStrumTone(strokeType)
+                result.success(true)
             }
 
             else -> result.notImplemented()
@@ -266,9 +318,16 @@ class MainActivity : FlutterActivity() {
                 }
 
                 REQ_OPEN_TEXT_FILE -> {
-                    val text = readTextFromUri(uri)
                     val name = queryDisplayName(uri) ?: "imported.txt"
-                    pending.success(mapOf("name" to name, "content" to text))
+                    val isPdf = name.endsWith(".pdf", ignoreCase = true) ||
+                        contentResolver.getType(uri)?.equals("application/pdf", ignoreCase = true) == true
+                    if (isPdf) {
+                        val bytes = readBytesFromUri(uri)
+                        pending.success(mapOf("name" to name, "bytes" to bytes))
+                    } else {
+                        val text = readTextFromUri(uri)
+                        pending.success(mapOf("name" to name, "content" to text))
+                    }
                 }
 
                 REQ_SAVE_TEXT_FILE -> {
@@ -412,6 +471,83 @@ class MainActivity : FlutterActivity() {
     private fun readSafDocument(treeUri: Uri, filename: String): String? {
         val targetUri = findSafChildUri(treeUri, filename) ?: return null
         return readTextFromUri(targetUri)
+    }
+
+    private fun readBytesFromUri(uri: Uri): ByteArray {
+        contentResolver.openInputStream(uri)?.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            val maxBytes = 4 * 1024 * 1024
+            while (true) {
+                val read = stream.read(buf)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw IllegalStateException("File exceeds 4 MB import limit")
+                }
+                out.write(buf, 0, read)
+            }
+            return out.toByteArray()
+        }
+        throw IllegalStateException("Could not open input stream for $uri")
+    }
+
+    private fun playSynthesizedStrumTone(strokeType: String) {
+        Thread {
+            try {
+                val sampleRate = 22050
+                val durationMs = when (strokeType) {
+                    "mute" -> 42
+                    "up" -> 75
+                    else -> 95
+                }
+                val numSamples = (sampleRate * durationMs) / 1000
+                val pcm = ShortArray(numSamples)
+                val baseFreq = when (strokeType) {
+                    "mute" -> 160.0
+                    "up" -> 440.0
+                    else -> 220.0
+                }
+                val harmonicFreq = when (strokeType) {
+                    "mute" -> 310.0
+                    "up" -> 659.25
+                    else -> 329.63
+                }
+                val decay = if (strokeType == "mute") 38.0 else 18.0
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate
+                    val env = exp(-decay * t)
+                    val wave = 0.65 * sin(2.0 * PI * baseFreq * t) +
+                        0.35 * sin(2.0 * PI * harmonicFreq * t)
+                    pcm[i] = (wave * env * 14000.0).toInt().coerceIn(-32767, 32767).toShort()
+                }
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(numSamples * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                Thread.sleep(durationMs.toLong() + 25L)
+                track.stop()
+                track.release()
+            } catch (_: Exception) {
+                // Ignore audio output errors on headless/muted devices.
+            }
+        }.start()
     }
 
     private fun readTextFromUri(uri: Uri): String {

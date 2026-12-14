@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../core/storage/pdf_text_extractor.dart';
 import 'platform_bridge_interface.dart';
 
 const MethodChannel kSongbookPlatformMethodChannel = MethodChannel(
@@ -149,6 +151,18 @@ class NativePlatformBridge implements PlatformBridge {
     final raw = await _invokeSafely<Map<Object?, Object?>>('pickOpenTextFile');
     if (raw == null) return null;
     final name = raw['name']?.toString() ?? 'imported.txt';
+    final rawBytes = raw['bytes'];
+    if (rawBytes is Uint8List) {
+      if (name.toLowerCase().endsWith('.pdf') ||
+          PdfTextExtractor.isPdfBytes(rawBytes)) {
+        final extracted = PdfTextExtractor.extractText(rawBytes);
+        return PickedTextFile(name: name, content: extracted);
+      }
+      return PickedTextFile(
+        name: name,
+        content: utf8.decode(rawBytes, allowMalformed: true),
+      );
+    }
     final content = raw['content']?.toString();
     if (content == null) return null;
     return PickedTextFile(name: name, content: content);
@@ -177,6 +191,46 @@ class NativePlatformBridge implements PlatformBridge {
         content: content,
         mimeType: mimeType,
       );
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> shareText({required String text, String? subject}) async {
+    if (_useAndroidChannel) {
+      final ok = await _invokeSafely<bool>('shareText', {
+        'text': text,
+        'subject': ?subject,
+      });
+      return ok ?? false;
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    if (_useAndroidChannel) {
+      final ok = await _invokeSafely<bool>('openExternalUrl', {'url': url});
+      return ok ?? false;
+    }
+    if (Platform.isLinux) {
+      try {
+        await Process.start('xdg-open', [url], mode: ProcessStartMode.detached);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> playStrumTone(String strokeType) async {
+    if (_useAndroidChannel) {
+      final ok = await _invokeSafely<bool>('playStrumTone', {
+        'strokeType': strokeType,
+      });
+      return ok ?? false;
     }
     return false;
   }

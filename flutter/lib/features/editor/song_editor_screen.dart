@@ -13,6 +13,8 @@ import '../account/account_screens.dart';
 import '../catalog/library_controller.dart';
 import '../preview/lyrics_canvas.dart';
 import '../preview/preview_panels.dart';
+import '../settings/backup_service.dart';
+import 'cross_track_service.dart';
 import 'gemini_api_client.dart';
 
 /// Modal bottom sheet showing rolling local version history snapshots for a
@@ -211,10 +213,19 @@ class SongEditorScreen extends ConsumerStatefulWidget {
     super.key,
     this.songId,
     this.initialFolder,
+    this.driveFileId,
+    this.driveFileName,
+    this.initialDriveText,
   });
 
   final String? songId;
   final String? initialFolder;
+  final String? driveFileId;
+  final String? driveFileName;
+  final String? initialDriveText;
+
+  bool get isDriveLiveEdit =>
+      driveFileId != null && driveFileId!.trim().isNotEmpty;
 
   @override
   ConsumerState<SongEditorScreen> createState() => _SongEditorScreenState();
@@ -237,6 +248,12 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   final EditorUndoHistory _undoHistory = EditorUndoHistory();
   final LyricsCanvasController _previewController = LyricsCanvasController();
+  final FocusNode _artistFocusNode = FocusNode();
+
+  Timer? _typingUndoTimer;
+  EditorBufferState _lastSettledBuffer = const EditorBufferState(text: '');
+  bool _suppressTypingUndo = false;
+  bool _pendingTypingBurst = false;
 
   CustomSong? _editingSong;
   ChordsNotation _notation = ChordsNotation.english;
@@ -252,6 +269,13 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _lyricsController.addListener(_onLyricsChanged);
     _titleController.addListener(_markDirty);
     _artistController.addListener(_markDirty);
+    _keyController.addListener(_markDirty);
+    _tempoController.addListener(_markDirty);
+    _metreController.addListener(_markDirty);
+    _strummingController.addListener(_markDirty);
+    _languageController.addListener(_markDirty);
+    _capoController.addListener(_markDirty);
+    _commentController.addListener(_markDirty);
   }
 
   void _markDirty() {
@@ -261,6 +285,37 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   void _initFromLibrary(LibraryState library) {
     if (_initialized) return;
+
+    if (widget.isDriveLiveEdit) {
+      final fallbackTitle = (widget.driveFileName ?? 'Drive Song')
+          .replaceAll(RegExp(r'\.(txt|cho|chordpro)$', caseSensitive: false), '')
+          .replaceAll(RegExp(r'[_-]+'), ' ')
+          .trim();
+      final parsed = SongTextCodec.importSongText(
+        widget.initialDriveText ?? '',
+        id: 'drive-${widget.driveFileId}',
+        fallbackTitle: fallbackTitle.isEmpty ? 'Drive Song' : fallbackTitle,
+      );
+      _editingSong = parsed;
+      _titleController.text = parsed.title;
+      _artistController.text = parsed.artist ?? '';
+      _lyricsController.text = parsed.content;
+      _notation = parsed.chordsNotation ?? library.settings.chordsNotation;
+      _folder = parsed.folder;
+      _keyController.text = parsed.key ?? '';
+      _tempoController.text = parsed.tempoBpm?.toString() ?? '';
+      _metreController.text = parsed.metre ?? '';
+      _strummingController.text = parsed.strummingPattern ?? '';
+      _languageController.text = parsed.language ?? '';
+      final capo = (parsed.metadata['capo'] as num?)?.toInt();
+      _capoController.text = capo != null && capo > 0 ? '$capo' : '';
+      _commentController.text = parsed.comment ?? '';
+      _lastSettledBuffer = _currentBuffer();
+      _isDirty = false;
+      _initialized = true;
+      _runValidation();
+      return;
+    }
 
     if (widget.songId != null && widget.songId != 'new') {
       final found = library.customSongs
@@ -281,6 +336,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         final capo = (found.metadata['capo'] as num?)?.toInt();
         _capoController.text = capo != null && capo > 0 ? '$capo' : '';
         _commentController.text = found.comment ?? '';
+        _lastSettledBuffer = _currentBuffer();
         _isDirty = false;
         _initialized = true;
         _runValidation();
@@ -290,6 +346,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
     _notation = library.settings.chordsNotation;
     _folder = widget.initialFolder;
+    _lastSettledBuffer = _currentBuffer();
     _isDirty = false;
     _initialized = true;
     _runValidation();
@@ -316,9 +373,12 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   }
 
   void _applyBuffer(EditorBufferState next, {bool recordUndo = true}) {
+    _typingUndoTimer?.cancel();
+    _pendingTypingBurst = false;
     if (recordUndo) {
       _undoHistory.push(_currentBuffer());
     }
+    _suppressTypingUndo = true;
     _lyricsController.value = TextEditingValue(
       text: next.text,
       selection: TextSelection(
@@ -326,8 +386,28 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         extentOffset: next.selectionEnd.clamp(0, next.text.length),
       ),
     );
+    _suppressTypingUndo = false;
+    _lastSettledBuffer = _currentBuffer();
     _isDirty = true;
     _runValidation();
+    setState(() {});
+  }
+
+  void _moveCursor(int delta) {
+    final text = _lyricsController.text;
+    final sel = _lyricsController.selection;
+    final base = sel.isValid ? sel.baseOffset : text.length;
+    final extent = sel.isValid ? sel.extentOffset : text.length;
+    if (base != extent) {
+      final nextExtent = (extent + delta).clamp(0, text.length);
+      _lyricsController.selection = TextSelection(
+        baseOffset: base,
+        extentOffset: nextExtent,
+      );
+    } else {
+      final nextPos = (base + delta).clamp(0, text.length);
+      _lyricsController.selection = TextSelection.collapsed(offset: nextPos);
+    }
     setState(() {});
   }
 
@@ -346,6 +426,20 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   void _onLyricsChanged() {
     if (!_initialized) return;
+    if (!_suppressTypingUndo &&
+        _lyricsController.text != _lastSettledBuffer.text) {
+      if (!_pendingTypingBurst) {
+        _undoHistory.push(_lastSettledBuffer);
+        _pendingTypingBurst = true;
+      }
+      _typingUndoTimer?.cancel();
+      _typingUndoTimer = Timer(const Duration(milliseconds: 600), () {
+        _pendingTypingBurst = false;
+        if (mounted) {
+          _lastSettledBuffer = _currentBuffer();
+        }
+      });
+    }
     _isDirty = true;
     _runValidation();
     if (mounted) setState(() {});
@@ -434,6 +528,38 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       versionHistory: _editingSong?.versionHistory ?? const [],
     );
 
+    if (widget.isDriveLiveEdit) {
+      try {
+        final exported = SongTextCodec.exportSongText(song);
+        await ref
+            .read(driveBackupClientProvider)
+            .saveDriveFileInPlace(widget.driveFileId!, exported);
+        if (!mounted) return false;
+        setState(() {
+          _editingSong = song;
+          _isDirty = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Saved "${widget.driveFileName ?? song.title}" to Google Drive',
+            ),
+          ),
+        );
+        if (popOnSuccess && context.canPop()) {
+          context.pop();
+        }
+        return true;
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to save to Google Drive: $e')),
+          );
+        }
+        return false;
+      }
+    }
+
     final saved = await ref
         .read(libraryControllerProvider.notifier)
         .saveCustomSong(song);
@@ -442,6 +568,15 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       _editingSong = saved;
       _isDirty = false;
     });
+    final keepInSync =
+        ref.read(libraryControllerProvider).settings.keepCustomSongsInSync;
+    if (keepInSync) {
+      unawaited(
+        ref
+            .read(crossTrackServiceProvider)
+            .syncIfAutoEnabled(keepInSync: true, ignoreThrottle: true),
+      );
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Saved "${saved.title}"')),
     );
@@ -634,6 +769,18 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   _applyBuffer(t.duplicateSelection(_currentBuffer()));
                 },
               ),
+              _ToolTile(
+                icon: Icons.select_all,
+                title: 'Select current line',
+                subtitle: 'Expand selection to cover full line(s)',
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _applyBuffer(
+                    t.selectNextLine(_currentBuffer()),
+                    recordUndo: false,
+                  );
+                },
+              ),
             ],
           ),
         ),
@@ -701,11 +848,20 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   @override
   void dispose() {
+    _typingUndoTimer?.cancel();
     _lyricsController.removeListener(_onLyricsChanged);
     _titleController.removeListener(_markDirty);
     _artistController.removeListener(_markDirty);
+    _keyController.removeListener(_markDirty);
+    _tempoController.removeListener(_markDirty);
+    _metreController.removeListener(_markDirty);
+    _strummingController.removeListener(_markDirty);
+    _languageController.removeListener(_markDirty);
+    _capoController.removeListener(_markDirty);
+    _commentController.removeListener(_markDirty);
     _titleController.dispose();
     _artistController.dispose();
+    _artistFocusNode.dispose();
     _lyricsController.dispose();
     _keyController.dispose();
     _tempoController.dispose();
@@ -716,6 +872,22 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _commentController.dispose();
     _previewController.dispose();
     super.dispose();
+  }
+
+  List<String> _knownArtists(LibraryState library) {
+    final names = <String>{};
+    for (final s in library.publicSongs) {
+      for (final a in s.artists) {
+        if (a.name.trim().isNotEmpty) names.add(a.name.trim());
+      }
+    }
+    for (final c in library.customSongs) {
+      if (c.artist != null && c.artist!.trim().isNotEmpty) {
+        names.add(c.artist!.trim());
+      }
+    }
+    final list = names.toList()..sort();
+    return list;
   }
 
   @override
@@ -732,6 +904,33 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
     final editorPane = Column(
       children: [
+        if (widget.isDriveLiveEdit)
+          Material(
+            color: colorScheme.secondaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.add_to_drive,
+                    size: 16,
+                    color: colorScheme.onSecondaryContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Editing on Google Drive: ${widget.driveFileName ?? widget.driveFileId}',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onSecondaryContainer,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
           child: Row(
@@ -750,13 +949,55 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               const SizedBox(width: 8),
               Expanded(
                 flex: 2,
-                child: TextField(
-                  controller: _artistController,
-                  decoration: const InputDecoration(
-                    labelText: 'Artist',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                child: RawAutocomplete<String>(
+                  textEditingController: _artistController,
+                  focusNode: _artistFocusNode,
+                  optionsBuilder: (textEditingValue) {
+                    final query = textEditingValue.text.trim().toLowerCase();
+                    if (query.length < 2) return const Iterable<String>.empty();
+                    return _knownArtists(library)
+                        .where((a) => a.toLowerCase().contains(query))
+                        .take(8);
+                  },
+                  fieldViewBuilder: (context, ctrl, focusNode, onSubmitted) {
+                    return TextField(
+                      controller: ctrl,
+                      focusNode: focusNode,
+                      decoration: const InputDecoration(
+                        labelText: 'Artist',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    );
+                  },
+                  optionsViewBuilder: (context, onSelected, options) {
+                    return Align(
+                      alignment: Alignment.topLeft,
+                      child: Material(
+                        elevation: 4,
+                        borderRadius: BorderRadius.circular(8),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxHeight: 200,
+                            maxWidth: 260,
+                          ),
+                          child: ListView.builder(
+                            padding: EdgeInsets.zero,
+                            shrinkWrap: true,
+                            itemCount: options.length,
+                            itemBuilder: (context, index) {
+                              final opt = options.elementAt(index);
+                              return ListTile(
+                                dense: true,
+                                title: Text(opt),
+                                onTap: () => onSelected(opt),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -796,6 +1037,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                       if (v != null) {
                         setState(() {
                           _notation = v;
+                          _isDirty = true;
                           _runValidation();
                         });
                       }
@@ -820,7 +1062,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                       for (final f in folders)
                         DropdownMenuItem<String?>(value: f, child: Text(f)),
                     ],
-                    onChanged: (v) => setState(() => _folder = v),
+                    onChanged: (v) => setState(() {
+                      _folder = v;
+                      _isDirty = true;
+                    }),
                   ),
                 ),
                 SizedBox(
@@ -958,6 +1203,27 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   avatar: const Icon(Icons.handyman_outlined, size: 16),
                   label: const Text('Tools'),
                   onPressed: () => unawaited(_showChordToolsSheet()),
+                ),
+                const SizedBox(width: 6),
+                ActionChip(
+                  label: const Text('['),
+                  tooltip: 'Insert opening or closing chord bracket',
+                  onPressed: () => _applyBuffer(
+                    _transformer().addChordSplitter(_currentBuffer()),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Cursor left',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.chevron_left, size: 20),
+                  onPressed: () => _moveCursor(-1),
+                ),
+                IconButton(
+                  tooltip: 'Cursor right',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.chevron_right, size: 20),
+                  onPressed: () => _moveCursor(1),
                 ),
                 const SizedBox(width: 6),
                 ActionChip(

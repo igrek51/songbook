@@ -530,6 +530,12 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
                   onSelected: (_) =>
                       _switchInstrument(ChordsInstrument.ukulele),
                 ),
+                ChoiceChip(
+                  label: const Text('Mandolin'),
+                  selected: _instrument == ChordsInstrument.mandolin,
+                  onSelected: (_) =>
+                      _switchInstrument(ChordsInstrument.mandolin),
+                ),
               ],
             ),
             TextButton.icon(

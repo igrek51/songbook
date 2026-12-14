@@ -111,6 +111,22 @@ class CastService {
     return CastSessionJoined.fromJson(data);
   }
 
+  Future<CastSessionJoined> rejoinSession() async {
+    final data = await runApiRequest(() async {
+      final resp = await dio.get<Object?>('/cast/rejoin');
+      return _asMap(resp.data);
+    });
+    return CastSessionJoined.fromJson(data);
+  }
+
+  Future<void> promoteMember(String shortId, String memberPublicId) async {
+    await runApiRequest(() async {
+      await dio.post<Object?>(
+        '/cast/$shortId/member/${Uri.encodeComponent(memberPublicId)}/promote',
+      );
+    });
+  }
+
   Future<CastSessionJoined> joinSession(
     String shortId,
     String memberName,

@@ -6,7 +6,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
+import '../../platform/platform_bridge.dart';
+import '../account/account_service.dart';
 import 'cast_controller.dart';
+import 'cast_models.dart';
 import 'cast_preview_bar.dart';
 import 'cast_service.dart';
 
@@ -37,6 +40,21 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
     _nameController.text = initialName;
     if (widget.roomCode != null && widget.roomCode!.trim().isNotEmpty) {
       _codeController.text = widget.roomCode!.trim();
+    }
+    unawaited(_loadAccountDisplayName(initialName));
+  }
+
+  Future<void> _loadAccountDisplayName(String defaultRandomName) async {
+    try {
+      final account = await ref.read(accountServiceProvider).getMe();
+      final nick = account.displayName.trim();
+      if (!mounted || nick.isEmpty) return;
+      if (_nameController.text == defaultRandomName) {
+        _nameController.text = nick;
+        ref.read(castControllerProvider.notifier).setMemberName(nick);
+      }
+    } catch (_) {
+      // Offline or unconfigured account - keep friendly animal name.
     }
   }
 
@@ -295,7 +313,51 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: cast.isBusy
+              ? null
+              : () => unawaited(
+                  ref
+                      .read(castControllerProvider.notifier)
+                      .rejoinPreviousRoom(),
+                ),
+          icon: const Icon(Icons.restore, size: 18),
+          label: const Text('Restore previous room'),
+        ),
       ],
+    );
+  }
+
+  Widget _buildMemberChip(
+    BuildContext context,
+    CastUiState cast,
+    CastMember member,
+  ) {
+    final isMe = member.publicMemberId == cast.publicMemberId;
+    final label =
+        '${member.name}${isMe ? ' (you)' : ''}${member.isOwner ? ' · Presenter' : ''}';
+    if (cast.isPresenter && !member.isOwner) {
+      return InputChip(
+        avatar: const Icon(Icons.person_outline, size: 16),
+        label: Text(label),
+        deleteIcon: const Icon(Icons.upgrade, size: 16),
+        deleteButtonTooltipMessage: 'Promote to Presenter',
+        onDeleted: () => unawaited(
+          ref
+              .read(castControllerProvider.notifier)
+              .promoteMember(member.publicMemberId),
+        ),
+        visualDensity: VisualDensity.compact,
+      );
+    }
+    return Chip(
+      avatar: Icon(
+        member.isOwner ? Icons.cast_for_education : Icons.person_outline,
+        size: 16,
+      ),
+      label: Text(label),
+      visualDensity: VisualDensity.compact,
     );
   }
 
@@ -349,12 +411,45 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
+                if (session != null && session.members.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final member in session.members)
+                        _buildMemberChip(context, cast, member),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
                     FilledButton.tonalIcon(
+                      onPressed: () async {
+                        final shared = await ref
+                            .read(platformBridgeProvider)
+                            .shareText(
+                              text: cast.shareRoomUrl,
+                              subject: 'Join SongCast #${cast.shortId}',
+                            );
+                        if (!shared) {
+                          await Clipboard.setData(
+                            ClipboardData(text: cast.shareRoomUrl),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Room link copied')),
+                            );
+                          }
+                        }
+                      },
+                      icon: const Icon(Icons.share, size: 18),
+                      label: const Text('Share room'),
+                    ),
+                    OutlinedButton.icon(
                       onPressed: () {
                         unawaited(
                           Clipboard.setData(
@@ -366,7 +461,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                         );
                       },
                       icon: const Icon(Icons.link, size: 18),
-                      label: const Text('Copy room link'),
+                      label: const Text('Copy link'),
                     ),
                     OutlinedButton.icon(
                       onPressed: () {

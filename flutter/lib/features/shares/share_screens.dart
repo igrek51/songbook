@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../../platform/platform_bridge.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
 import '../preview/lyrics_canvas.dart';
@@ -57,7 +58,7 @@ Future<void> showSharePlaylistDialog(
   );
 }
 
-class _CreateShareDialog extends StatefulWidget {
+class _CreateShareDialog extends ConsumerStatefulWidget {
   const _CreateShareDialog({
     required this.title,
     required this.createShare,
@@ -67,10 +68,10 @@ class _CreateShareDialog extends StatefulWidget {
   final Future<ShareCreated> Function() createShare;
 
   @override
-  State<_CreateShareDialog> createState() => _CreateShareDialogState();
+  ConsumerState<_CreateShareDialog> createState() => _CreateShareDialogState();
 }
 
-class _CreateShareDialogState extends State<_CreateShareDialog> {
+class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
   ShareCreated? _created;
   String? _error;
   bool _loading = true;
@@ -154,8 +155,8 @@ class _CreateShareDialogState extends State<_CreateShareDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Close'),
         ),
-        if (_created != null)
-          FilledButton.icon(
+        if (_created != null) ...[
+          OutlinedButton.icon(
             onPressed: () {
               unawaited(Clipboard.setData(ClipboardData(text: _created!.url)));
               Navigator.of(context).pop();
@@ -166,6 +167,28 @@ class _CreateShareDialogState extends State<_CreateShareDialog> {
             icon: const Icon(Icons.copy, size: 18),
             label: const Text('Copy link'),
           ),
+          FilledButton.icon(
+            onPressed: () async {
+              final url = _created!.url;
+              final shared = await ref
+                  .read(platformBridgeProvider)
+                  .shareText(text: url, subject: widget.title);
+              if (!shared) {
+                await Clipboard.setData(ClipboardData(text: url));
+              }
+              if (context.mounted) {
+                Navigator.of(context).pop();
+                if (!shared) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Share link copied')),
+                  );
+                }
+              }
+            },
+            icon: const Icon(Icons.share, size: 18),
+            label: const Text('Share'),
+          ),
+        ],
       ],
     );
   }

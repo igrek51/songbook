@@ -76,6 +76,17 @@ abstract interface class PlatformBridge {
     required String content,
     String mimeType = 'application/json',
   });
+
+  /// Opens the native OS share sheet (Android `ACTION_SEND` / Web Share API).
+  /// Returns `false` if unavailable so callers can fall back to clipboard.
+  Future<bool> shareText({required String text, String? subject});
+
+  /// Opens an external HTTP(S) URL in the system browser.
+  Future<bool> openExternalUrl(String url);
+
+  /// Plays a short native synthesized strumming stroke tone (`down`, `up`, `mute`).
+  /// Returns `false` if unavailable on the current platform.
+  Future<bool> playStrumTone(String strokeType);
 }
 
 /// No-op implementation useful in unit/widget tests or unsupported platforms.
@@ -127,4 +138,14 @@ class NoopPlatformBridge implements PlatformBridge {
     required String content,
     String mimeType = 'application/json',
   }) async => false;
+
+  @override
+  Future<bool> shareText({required String text, String? subject}) async =>
+      false;
+
+  @override
+  Future<bool> openExternalUrl(String url) async => false;
+
+  @override
+  Future<bool> playStrumTone(String strokeType) async => false;
 }

@@ -85,6 +85,16 @@ class _FakePlatformBridge implements PlatformBridge {
     String mimeType = 'application/json',
   }) async => true;
 
+  @override
+  Future<bool> shareText({required String text, String? subject}) async =>
+      false;
+
+  @override
+  Future<bool> openExternalUrl(String url) async => true;
+
+  @override
+  Future<bool> playStrumTone(String strokeType) async => true;
+
   Future<void> close() => controller.close();
 }
 

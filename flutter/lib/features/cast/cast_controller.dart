@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -12,6 +12,18 @@ import '../catalog/library_controller.dart';
 import '../shares/share_service.dart';
 import 'cast_models.dart';
 import 'cast_service.dart';
+
+/// Returns the number of visible slide lines (1, 2, 4, or 8) for Slides cast
+/// modes, or `0` for non-slides scroll modes.
+int slideLineCountForMode(CastScrollControl mode) {
+  return switch (mode) {
+    CastScrollControl.slides1 => 1,
+    CastScrollControl.slides2 => 2,
+    CastScrollControl.slides4 => 4,
+    CastScrollControl.slides8 => 8,
+    CastScrollControl.none || CastScrollControl.shareScroll => 0,
+  };
+}
 
 @immutable
 class CastUiState {
@@ -111,13 +123,37 @@ class CastController extends Notifier<CastUiState> {
   Timer? _reconnectTimer;
   Timer? _scrollThrottleTimer;
   CastScroll? _pendingScroll;
+  AppLifecycleListener? _lifecycleListener;
   bool _refreshInFlight = false;
   bool _refreshQueued = false;
 
   @override
   CastUiState build() {
-    ref.onDispose(_teardownTransport);
-    return CastUiState(memberName: CastService.generateFriendlyName());
+    final savedScrollMode =
+        ref.read(libraryControllerProvider).settings.castScrollControl;
+    try {
+      _lifecycleListener = AppLifecycleListener(
+        onResume: () {
+          if (state.isInRoom && state.shortId != null) {
+            unawaited(refreshSession());
+            if (state.status != CastConnectionStatus.connected) {
+              _connectWebSocket(state.shortId!);
+            }
+          }
+        },
+      );
+    } catch (_) {
+      // Pure ProviderContainer unit tests without WidgetsBinding.
+    }
+    ref.onDispose(() {
+      _lifecycleListener?.dispose();
+      _lifecycleListener = null;
+      _teardownTransport();
+    });
+    return CastUiState(
+      memberName: CastService.generateFriendlyName(),
+      scrollMode: savedScrollMode,
+    );
   }
 
   void setMemberName(String name) {
@@ -141,6 +177,51 @@ class CastController extends Notifier<CastUiState> {
 
   void setScrollMode(CastScrollControl mode) {
     state = state.copyWith(scrollMode: mode);
+    final settings = ref.read(libraryControllerProvider).settings;
+    if (settings.castScrollControl != mode) {
+      unawaited(
+        ref
+            .read(libraryControllerProvider.notifier)
+            .updateSettings(settings.copyWith(castScrollControl: mode)),
+      );
+    }
+  }
+
+  Future<bool> rejoinPreviousRoom() async {
+    state = state.copyWith(isBusy: true, clearError: true);
+    try {
+      final service = ref.read(castServiceProvider);
+      final joined = await service.rejoinSession();
+      final session = await service.getSession(joined.shortId);
+      state = state.copyWith(
+        isBusy: false,
+        shortId: joined.shortId,
+        publicMemberId: joined.publicMemberId,
+        memberName: joined.memberName,
+        session: session,
+        reconnectAttempts: 0,
+      );
+      _connectWebSocket(joined.shortId);
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        isBusy: false,
+        error: 'No active previous room found ($e)',
+      );
+      return false;
+    }
+  }
+
+  Future<void> promoteMember(String memberPublicId) async {
+    if (!state.isPresenter || state.shortId == null) return;
+    try {
+      await ref
+          .read(castServiceProvider)
+          .promoteMember(state.shortId!, memberPublicId);
+      await refreshSession();
+    } catch (e) {
+      state = state.copyWith(error: 'Could not promote member: $e');
+    }
   }
 
   Future<bool> createRoom({String? memberName}) async {

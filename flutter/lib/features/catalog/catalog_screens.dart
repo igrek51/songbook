@@ -145,6 +145,7 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
       library.allItems,
     );
     final keys = CatalogSearchEngine.extractAvailableKeys(library.allItems);
+    final tags = CatalogSearchEngine.extractAvailableTags(library.allItems);
     final effectiveFilter = _filter.copyWith(
       includeLyricsSearch: library.settings.songLyricsSearch,
     );
@@ -233,6 +234,17 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                     onPressed: () => _pickKey(keys),
                   ),
                 ),
+              if (tags.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.label_outline, size: 16),
+                    label: Text(
+                      _filter.tag == null ? 'Tag' : 'Tag: ${_filter.tag}',
+                    ),
+                    onPressed: () => _pickTag(tags),
+                  ),
+                ),
               if (_filter.hasActiveFilters)
                 ActionChip(
                   label: const Text('Reset filters'),
@@ -294,6 +306,32 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
       _filter = chosen.isEmpty
           ? _filter.copyWith(clearKey: true)
           : _filter.copyWith(key: chosen);
+    });
+  }
+
+  Future<void> _pickTag(List<String> tags) async {
+    final chosen = await showDialog<String?>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Filter by tag'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(dialogContext).pop(''),
+            child: const Text('Any tag'),
+          ),
+          for (final t in tags)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(t),
+              child: Text(t),
+            ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _filter = chosen.isEmpty
+          ? _filter.copyWith(clearTag: true)
+          : _filter.copyWith(tag: chosen);
     });
   }
 }

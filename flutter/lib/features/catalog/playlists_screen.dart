@@ -62,39 +62,57 @@ class PlaylistsScreen extends ConsumerWidget {
                 ),
               ),
             )
-          : ListView.separated(
+          : ReorderableListView.builder(
               itemCount: playlists.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
+              onReorderItem: (oldIndex, newIndex) => unawaited(
+                ref
+                    .read(libraryControllerProvider.notifier)
+                    .reorderPlaylists(oldIndex, newIndex, isAdjusted: true),
+              ),
               itemBuilder: (context, index) {
                 final playlist = playlists[index];
                 return ListTile(
+                  key: ValueKey('playlist-${playlist.id}'),
                   leading: const Icon(Icons.queue_music),
                   title: Text(playlist.name),
                   subtitle: Text(
                     '${playlist.songs.length} song${playlist.songs.length == 1 ? '' : 's'}',
                   ),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (action) async {
-                      if (action == 'rename') {
-                        final nextName = await showPlaylistNameDialog(
-                          context,
-                          title: 'Rename playlist',
-                          initialValue: playlist.name,
-                        );
-                        if (nextName != null && nextName.trim().isNotEmpty) {
-                          await ref
-                              .read(libraryControllerProvider.notifier)
-                              .renamePlaylist(playlist.id, nextName);
-                        }
-                      } else if (action == 'delete') {
-                        await ref
-                            .read(libraryControllerProvider.notifier)
-                            .deletePlaylist(playlist.id);
-                      }
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'rename', child: Text('Rename')),
-                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PopupMenuButton<String>(
+                        onSelected: (action) async {
+                          if (action == 'rename') {
+                            final nextName = await showPlaylistNameDialog(
+                              context,
+                              title: 'Rename playlist',
+                              initialValue: playlist.name,
+                            );
+                            if (nextName != null &&
+                                nextName.trim().isNotEmpty) {
+                              await ref
+                                  .read(libraryControllerProvider.notifier)
+                                  .renamePlaylist(playlist.id, nextName);
+                            }
+                          } else if (action == 'delete') {
+                            await ref
+                                .read(libraryControllerProvider.notifier)
+                                .deletePlaylist(playlist.id);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'rename', child: Text('Rename')),
+                          PopupMenuItem(value: 'delete', child: Text('Delete')),
+                        ],
+                      ),
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 4),
+                          child: Icon(Icons.drag_handle),
+                        ),
+                      ),
                     ],
                   ),
                   onTap: () => Navigator.of(context).push(

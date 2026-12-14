@@ -112,6 +112,7 @@ abstract interface class UserDataStore {
   Future<List<Playlist>> getPlaylists();
   Future<void> upsertPlaylist(Playlist playlist);
   Future<void> deletePlaylist(String id);
+  Future<void> reorderPlaylists(List<String> orderedIds);
 
   Future<List<HistoryEntry>> getHistory();
   Future<void> recordSongOpen(SongRef ref, int timestampMs, {int maxEntries = 50});

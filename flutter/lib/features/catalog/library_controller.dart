@@ -10,8 +10,11 @@ import '../../core/api/api_providers.dart';
 import '../../core/api/catalog_sync_service.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/debounced_saver.dart';
+import '../../core/storage/migration/legacy_v1_auto_migrator.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
+import '../account/account_service.dart';
 import '../settings/backup_service.dart';
 import 'catalog_search_engine.dart';
 
@@ -158,12 +161,50 @@ class LibraryController extends Notifier<LibraryState> {
       } catch (_) {
         // Seed asset may be omitted in minimal test environments.
       }
+      try {
+        await ref.read(legacyV1AutoMigratorProvider).migrateIfNeeded();
+      } catch (_) {
+        // Never block app startup if legacy directory is unreadable.
+      }
+      await _applyFirstRunLocaleDefaults();
       await reloadFromStore();
       if (ref.read(autoBackgroundSyncEnabledProvider)) {
         unawaited(syncCatalog(silent: true));
+        unawaited(ref.read(unreadFeedbackCountProvider.notifier).refresh());
+        unawaited(
+          ref
+              .read(driveBackupClientProvider)
+              .performDailyAutoBackupIfDue(
+                backupService: ref.read(portableBackupServiceProvider),
+                settings: state.settings,
+                onSettingsUpdated: updateSettings,
+              ),
+        );
       }
     } catch (e) {
       state = state.copyWith(isLoading: false, syncError: e.toString());
+    }
+  }
+
+  Future<void> _applyFirstRunLocaleDefaults() async {
+    try {
+      final kv = ref.read(secureKvStoreProvider);
+      const markerKey = 'songbook.first_run_locale_notation_v1';
+      if (await kv.read(markerKey) == '1') return;
+      final localeCode = PlatformDispatcher.instance.locale.languageCode;
+      final suggested = defaultNotationForLocale(localeCode);
+      if (suggested != ChordsNotation.english) {
+        final userStore = ref.read(userDataStoreProvider);
+        final current = await userStore.getSettings();
+        if (current.chordsNotation == ChordsNotation.english) {
+          await userStore.saveSettings(
+            current.copyWith(chordsNotation: suggested),
+          );
+        }
+      }
+      await kv.write(markerKey, '1');
+    } catch (_) {
+      // Non-critical first-run locale hint.
     }
   }
 
@@ -245,6 +286,7 @@ class LibraryController extends Notifier<LibraryState> {
         .read(pureBlackThemeProvider.notifier)
         .setPureBlack(next.pureBlackDarkTheme);
     await ref.read(userDataStoreProvider).saveSettings(next);
+    _scheduleAutoFolderBackup();
   }
 
   Future<void> toggleFavourite(SongRef refItem) async {
@@ -286,12 +328,33 @@ class LibraryController extends Notifier<LibraryState> {
         .upsertPlaylist(existing.copyWith(name: newName.trim()));
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
+    _scheduleAutoFolderBackup();
   }
 
   Future<void> deletePlaylist(String playlistId) async {
     await ref.read(userDataStoreProvider).deletePlaylist(playlistId);
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
+    _scheduleAutoFolderBackup();
+  }
+
+  Future<void> reorderPlaylists(
+    int oldIndex,
+    int newIndex, {
+    bool isAdjusted = false,
+  }) async {
+    final next = List<Playlist>.of(state.playlists);
+    if (oldIndex < 0 || oldIndex >= next.length) return;
+    var target = newIndex;
+    if (!isAdjusted && target > oldIndex) target--;
+    target = target.clamp(0, next.length - 1);
+    final moved = next.removeAt(oldIndex);
+    next.insert(target, moved);
+    state = state.copyWith(playlists: next);
+    await ref
+        .read(userDataStoreProvider)
+        .reorderPlaylists([for (final p in next) p.id]);
+    _scheduleAutoFolderBackup();
   }
 
   Future<void> setPlaylistSongs(String playlistId, List<SongRef> songs) async {
@@ -302,6 +365,7 @@ class LibraryController extends Notifier<LibraryState> {
         .upsertPlaylist(existing.copyWith(songs: songs));
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
+    _scheduleAutoFolderBackup();
   }
 
   Future<void> toggleSongInPlaylist(String playlistId, SongRef songRef) async {
