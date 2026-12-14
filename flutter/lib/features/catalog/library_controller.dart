@@ -159,6 +159,9 @@ class LibraryController extends Notifier<LibraryState> {
         // Seed asset may be omitted in minimal test environments.
       }
       await reloadFromStore();
+      if (ref.read(autoBackgroundSyncEnabledProvider)) {
+        unawaited(syncCatalog(silent: true));
+      }
     } catch (e) {
       state = state.copyWith(isLoading: false, syncError: e.toString());
     }
@@ -200,9 +203,12 @@ class LibraryController extends Notifier<LibraryState> {
         .setPureBlack(loadedSettings.pureBlackDarkTheme);
   }
 
-  Future<CatalogSyncResult?> syncCatalog({bool forceFull = false}) async {
+  Future<CatalogSyncResult?> syncCatalog({
+    bool forceFull = false,
+    bool silent = false,
+  }) async {
     if (state.isSyncing) return null;
-    state = state.copyWith(isSyncing: true, clearSyncError: true);
+    state = state.copyWith(isSyncing: true, clearSyncError: !silent);
     try {
       final result = await ref
           .read(catalogSyncServiceProvider)
@@ -211,7 +217,10 @@ class LibraryController extends Notifier<LibraryState> {
       state = state.copyWith(isSyncing: false);
       return result;
     } catch (e) {
-      state = state.copyWith(isSyncing: false, syncError: e.toString());
+      state = state.copyWith(
+        isSyncing: false,
+        syncError: silent ? state.syncError : e.toString(),
+      );
       return null;
     }
   }
@@ -580,6 +589,10 @@ class LibraryController extends Notifier<LibraryState> {
     return pool[_random.nextInt(pool.length)];
   }
 }
+
+/// Enables a silent non-blocking catalog sync check after initial seed load.
+/// Enabled in `main.dart` for runtime builds and disabled by default in tests.
+final autoBackgroundSyncEnabledProvider = Provider<bool>((ref) => false);
 
 final libraryControllerProvider =
     NotifierProvider<LibraryController, LibraryState>(LibraryController.new);

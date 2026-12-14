@@ -133,6 +133,7 @@ class _StrummingBarWidgetState extends State<StrummingBarWidget> {
               Expanded(
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(right: 6),
                   child: Row(
                     children: [
                       for (var i = 0; i < widget.pattern.steps.length; i++)
@@ -140,7 +141,7 @@ class _StrummingBarWidgetState extends State<StrummingBarWidget> {
                           step: widget.pattern.steps[i],
                           isActive: _isPlaying && i == _activeStepIndex,
                         ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Text(
                         '${widget.pattern.tempoBpm} BPM'
                         '${widget.pattern.metre != null && widget.pattern.metre!.isNotEmpty ? ' · ${widget.pattern.metre}' : ''}',
@@ -193,8 +194,8 @@ class _BeatPill extends StatelessWidget {
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 70),
-      margin: const EdgeInsets.only(right: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      margin: const EdgeInsets.only(right: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(6),
@@ -203,7 +204,7 @@ class _BeatPill extends StatelessWidget {
         step.stroke.symbol,
         style: TextStyle(
           fontFamily: 'RobotoMono',
-          fontSize: 13,
+          fontSize: 12,
           fontWeight: step.accented || isActive ? FontWeight.bold : FontWeight.w500,
           color: fg,
         ),

@@ -7,8 +7,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../features/account/account_service.dart';
 import '../features/admin/admin_service.dart';
+import '../features/cast/cast_controller.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/catalog/song_actions.dart';
+import 'keyboard_shortcuts_dialog.dart';
 import 'router.dart';
 
 const double kWideLayoutBreakpoint = 720;
@@ -143,6 +145,14 @@ class SongbookAppShell extends ConsumerWidget {
     final key = event.logicalKey;
     final altPressed = HardwareKeyboard.instance.isAltPressed;
 
+    // `?` (or Shift + `/`) opens the keyboard shortcuts cheatsheet.
+    if (key == LogicalKeyboardKey.question ||
+        (key == LogicalKeyboardKey.slash &&
+            HardwareKeyboard.instance.isShiftPressed)) {
+      unawaited(showKeyboardShortcutsDialog(context));
+      return KeyEventResult.handled;
+    }
+
     // `/` jumps straight to the Search tab (index 1).
     if (key == LogicalKeyboardKey.slash) {
       _onSelectTab(1);
@@ -187,69 +197,134 @@ class SongbookAppShell extends ConsumerWidget {
     final excludedCount = ref.watch(
       libraryControllerProvider.select((s) => s.excludedLanguages.length),
     );
+    final cast = ref.watch(castControllerProvider);
+    final colorScheme = Theme.of(context).colorScheme;
 
-    return Focus(
-      canRequestFocus: false,
-      onKeyEvent: (_, event) => _handleShellKey(context, ref, event),
-      child: FocusTraversalGroup(
-        child: Scaffold(
-      appBar: AppBar(
-        title: Text('Songbook · ${currentTab.label}'),
-        actions: [
-          if (showLangFilter)
-            IconButton(
-              tooltip: 'Filter languages',
-              icon: Badge(
-                isLabelVisible: excludedCount > 0,
-                label: Text('$excludedCount'),
-                child: const Icon(Icons.filter_list),
-              ),
-              onPressed: () =>
-                  unawaited(showLanguageFilterSheet(context, ref)),
-            ),
-          IconButton(
-            tooltip: 'Random song',
-            icon: const Icon(Icons.shuffle),
-            onPressed: () => unawaited(openRandomSong(context, ref)),
-          ),
-        ],
-      ),
-      drawer: const SongbookDrawer(),
-      body: isWide
-          ? Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: navigationShell.currentIndex,
-                  onDestinationSelected: _onSelectTab,
-                  labelType: NavigationRailLabelType.all,
-                  destinations: [
-                    for (final tab in _primaryTabs)
-                      NavigationRailDestination(
-                        icon: Icon(tab.icon),
-                        selectedIcon: Icon(tab.selectedIcon),
-                        label: Text(tab.label),
+    final liveCastBanner = cast.isInRoom
+        ? Material(
+            color: colorScheme.primaryContainer,
+            child: InkWell(
+              onTap: () => unawaited(context.push(AppRoutes.cast)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.cast_connected,
+                      size: 16,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'SongCast #${cast.shortId} · ${cast.isPresenter ? 'Presenting' : 'Spectating'}',
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              color: colorScheme.onPrimaryContainer,
+                              fontWeight: FontWeight.w600,
+                            ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                    ),
+                    Text(
+                      'Open',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
                   ],
                 ),
-                const VerticalDivider(width: 1, thickness: 1),
-                Expanded(child: navigationShell),
-              ],
-            )
-          : navigationShell,
-      bottomNavigationBar: isWide
-          ? null
-          : NavigationBar(
-              selectedIndex: navigationShell.currentIndex,
-              onDestinationSelected: _onSelectTab,
-              destinations: [
-                for (final tab in _primaryTabs)
-                  NavigationDestination(
-                    icon: Icon(tab.icon),
-                    selectedIcon: Icon(tab.selectedIcon),
-                    label: tab.label,
+              ),
+            ),
+          )
+        : null;
+
+    final mainContent = Column(
+      children: [
+        ?liveCastBanner,
+        Expanded(child: navigationShell),
+      ],
+    );
+
+    return PopScope(
+      canPop: navigationShell.currentIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && navigationShell.currentIndex != 0) {
+          _onSelectTab(0);
+        }
+      },
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) => _handleShellKey(context, ref, event),
+        child: FocusTraversalGroup(
+          child: Scaffold(
+            appBar: AppBar(
+              title: Text('Songbook · ${currentTab.label}'),
+              actions: [
+                if (showLangFilter)
+                  IconButton(
+                    tooltip: 'Filter languages',
+                    icon: Badge(
+                      isLabelVisible: excludedCount > 0,
+                      label: Text('$excludedCount'),
+                      child: const Icon(Icons.filter_list),
+                    ),
+                    onPressed: () =>
+                        unawaited(showLanguageFilterSheet(context, ref)),
                   ),
+                IconButton(
+                  tooltip: 'Random song',
+                  icon: const Icon(Icons.shuffle),
+                  onPressed: () => unawaited(openRandomSong(context, ref)),
+                ),
               ],
             ),
+            drawer: const SongbookDrawer(),
+            body: isWide
+                ? Row(
+                    children: [
+                      NavigationRail(
+                        selectedIndex: navigationShell.currentIndex,
+                        onDestinationSelected: _onSelectTab,
+                        labelType: NavigationRailLabelType.all,
+                        destinations: [
+                          for (final tab in _primaryTabs)
+                            NavigationRailDestination(
+                              icon: Icon(tab.icon),
+                              selectedIcon: Icon(tab.selectedIcon),
+                              label: Text(tab.label),
+                            ),
+                        ],
+                      ),
+                      const VerticalDivider(width: 1, thickness: 1),
+                      Expanded(child: mainContent),
+                    ],
+                  )
+                : mainContent,
+            bottomNavigationBar: isWide
+                ? null
+                : NavigationBar(
+                    selectedIndex: navigationShell.currentIndex,
+                    onDestinationSelected: _onSelectTab,
+                    destinations: [
+                      for (final tab in _primaryTabs)
+                        NavigationDestination(
+                          icon: Icon(tab.icon),
+                          selectedIcon: Icon(tab.selectedIcon),
+                          label: tab.label,
+                        ),
+                    ],
+                  ),
+          ),
         ),
       ),
     );

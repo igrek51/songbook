@@ -250,11 +250,17 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   void initState() {
     super.initState();
     _lyricsController.addListener(_onLyricsChanged);
+    _titleController.addListener(_markDirty);
+    _artistController.addListener(_markDirty);
+  }
+
+  void _markDirty() {
+    if (!_initialized || _isDirty) return;
+    setState(() => _isDirty = true);
   }
 
   void _initFromLibrary(LibraryState library) {
     if (_initialized) return;
-    _initialized = true;
 
     if (widget.songId != null && widget.songId != 'new') {
       final found = library.customSongs
@@ -275,6 +281,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         final capo = (found.metadata['capo'] as num?)?.toInt();
         _capoController.text = capo != null && capo > 0 ? '$capo' : '';
         _commentController.text = found.comment ?? '';
+        _isDirty = false;
+        _initialized = true;
         _runValidation();
         return;
       }
@@ -282,6 +290,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
     _notation = library.settings.chordsNotation;
     _folder = widget.initialFolder;
+    _isDirty = false;
+    _initialized = true;
     _runValidation();
   }
 
@@ -335,6 +345,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   }
 
   void _onLyricsChanged() {
+    if (!_initialized) return;
     _isDirty = true;
     _runValidation();
     if (mounted) setState(() {});
@@ -358,13 +369,13 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     }
   }
 
-  Future<void> _saveSong() async {
+  Future<bool> _saveSong({bool popOnSuccess = true}) async {
     final title = _titleController.text.trim();
     if (title.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter a song title.')),
       );
-      return;
+      return false;
     }
 
     final metadata = Map<String, Object?>.of(_editingSong?.metadata ?? const {});
@@ -426,7 +437,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     final saved = await ref
         .read(libraryControllerProvider.notifier)
         .saveCustomSong(song);
-    if (!mounted) return;
+    if (!mounted) return false;
     setState(() {
       _editingSong = saved;
       _isDirty = false;
@@ -434,8 +445,47 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Saved "${saved.title}"')),
     );
-    if (context.canPop()) {
+    if (popOnSuccess && context.canPop()) {
       context.pop();
+    }
+    return true;
+  }
+
+  Future<void> _handleBackWithUnsavedChanges() async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Unsaved changes'),
+        content: const Text(
+          'You have unsaved edits in this song. Save before leaving?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop('keep'),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop('discard'),
+            child: Text(
+              'Discard',
+              style: TextStyle(color: Theme.of(dialogContext).colorScheme.error),
+            ),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop('save'),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || action == null || action == 'keep') return;
+    if (action == 'discard') {
+      setState(() => _isDirty = false);
+      if (context.canPop()) context.pop();
+      return;
+    }
+    if (action == 'save') {
+      await _saveSong(popOnSuccess: true);
     }
   }
 
@@ -652,6 +702,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   @override
   void dispose() {
     _lyricsController.removeListener(_onLyricsChanged);
+    _titleController.removeListener(_markDirty);
+    _artistController.removeListener(_markDirty);
     _titleController.dispose();
     _artistController.dispose();
     _lyricsController.dispose();
@@ -988,13 +1040,27 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       showEyeFocus: false,
     );
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _editingSong == null
-              ? 'New Song'
-              : (_isDirty ? 'Edit Song *' : 'Edit Song'),
-        ),
+    return PopScope(
+      canPop: !_isDirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isDirty) {
+          unawaited(_handleBackWithUnsavedChanges());
+        }
+      },
+      child: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.keyS, control: true): () =>
+              unawaited(_saveSong(popOnSuccess: false)),
+          const SingleActivator(LogicalKeyboardKey.keyS, meta: true): () =>
+              unawaited(_saveSong(popOnSuccess: false)),
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(
+              _editingSong == null
+                  ? (_isDirty ? 'New Song *' : 'New Song')
+                  : (_isDirty ? 'Edit Song *' : 'Edit Song'),
+            ),
         actions: [
           if (!isSplitDesktop)
             IconButton(
@@ -1033,15 +1099,17 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
           ),
         ],
       ),
-      body: isSplitDesktop
-          ? Row(
-              children: [
-                Expanded(flex: 5, child: editorPane),
-                const VerticalDivider(width: 1, thickness: 1),
-                Expanded(flex: 4, child: previewPane),
-              ],
-            )
-          : (_showMobilePreview ? previewPane : editorPane),
+          body: isSplitDesktop
+              ? Row(
+                  children: [
+                    Expanded(flex: 5, child: editorPane),
+                    const VerticalDivider(width: 1, thickness: 1),
+                    Expanded(flex: 4, child: previewPane),
+                  ],
+                )
+              : (_showMobilePreview ? previewPane : editorPane),
+        ),
+      ),
     );
   }
 }

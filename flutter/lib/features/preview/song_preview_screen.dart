@@ -33,11 +33,15 @@ class SongPreviewScreen extends ConsumerStatefulWidget {
     required this.songId,
     required this.isCustom,
     this.isCastLive = false,
+    this.playlistId,
+    this.playlistIndex,
   });
 
   final String songId;
   final bool isCustom;
   final bool isCastLive;
+  final String? playlistId;
+  final int? playlistIndex;
 
   @override
   ConsumerState<SongPreviewScreen> createState() => _SongPreviewScreenState();
@@ -49,6 +53,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   final FocusNode _keyboardFocusNode = FocusNode();
   StreamSubscription<PlatformEvent>? _platformEventSub;
   PlatformBridge? _platformBridge;
+  Timer? _hudTimer;
 
   int _transposition = 0;
   int _selectedVersionIndex = 0;
@@ -58,6 +63,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   String? _detectedKeyLabel;
   bool _presenterBroadcastedInitial = false;
   double _lastAppliedCastScrollStart = -1;
+  String? _hudMessage;
+  bool _autostartTriggered = false;
 
   SongRef get _songRef =>
       SongRef(songId: widget.songId, isCustom: widget.isCustom);
@@ -75,6 +82,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       autoSpeedAdjustment: settings.autoscrollSpeedAutoAdjustment,
       volumeKeysSpeedControl: settings.autoscrollSpeedVolumeKeys,
       forwardNextSong: settings.autoscrollForwardNextSong,
+      hasNextSong: () => _resolvePlaylistStep(1) != null,
+      onAdvanceNextSong: _openNextPlaylistSong,
       onSpeedChanged: _handleAutoscrollSpeedChanged,
     );
     _autoscrollController.addListener(_syncEyeFocusToCanvas);
@@ -82,6 +91,75 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       unawaited(_loadSongTweaks());
     }
     _attachPlatformHardware(settings);
+    if (settings.autoscrollAutostart && !widget.isCastLive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_autostartTriggered) {
+          _autostartTriggered = true;
+          _autoscrollController.start();
+          _showHudMessage('Autoscroll started');
+        }
+      });
+    }
+  }
+
+  void _showHudMessage(String message) {
+    _hudTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _hudMessage = message);
+    _hudTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _hudMessage = null);
+    });
+  }
+
+  ({Playlist playlist, int currentIndex, SongRef targetRef, int targetIndex})?
+  _resolvePlaylistStep(int delta) {
+    final pid = widget.playlistId;
+    if (pid == null || pid.isEmpty) return null;
+    final library = ref.read(libraryControllerProvider);
+    final playlist = library.playlists.where((p) => p.id == pid).firstOrNull;
+    if (playlist == null || playlist.songs.isEmpty) return null;
+    final idx =
+        widget.playlistIndex ??
+        playlist.songs.indexWhere((s) => s.storageKey == _songRef.storageKey);
+    if (idx < 0) return null;
+    final nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= playlist.songs.length) return null;
+    return (
+      playlist: playlist,
+      currentIndex: idx,
+      targetRef: playlist.songs[nextIdx],
+      targetIndex: nextIdx,
+    );
+  }
+
+  void _openPlaylistSongStep(int delta) {
+    final step = _resolvePlaylistStep(delta);
+    if (step == null) return;
+    _autoscrollController.stop();
+    unawaited(
+      ref.read(libraryControllerProvider.notifier).recordSongOpen(step.targetRef),
+    );
+    context.pushReplacement(
+      songPreviewPath(
+        step.targetRef,
+        playlistId: step.playlist.id,
+        playlistIndex: step.targetIndex,
+      ),
+    );
+  }
+
+  void _openNextPlaylistSong() {
+    if (_resolvePlaylistStep(1) != null) {
+      _openPlaylistSongStep(1);
+    } else {
+      _openAnotherRandomSong(_songRef);
+    }
+  }
+
+  void _toggleAutoscrollWithHud() {
+    final wasRunning = _autoscrollController.isRunning;
+    _autoscrollController.toggle();
+    _showHudMessage(wasRunning ? 'Autoscroll paused' : 'Autoscroll started');
   }
 
   void _attachPlatformHardware(AppSettings settings) {
@@ -106,20 +184,30 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       case PlatformEventType.volumeUp:
         if (settings.autoscrollSpeedVolumeKeys) {
           _autoscrollController.onVolumeUp();
+          _showHudMessage(
+            'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+          );
         }
       case PlatformEventType.volumeDown:
         if (settings.autoscrollSpeedVolumeKeys) {
           _autoscrollController.onVolumeDown();
+          _showHudMessage(
+            'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+          );
         }
       case PlatformEventType.mediaPlayPause:
         _handleMediaButtonPress(settings.mediaButtonBehaviour);
       case PlatformEventType.mediaNext:
         if (settings.mediaButtonBehaviour != MediaButtonBehaviour.doNothing) {
-          _openAnotherRandomSong(_songRef);
+          _openNextPlaylistSong();
         }
       case PlatformEventType.mediaPrevious:
         if (settings.mediaButtonBehaviour != MediaButtonBehaviour.doNothing) {
-          _canvasController.resetScroll();
+          if (_resolvePlaylistStep(-1) != null) {
+            _openPlaylistSongStep(-1);
+          } else {
+            _canvasController.resetScroll();
+          }
         }
       case PlatformEventType.deepLink:
         break;
@@ -131,10 +219,10 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       case MediaButtonBehaviour.doNothing:
         return;
       case MediaButtonBehaviour.nextSong:
-        _openAnotherRandomSong(_songRef);
+        _openNextPlaylistSong();
       case MediaButtonBehaviour.scrollDown:
         if (_autoscrollController.isRunning) {
-          _autoscrollController.toggle();
+          _toggleAutoscrollWithHud();
         } else {
           _canvasController.scrollByPixels(
             dy: _canvasController.lineHeightPx * 6,
@@ -146,7 +234,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             dy: _canvasController.lineHeightPx * 6,
           );
         } else {
-          _openAnotherRandomSong(_songRef);
+          _openNextPlaylistSong();
         }
     }
   }
@@ -202,9 +290,15 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     );
   }
 
-  void _applyTransposition(int next) {
+  void _applyTransposition(int next, {bool showHud = true}) {
     final normalized = next % 12;
     setState(() => _transposition = normalized);
+    if (showHud) {
+      final label = normalized == 0
+          ? '0'
+          : (normalized > 0 ? '+$normalized' : '$normalized');
+      _showHudMessage('Transpose: $label');
+    }
     final settings = ref.read(libraryControllerProvider).settings;
     if (!widget.isCastLive && settings.restoreTransposition) {
       unawaited(_persistSongTweak(transposition: normalized));
@@ -292,12 +386,15 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     if (key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.select ||
         key == LogicalKeyboardKey.gameButtonA) {
-      _autoscrollController.toggle();
+      _toggleAutoscrollWithHud();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
       if (_autoscrollController.isRunning) {
         _autoscrollController.onVolumeUp();
+        _showHudMessage(
+          'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+        );
       } else {
         _canvasController.scrollByPixels(
           dy: _canvasController.lineHeightPx * 3,
@@ -308,6 +405,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     if (key == LogicalKeyboardKey.arrowUp) {
       if (_autoscrollController.isRunning) {
         _autoscrollController.onVolumeDown();
+        _showHudMessage(
+          'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+        );
       } else {
         _canvasController.scrollByPixels(
           dy: -_canvasController.lineHeightPx * 3,
@@ -370,6 +470,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   @override
   void dispose() {
+    _hudTimer?.cancel();
     unawaited(_platformEventSub?.cancel());
     final bridge = _platformBridge;
     if (bridge != null) {
@@ -495,11 +596,25 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
     final isFav = library.isFavourite(item.ref);
     final colorScheme = Theme.of(context).colorScheme;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final maxPinned = screenWidth < 420 ? 3 : 4;
 
-    final pinnedActions = settings.previewTopBarActions.take(4).toList();
+    final pinnedActions = settings.previewTopBarActions.take(maxPinned).toList();
     final overflowActions = PreviewTopBarAction.values
         .where((a) => !pinnedActions.contains(a))
         .toList();
+
+    final activePlaylist = widget.playlistId == null
+        ? null
+        : library.playlists
+              .where((p) => p.id == widget.playlistId)
+              .firstOrNull;
+    final activePlaylistIdx = activePlaylist == null
+        ? -1
+        : (widget.playlistIndex ??
+              activePlaylist.songs.indexWhere(
+                (s) => s.storageKey == _songRef.storageKey,
+              ));
 
     return Focus(
       focusNode: _keyboardFocusNode,
@@ -509,6 +624,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         appBar: _isFullscreen
             ? null
             : AppBar(
+                titleSpacing: 4,
                 title: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -704,7 +820,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                         _autoscrollController.stop();
                       }
                     },
-                    onCanvasDoubleTap: _autoscrollController.toggle,
+                    onCanvasDoubleTap: _toggleAutoscrollWithHud,
                     onManualScrollLines: (delta) {
                       _autoscrollController.onManualScroll(delta);
                       if (cast.isPresenter &&
@@ -791,9 +907,50 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     onClose: () =>
                         setState(() => _activePanel = _DockedPanel.none),
                     onOpenHub: () => unawaited(context.push(AppRoutes.cast)),
+                  )
+                else if (!_isFullscreen &&
+                    activePlaylist != null &&
+                    activePlaylist.songs.length > 1 &&
+                    activePlaylistIdx >= 0)
+                  _PlaylistNavBar(
+                    playlistName: activePlaylist.name,
+                    currentIndex: activePlaylistIdx,
+                    totalCount: activePlaylist.songs.length,
+                    onPrevious: activePlaylistIdx > 0
+                        ? () => _openPlaylistSongStep(-1)
+                        : null,
+                    onNext: activePlaylistIdx < activePlaylist.songs.length - 1
+                        ? () => _openPlaylistSongStep(1)
+                        : null,
                   ),
               ],
             ),
+            if (_hudMessage != null)
+              Positioned(
+                left: 24,
+                right: 24,
+                bottom: 24,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Material(
+                      color: colorScheme.inverseSurface.withValues(alpha: 0.9),
+                      borderRadius: BorderRadius.circular(20),
+                      elevation: 3,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        child: Text(
+                          _hudMessage!,
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(color: colorScheme.onInverseSurface),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (_isFullscreen)
               Positioned(
                 top: 12,
@@ -823,6 +980,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       final isOpen = _activePanel == _DockedPanel.transpose;
       return IconButton(
         tooltip: 'Transpose',
+        visualDensity: VisualDensity.compact,
         isSelected: isOpen,
         icon: Badge(
           isLabelVisible: _transposition != 0,
@@ -843,6 +1001,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           final isOpen = _activePanel == _DockedPanel.autoscroll;
           return IconButton(
             tooltip: 'Autoscroll',
+            visualDensity: VisualDensity.compact,
             isSelected: isOpen || running,
             icon: Icon(
               running ? Icons.pause_circle_filled : Icons.swap_vert,
@@ -858,6 +1017,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       tooltip: action == PreviewTopBarAction.favourite
           ? (isFav ? 'Remove from favourites' : 'Add to favourites')
           : previewActionLabel(action),
+      visualDensity: VisualDensity.compact,
       icon: Icon(_actionIcon(action, isFav)),
       onPressed: () => _triggerAction(action, item),
     );
@@ -914,6 +1074,64 @@ class _VersionSwitcherBar extends StatelessWidget {
               onSelected: (_) => onSelected(index),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _PlaylistNavBar extends StatelessWidget {
+  const _PlaylistNavBar({
+    required this.playlistName,
+    required this.currentIndex,
+    required this.totalCount,
+    this.onPrevious,
+    this.onNext,
+  });
+
+  final String playlistName;
+  final int currentIndex;
+  final int totalCount;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.surfaceContainerHigh,
+      elevation: 2,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: 'Previous song in playlist',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.skip_previous),
+                onPressed: onPrevious,
+              ),
+              Expanded(
+                child: Text(
+                  '$playlistName · ${currentIndex + 1} / $totalCount',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Next song in playlist',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.skip_next),
+                onPressed: onNext,
+              ),
+            ],
+          ),
         ),
       ),
     );

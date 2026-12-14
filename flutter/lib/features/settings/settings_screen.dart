@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/keyboard_shortcuts_dialog.dart';
 import '../../app/router.dart';
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
@@ -1399,6 +1400,13 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
           ),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => unawaited(context.push(AppRoutes.editorTutorial)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.keyboard_outlined),
+          title: const Text('Keyboard shortcuts'),
+          subtitle: const Text('Desktop, Web, and Android TV key bindings (?)'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
         ),
         ListTile(
           leading: const Icon(Icons.forum_outlined),

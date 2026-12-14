@@ -214,7 +214,15 @@ class PlaylistDetailScreen extends ConsumerWidget {
                   ),
                   onTap: resolved == null
                       ? null
-                      : () => unawaited(openSong(context, ref, resolved.ref)),
+                      : () => unawaited(
+                          openSong(
+                            context,
+                            ref,
+                            resolved.ref,
+                            playlistId: playlist.id,
+                            playlistIndex: index,
+                          ),
+                        ),
                 );
               },
             ),

@@ -179,6 +179,10 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
             songId: Uri.decodeComponent(state.pathParameters['id'] ?? ''),
             isCustom: kind == 'custom',
             isCastLive: kind == 'cast',
+            playlistId: state.uri.queryParameters['playlist'],
+            playlistIndex: int.tryParse(
+              state.uri.queryParameters['index'] ?? '',
+            ),
           );
         },
       ),

@@ -21,6 +21,9 @@ class TopSongsScreen extends ConsumerWidget {
       library.allItems,
       excludedLanguages: library.excludedLanguages,
     );
+    final lastOpened = library.history.isEmpty
+        ? null
+        : library.resolveRef(library.history.first.songRef);
 
     if (songs.isEmpty) {
       return const _EmptyLibraryView(
@@ -30,12 +33,14 @@ class TopSongsScreen extends ConsumerWidget {
       );
     }
 
-    return RefreshIndicator(
+    final colorScheme = Theme.of(context).colorScheme;
+    final list = RefreshIndicator(
       onRefresh: () async {
         await ref.read(libraryControllerProvider.notifier).syncCatalog();
       },
       child: ListView.separated(
         key: const PageStorageKey<String>('tab_top_list'),
+        physics: const AlwaysScrollableScrollPhysics(),
         itemCount: songs.length,
         separatorBuilder: (_, _) => const Divider(height: 1),
         itemBuilder: (context, index) {
@@ -52,6 +57,52 @@ class TopSongsScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+
+    if (lastOpened == null) {
+      return list;
+    }
+
+    return Column(
+      children: [
+        Material(
+          color: colorScheme.surfaceContainerLow,
+          child: InkWell(
+            onTap: () => unawaited(openSong(context, ref, lastOpened.ref)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.history,
+                    size: 18,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Continue · ${lastOpened.title}'
+                      '${lastOpened.artistDisplay.isNotEmpty ? ' - ${lastOpened.artistDisplay}' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.play_arrow_rounded,
+                    size: 20,
+                    color: colorScheme.primary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(child: list),
+      ],
     );
   }
 }
@@ -107,25 +158,28 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-          child: TextField(
-            controller: _controller,
-            onChanged: _onQueryChanged,
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: 'Search songs, artists, or lyrics...',
-              border: const OutlineInputBorder(),
-              isDense: true,
-              suffixIcon: _controller.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        _controller.clear();
-                        _debounce?.cancel();
-                        setState(() => _filter = _filter.copyWith(query: ''));
-                      },
-                    ),
+          child: ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _controller,
+            builder: (context, value, _) => TextField(
+              controller: _controller,
+              onChanged: _onQueryChanged,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: 'Search songs, artists, or lyrics...',
+                border: const OutlineInputBorder(),
+                isDense: true,
+                suffixIcon: value.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _controller.clear();
+                          _debounce?.cancel();
+                          setState(() => _filter = _filter.copyWith(query: ''));
+                        },
+                      ),
+              ),
             ),
           ),
         ),
@@ -316,6 +370,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
       );
     }
 
+    final colorScheme = Theme.of(context).colorScheme;
     return ListView.separated(
       key: const PageStorageKey<String>('tab_artists_list'),
       itemCount: groups.length,
@@ -331,9 +386,19 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
             child: Text(initial),
           ),
           title: Text(group.name),
-          trailing: Text(
-            '${group.songs.length}',
-            style: Theme.of(context).textTheme.labelMedium,
+          trailing: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: colorScheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              '${group.songs.length}',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: colorScheme.onSecondaryContainer,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
           onTap: () => setState(() => _selectedArtist = group.name),
         );
@@ -421,9 +486,10 @@ class LatestSongsScreen extends ConsumerWidget {
                       Center(child: Text('No songs available.')),
                     ],
                   )
-                : ListView.separated(
-                    key: const PageStorageKey<String>('tab_latest_list'),
-                    itemCount: songs.length,
+                    : ListView.separated(
+                        key: const PageStorageKey<String>('tab_latest_list'),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        itemCount: songs.length,
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, index) =>
                         SongListTile(item: songs[index]),

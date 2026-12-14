@@ -10,19 +10,39 @@ import '../shares/share_screens.dart';
 import 'catalog_search_engine.dart';
 import 'library_controller.dart';
 
-String songPreviewPath(SongRef ref) {
+String songPreviewPath(
+  SongRef ref, {
+  String? playlistId,
+  int? playlistIndex,
+}) {
   final kind = ref.isCustom ? 'custom' : 'public';
-  return '${AppRoutes.song}/$kind/${Uri.encodeComponent(ref.songId)}';
+  final base = '${AppRoutes.song}/$kind/${Uri.encodeComponent(ref.songId)}';
+  if (playlistId != null && playlistId.isNotEmpty) {
+    final params = <String, String>{
+      'playlist': playlistId,
+      if (playlistIndex != null) 'index': '$playlistIndex',
+    };
+    return Uri(path: base, queryParameters: params).toString();
+  }
+  return base;
 }
 
 Future<void> openSong(
   BuildContext context,
   WidgetRef ref,
-  SongRef songRef,
-) async {
+  SongRef songRef, {
+  String? playlistId,
+  int? playlistIndex,
+}) async {
   unawaited(ref.read(libraryControllerProvider.notifier).recordSongOpen(songRef));
   if (context.mounted) {
-    await context.push(songPreviewPath(songRef));
+    await context.push(
+      songPreviewPath(
+        songRef,
+        playlistId: playlistId,
+        playlistIndex: playlistIndex,
+      ),
+    );
   }
 }
 
