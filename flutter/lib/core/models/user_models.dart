@@ -296,30 +296,56 @@ class CrossTrackSyncState {
     this.lastRemoteHash = '',
     Map<String, String> localIdToRemoteMap = const {},
     Map<String, int> localTrash = const {},
+    Map<String, int> deletedPlaylists = const {},
+    Map<String, int> deletedFavourites = const {},
   }) : localIdToRemoteMap = Map<String, String>.unmodifiable(
          localIdToRemoteMap,
        ),
-       localTrash = Map<String, int>.unmodifiable(localTrash);
+       localTrash = Map<String, int>.unmodifiable(localTrash),
+       deletedPlaylists = Map<String, int>.unmodifiable(deletedPlaylists),
+       deletedFavourites = Map<String, int>.unmodifiable(deletedFavourites);
 
   final String lastLocalHash;
   final String lastRemoteHash;
   final Map<String, String> localIdToRemoteMap;
   final Map<String, int> localTrash;
+  final Map<String, int> deletedPlaylists;
+  final Map<String, int> deletedFavourites;
+
+  CrossTrackSyncState copyWith({
+    String? lastLocalHash,
+    String? lastRemoteHash,
+    Map<String, String>? localIdToRemoteMap,
+    Map<String, int>? localTrash,
+    Map<String, int>? deletedPlaylists,
+    Map<String, int>? deletedFavourites,
+  }) {
+    return CrossTrackSyncState(
+      lastLocalHash: lastLocalHash ?? this.lastLocalHash,
+      lastRemoteHash: lastRemoteHash ?? this.lastRemoteHash,
+      localIdToRemoteMap: localIdToRemoteMap ?? this.localIdToRemoteMap,
+      localTrash: localTrash ?? this.localTrash,
+      deletedPlaylists: deletedPlaylists ?? this.deletedPlaylists,
+      deletedFavourites: deletedFavourites ?? this.deletedFavourites,
+    );
+  }
+
+  static Map<String, int> _parseIntMap(Object? raw) {
+    if (raw is! Map) return const {};
+    return raw.map((k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0));
+  }
 
   factory CrossTrackSyncState.fromJson(Map<String, Object?> json) {
     final rawMap = json['local_id_to_remote_map'];
-    final rawTrash = json['local_trash'];
     return CrossTrackSyncState(
       lastLocalHash: (json['last_local_hash'] as String?) ?? '',
       lastRemoteHash: (json['last_remote_hash'] as String?) ?? '',
       localIdToRemoteMap: rawMap is Map
           ? rawMap.map((k, v) => MapEntry(k.toString(), v.toString()))
           : const {},
-      localTrash: rawTrash is Map
-          ? rawTrash.map(
-              (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0),
-            )
-          : const {},
+      localTrash: _parseIntMap(json['local_trash']),
+      deletedPlaylists: _parseIntMap(json['deleted_playlists']),
+      deletedFavourites: _parseIntMap(json['deleted_favourites']),
     );
   }
 
@@ -328,6 +354,8 @@ class CrossTrackSyncState {
     'last_remote_hash': lastRemoteHash,
     'local_id_to_remote_map': localIdToRemoteMap,
     'local_trash': localTrash,
+    'deleted_playlists': deletedPlaylists,
+    'deleted_favourites': deletedFavourites,
   };
 
   @override
@@ -337,7 +365,9 @@ class CrossTrackSyncState {
           lastLocalHash == other.lastLocalHash &&
           lastRemoteHash == other.lastRemoteHash &&
           mapEquals(localIdToRemoteMap, other.localIdToRemoteMap) &&
-          mapEquals(localTrash, other.localTrash);
+          mapEquals(localTrash, other.localTrash) &&
+          mapEquals(deletedPlaylists, other.deletedPlaylists) &&
+          mapEquals(deletedFavourites, other.deletedFavourites);
 
   @override
   int get hashCode => Object.hash(lastLocalHash, lastRemoteHash);

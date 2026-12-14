@@ -855,7 +855,9 @@ class _BackupAccountSettingsBodyState
   Future<void> _loadInfo() async {
     final identity = ref.read(deviceIdentityServiceProvider);
     final deviceId = await identity.getOrCreateDeviceId();
-    final driveSignedIn = await ref.read(driveBackupClientProvider).isSignedIn();
+    final driveClient = ref.read(driveBackupClientProvider);
+    await driveClient.resolveConfiguration();
+    final driveSignedIn = await driveClient.isSignedIn();
     var nickname = '';
     try {
       final me = await ref.read(accountServiceProvider).getMe();
@@ -1132,29 +1134,22 @@ class _BackupAccountSettingsBodyState
   Future<void> _backupToDrive() async {
     setState(() => _busy = true);
     try {
-      final json = await ref
-          .read(portableBackupServiceProvider)
-          .exportPortableBackupJson();
-      await ref.read(driveBackupClientProvider).uploadBackupJson(json);
-      final settings = ref.read(libraryControllerProvider).settings;
-      await ref
+      final result = await ref
           .read(libraryControllerProvider.notifier)
-          .updateSettings(
-            settings.copyWith(
-              lastDriveBackupTimestamp: DateTime.now().millisecondsSinceEpoch,
-            ),
-          );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Backup saved to Google Drive / Songbook/'),
-          ),
-        );
-      }
+          .syncWithDriveNow(forcePull: true);
+      if (!mounted) return;
+      final msg = result == null
+          ? 'Google Drive sync already in progress.'
+          : result.upToDate
+          ? 'Google Drive is already up to date (${result.customSongsCount} custom songs).'
+          : 'Synced with Google Drive (${result.customSongsCount} custom songs).';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg)),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Drive backup failed: $e')),
+          SnackBar(content: Text('Google Drive sync failed: $e')),
         );
       }
     } finally {
@@ -1350,9 +1345,9 @@ class _BackupAccountSettingsBodyState
         const _SectionLabel('Cross-Device Editing'),
         ListTile(
           leading: const Icon(Icons.sync_alt),
-          title: const Text('CrossTrack (24h sync)'),
+          title: const Text('CrossTrack Sync'),
           subtitle: const Text(
-            'Edit your personal songs seamlessly between phone and desktop browser',
+            'Sync custom songs across Android, Web, and Desktop via Google Drive or 24h guest code',
           ),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => unawaited(showCrossTrackSheet(context, ref)),
@@ -1455,9 +1450,9 @@ class _BackupAccountSettingsBodyState
             )
           else ...[
             SwitchListTile(
-              title: const Text('Automatic daily Drive backup'),
+              title: const Text('Automatic Google Drive sync & backup'),
               subtitle: Text(
-                _formatBackupTime(settings.lastDriveBackupTimestamp),
+                'Auto-syncs custom songs, playlists, and favourites after edits · ${_formatBackupTime(settings.lastDriveBackupTimestamp)}',
               ),
               value: settings.syncBackupAutomatically,
               onChanged: (v) => unawaited(
@@ -1469,17 +1464,17 @@ class _BackupAccountSettingsBodyState
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.cloud_upload_outlined),
-              title: const Text('Back up to Google Drive now'),
+              leading: const Icon(Icons.sync),
+              title: const Text('Sync with Google Drive now'),
               subtitle: Text(
-                'Songbook/songbook-backup-v2.json · ${_formatBackupTime(settings.lastDriveBackupTimestamp)}',
+                'Two-way per-song merge with Songbook/songbook-backup-v2.json · ${_formatBackupTime(settings.lastDriveBackupTimestamp)}',
               ),
-              onTap: _backupToDrive,
+              onTap: _busy ? null : _backupToDrive,
             ),
             ListTile(
               leading: const Icon(Icons.cloud_download_outlined),
               title: const Text('Restore & merge from Google Drive'),
-              onTap: _restoreFromDrive,
+              onTap: _busy ? null : _restoreFromDrive,
             ),
             ListTile(
               leading: const Icon(Icons.edit_document),

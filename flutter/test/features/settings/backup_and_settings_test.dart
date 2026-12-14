@@ -184,7 +184,8 @@ void main() {
               'application/json',
             );
           }
-          if (q.contains(kDriveBackupFilename)) {
+          if (q.contains(kDriveBackupFilename) ||
+              q.contains(kDriveRoleUnifiedBackup)) {
             return (200, {'files': <Object?>[]}, 'application/json');
           }
           return (

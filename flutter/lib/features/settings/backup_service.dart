@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api/api_providers.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/catalog_store.dart';
 import '../../core/storage/device_identity_service.dart';
@@ -23,6 +24,25 @@ const String kGoogleDriveClientId = String.fromEnvironment(
 const String kGoogleDriveScope = 'https://www.googleapis.com/auth/drive.file';
 const String kDriveFolderName = 'Songbook';
 const String kDriveBackupFilename = 'songbook-backup-v2.json';
+const String kDriveRoleFolder = 'root_folder';
+const String kDriveRoleUnifiedBackup = 'unified_backup';
+
+@immutable
+class DriveSyncResult {
+  const DriveSyncResult({
+    required this.pulled,
+    required this.pushed,
+    required this.customSongsCount,
+    this.deletedSongsCount = 0,
+    this.upToDate = false,
+  });
+
+  final bool pulled;
+  final bool pushed;
+  final int customSongsCount;
+  final int deletedSongsCount;
+  final bool upToDate;
+}
 
 @immutable
 class BackupImportReport {
@@ -149,30 +169,138 @@ class PortableBackupService {
     return userDataStore.remapLegacyPublicSongIds(legacyMap);
   }
 
-  /// Last-Write-Wins merge of [incoming] on top of [existing].
+  /// Last-Write-Wins per-song CRDT merge of [incoming] on top of [existing],
+  /// honoring deletion tombstones for custom songs, playlists, and favourites,
+  /// and automatically snapshotting overwritten local edits into version history.
   static UserDataSnapshot mergeSnapshots(
     UserDataSnapshot existing,
-    UserDataSnapshot incoming,
-  ) {
-    final songsById = <String, CustomSong>{
+    UserDataSnapshot incoming, {
+    int maxSnapshots = 10,
+  }) {
+    int toMs(int ts) => ts <= 0 ? 0 : (ts < 1000000000000 ? ts * 1000 : ts);
+    int toSec(int ts) => ts <= 0 ? 0 : (ts >= 1000000000000 ? ts ~/ 1000 : ts);
+
+    final localSongsById = <String, CustomSong>{
       for (final song in existing.customSongs) song.id: song,
     };
-    for (final song in incoming.customSongs) {
-      final current = songsById[song.id];
-      if (current == null || song.updateTimeMs >= current.updateTimeMs) {
-        songsById[song.id] = song;
+    final remoteSongsById = <String, CustomSong>{
+      for (final song in incoming.customSongs) song.id: song,
+    };
+
+    final localTrash = existing.crossTrackSyncState.localTrash;
+    final remoteTrash = incoming.crossTrackSyncState.localTrash;
+    final allSongIds = <String>{
+      ...localSongsById.keys,
+      ...remoteSongsById.keys,
+      ...localTrash.keys,
+      ...remoteTrash.keys,
+    };
+
+    final mergedSongs = <CustomSong>[];
+    final mergedTrash = <String, int>{};
+
+    for (final id in allSongIds) {
+      final local = localSongsById[id];
+      final remote = remoteSongsById[id];
+      final localDelSec = toSec(localTrash[id] ?? 0);
+      final remoteDelSec = toSec(remoteTrash[id] ?? 0);
+      final maxDelSec = localDelSec >= remoteDelSec ? localDelSec : remoteDelSec;
+      final maxDelMs = toMs(maxDelSec);
+
+      final localAliveMs = local?.updateTimeMs ?? 0;
+      final remoteAliveMs = remote?.updateTimeMs ?? 0;
+      final maxAliveMs =
+          localAliveMs >= remoteAliveMs ? localAliveMs : remoteAliveMs;
+
+      if (maxDelMs > 0 && maxDelMs >= maxAliveMs) {
+        mergedTrash[id] = maxDelSec;
+        continue;
+      }
+
+      if (local != null && remote == null) {
+        mergedSongs.add(local);
+      } else if (remote != null && local == null) {
+        mergedSongs.add(remote);
+      } else if (local != null && remote != null) {
+        if (remoteAliveMs > localAliveMs) {
+          final changed =
+              local.content != remote.content ||
+              local.title != remote.title ||
+              (local.artist ?? '').trim() != (remote.artist ?? '').trim();
+          final history = List<CustomSongSnapshot>.of(remote.versionHistory);
+          if (changed) {
+            history.insert(
+              0,
+              CustomSongSnapshot(
+                savedAtMs: local.updateTimeMs,
+                title: local.title,
+                artist: local.artist,
+                content: local.content,
+                chordsNotation: local.chordsNotation,
+                metadata: local.metadata,
+              ),
+            );
+            if (history.length > maxSnapshots) {
+              history.removeRange(maxSnapshots, history.length);
+            }
+          }
+          final mergedFolder =
+              (remote.folder != null && remote.folder!.trim().isNotEmpty)
+              ? remote.folder
+              : local.folder;
+          mergedSongs.add(
+            remote.copyWith(
+              folder: mergedFolder,
+              versionHistory: history,
+            ),
+          );
+        } else {
+          final mergedFolder =
+              (local.folder != null && local.folder!.trim().isNotEmpty)
+              ? local.folder
+              : remote.folder;
+          mergedSongs.add(
+            mergedFolder != local.folder
+                ? local.copyWith(folder: mergedFolder)
+                : local,
+          );
+        }
       }
     }
+    mergedSongs.sort((a, b) => a.id.compareTo(b.id));
 
+    // Tombstone-aware favourites merge
+    final mergedDeletedFavs = <String, int>{
+      ...existing.crossTrackSyncState.deletedFavourites,
+    };
+    for (final entry
+        in incoming.crossTrackSyncState.deletedFavourites.entries) {
+      final prev = mergedDeletedFavs[entry.key] ?? 0;
+      if (entry.value > prev) mergedDeletedFavs[entry.key] = entry.value;
+    }
     final favByKey = <String, SongRef>{
       for (final ref in existing.favourites) ref.storageKey: ref,
       for (final ref in incoming.favourites) ref.storageKey: ref,
     };
+    for (final key in mergedDeletedFavs.keys) {
+      favByKey.remove(key);
+    }
 
+    // Tombstone-aware playlists merge
+    final mergedDeletedPlaylists = <String, int>{
+      ...existing.crossTrackSyncState.deletedPlaylists,
+    };
+    for (final entry in incoming.crossTrackSyncState.deletedPlaylists.entries) {
+      final prev = mergedDeletedPlaylists[entry.key] ?? 0;
+      if (entry.value > prev) mergedDeletedPlaylists[entry.key] = entry.value;
+    }
     final playlistsById = <String, Playlist>{
       for (final pl in existing.playlists) pl.id: pl,
       for (final pl in incoming.playlists) pl.id: pl,
     };
+    for (final pid in mergedDeletedPlaylists.keys) {
+      playlistsById.remove(pid);
+    }
 
     final historyByKey = <String, HistoryEntry>{
       for (final h in existing.history) h.songRef.storageKey: h,
@@ -193,8 +321,12 @@ class PortableBackupService {
 
     return UserDataSnapshot(
       schemaVersion: incoming.schemaVersion,
-      customSongs: songsById.values.toList(growable: false),
-      crossTrackSyncState: existing.crossTrackSyncState,
+      customSongs: mergedSongs,
+      crossTrackSyncState: existing.crossTrackSyncState.copyWith(
+        localTrash: mergedTrash,
+        deletedPlaylists: mergedDeletedPlaylists,
+        deletedFavourites: mergedDeletedFavs,
+      ),
       favourites: favByKey.values.toList(growable: false),
       playlists: playlistsById.values.toList(growable: false),
       history: mergedHistory.take(50).toList(growable: false),
@@ -206,6 +338,57 @@ class PortableBackupService {
         }.toList()..sort(),
       ),
     );
+  }
+
+  /// Deterministic content digest over syncable library data (excluding
+  /// device-local UI preferences and timestamps) so sync skips redundant uploads.
+  static String computeSyncContentDigest(UserDataSnapshot snapshot) {
+    final songs = List<CustomSong>.of(snapshot.customSongs)
+      ..sort((a, b) => a.id.compareTo(b.id));
+    final playlists = List<Playlist>.of(snapshot.playlists)
+      ..sort((a, b) => a.id.compareTo(b.id));
+    final favs = snapshot.favourites.map((f) => f.storageKey).toList()..sort();
+    final trashKeys = snapshot.crossTrackSyncState.localTrash.keys.toList()
+      ..sort();
+    final delPlKeys =
+        snapshot.crossTrackSyncState.deletedPlaylists.keys.toList()..sort();
+    final delFavKeys =
+        snapshot.crossTrackSyncState.deletedFavourites.keys.toList()..sort();
+    final folders = List<String>.of(snapshot.settings.customSongFolders)
+      ..sort();
+
+    final canonical = jsonEncode(<String, Object?>{
+      'songs': [
+        for (final s in songs)
+          {
+            'id': s.id,
+            'title': s.title,
+            'artist': s.artist,
+            'content': s.content,
+            'folder': s.folder,
+            'update_time_ms': s.updateTimeMs,
+            'notation': s.chordsNotation?.id,
+            'key': s.key,
+            'lang': s.language,
+            'meta': s.metadata,
+          },
+      ],
+      'playlists': [for (final p in playlists) p.toJson()],
+      'favs': favs,
+      'trash': {
+        for (final k in trashKeys) k: snapshot.crossTrackSyncState.localTrash[k],
+      },
+      'del_pl': {
+        for (final k in delPlKeys)
+          k: snapshot.crossTrackSyncState.deletedPlaylists[k],
+      },
+      'del_fav': {
+        for (final k in delFavKeys)
+          k: snapshot.crossTrackSyncState.deletedFavourites[k],
+      },
+      'folders': folders,
+    });
+    return sha256.convert(utf8.encode(canonical)).toString();
   }
 }
 
@@ -224,12 +407,16 @@ class DriveFileEntry {
     required this.name,
     this.mimeType = 'text/plain',
     this.modifiedTime,
+    this.md5Checksum,
+    this.trashed = false,
   });
 
   final String id;
   final String name;
   final String mimeType;
   final DateTime? modifiedTime;
+  final String? md5Checksum;
+  final bool trashed;
 
   factory DriveFileEntry.fromJson(Map<String, Object?> json) {
     final mod = json['modifiedTime'] as String?;
@@ -238,6 +425,8 @@ class DriveFileEntry {
       name: (json['name'] as String?) ?? '',
       mimeType: (json['mimeType'] as String?) ?? 'text/plain',
       modifiedTime: mod == null ? null : DateTime.tryParse(mod)?.toUtc(),
+      md5Checksum: json['md5Checksum'] as String?,
+      trashed: (json['trashed'] as bool?) ?? false,
     );
   }
 }
@@ -249,7 +438,8 @@ class DriveBackupClient {
   DriveBackupClient({
     required this.kv,
     Dio? dio,
-    this.clientId = kGoogleDriveClientId,
+    this.apiDio,
+    String clientId = kGoogleDriveClientId,
   }) : _dio =
            dio ??
            Dio(
@@ -257,7 +447,8 @@ class DriveBackupClient {
                connectTimeout: const Duration(seconds: 15),
                receiveTimeout: const Duration(seconds: 30),
              ),
-           );
+           ),
+       _clientId = clientId.trim();
 
   static const String _accessTokenKey = 'songbook.drive.access_token';
   static const String _refreshTokenKey = 'songbook.drive.refresh_token';
@@ -266,12 +457,52 @@ class DriveBackupClient {
   static const String _pendingVerifierKey = 'songbook.drive.pkce_verifier';
   static const String _pendingRedirectKey = 'songbook.drive.pkce_redirect';
   static const String _pendingStateKey = 'songbook.drive.pkce_state';
+  static const String _cachedClientIdKey = 'songbook.drive.client_id';
+  static const String _cachedFolderIdKey = 'songbook.drive.folder_id';
+  static const String _cachedBackupFileIdKey = 'songbook.drive.backup_file_id';
+  static const String _lastSyncedMd5Key = 'songbook.drive.last_synced_md5';
 
   final SecureKvStore kv;
   final Dio _dio;
-  final String clientId;
+  final Dio? apiDio;
+  String _clientId;
+  bool _serverOAuthEnabled = false;
 
-  bool get isConfigured => clientId.trim().isNotEmpty;
+  String get clientId => _clientId;
+
+  bool get isConfigured => _clientId.trim().isNotEmpty;
+
+  /// Resolves the Google Drive OAuth client ID from build-time env, cached KV,
+  /// or the stateless `/api/v2/drive/oauth/config` endpoint on `songbook.igrek.dev`.
+  Future<bool> resolveConfiguration() async {
+    if (_clientId.trim().isNotEmpty) {
+      return true;
+    }
+    final cached = await kv.read(_cachedClientIdKey);
+    if (cached != null && cached.trim().isNotEmpty) {
+      _clientId = cached.trim();
+      _serverOAuthEnabled = apiDio != null;
+    }
+    if (apiDio != null) {
+      try {
+        final resp = await apiDio!.get<Object?>('/drive/oauth/config');
+        if (resp.data is Map) {
+          final map = resp.data! as Map;
+          final enabled = map['enabled'] == true;
+          final id = (map['client_id'] as String?)?.trim() ?? '';
+          if (enabled && id.isNotEmpty) {
+            _clientId = id;
+            _serverOAuthEnabled = true;
+            await kv.write(_cachedClientIdKey, id);
+            return true;
+          }
+        }
+      } catch (_) {
+        // Offline or server not configured yet.
+      }
+    }
+    return isConfigured;
+  }
 
   static PkcePair generatePkcePair({Random? random}) {
     final rng = random ?? Random.secure();
@@ -366,15 +597,16 @@ class DriveBackupClient {
     return true;
   }
 
-  /// Runs a daily automatic Drive backup if enabled, signed in, and not yet
-  /// backed up today. Never throws.
+  /// Runs a daily automatic Drive sync if enabled, signed in, and not yet
+  /// synced today. Never throws.
   Future<bool> performDailyAutoBackupIfDue({
     required PortableBackupService backupService,
     required AppSettings settings,
     required Future<void> Function(AppSettings next) onSettingsUpdated,
   }) async {
-    if (!isConfigured || !settings.syncBackupAutomatically) return false;
-    if (!await isSignedIn()) return false;
+    if (!settings.syncBackupAutomatically) return false;
+    await resolveConfiguration();
+    if (!isConfigured || !await isSignedIn()) return false;
     final now = DateTime.now();
     if (settings.lastDriveBackupTimestamp > 0) {
       final last = DateTime.fromMillisecondsSinceEpoch(
@@ -387,10 +619,10 @@ class DriveBackupClient {
       }
     }
     try {
-      final json = await backupService.exportPortableBackupJson();
-      await uploadBackupJson(json);
-      await onSettingsUpdated(
-        settings.copyWith(lastDriveBackupTimestamp: now.millisecondsSinceEpoch),
+      await syncWithDriveNow(
+        backupService: backupService,
+        settings: settings,
+        onSettingsUpdated: onSettingsUpdated,
       );
       return true;
     } catch (_) {
@@ -398,11 +630,136 @@ class DriveBackupClient {
     }
   }
 
+  /// Unified two-way Google Drive sync (Custom Songs + Playlists + Favourites
+  /// + Tweaks + Tombstones) using per-song Last-Write-Wins CRDT resolution.
+  ///
+  /// 1. Checks remote metadata (`md5Checksum`) via cached `fileId` or
+  ///    `appProperties` (works even if user moved or renamed `Songbook/`).
+  /// 2. Pulls & merges if remote changed (or [forcePull] is true).
+  /// 3. Uploads merged `songbook-backup-v2.json` only if local/merged differs.
+  Future<DriveSyncResult> syncWithDriveNow({
+    required PortableBackupService backupService,
+    AppSettings? settings,
+    Future<void> Function(AppSettings next)? onSettingsUpdated,
+    bool forcePull = false,
+  }) async {
+    await resolveConfiguration();
+    final localBefore = await backupService.userDataStore.exportSnapshot();
+    final localBeforeDigest = PortableBackupService.computeSyncContentDigest(
+      localBefore,
+    );
+
+    final remoteMeta = await findUnifiedBackupFile();
+    final lastSyncedMd5 = await kv.read(_lastSyncedMd5Key);
+    final remoteChanged =
+        remoteMeta != null &&
+        (forcePull ||
+            remoteMeta.md5Checksum == null ||
+            remoteMeta.md5Checksum != lastSyncedMd5);
+
+    var merged = localBefore;
+    String? remoteDigest;
+    var pulled = false;
+
+    if (remoteMeta != null && remoteChanged) {
+      final rawRemote = await readDriveFile(remoteMeta.id);
+      if (rawRemote.trim().isNotEmpty) {
+        final decoded = jsonDecode(rawRemote);
+        if (decoded is Map) {
+          final remoteSnapshot = UserDataSnapshot.fromJson(
+            decoded.map((k, v) => MapEntry(k.toString(), v)),
+          );
+          remoteDigest = PortableBackupService.computeSyncContentDigest(
+            remoteSnapshot,
+          );
+          merged = PortableBackupService.mergeSnapshots(
+            localBefore,
+            remoteSnapshot,
+          );
+          final mergedDigest = PortableBackupService.computeSyncContentDigest(
+            merged,
+          );
+          if (mergedDigest != localBeforeDigest) {
+            await backupService.userDataStore.importSnapshot(
+              merged,
+              replace: true,
+            );
+            pulled = true;
+          }
+        }
+      }
+    }
+
+    final mergedDigest = PortableBackupService.computeSyncContentDigest(merged);
+    final needsPush =
+        remoteMeta == null ||
+        (remoteDigest != null && mergedDigest != remoteDigest) ||
+        (remoteDigest == null &&
+            localBefore.crossTrackSyncState.lastLocalHash != mergedDigest);
+
+    var pushed = false;
+    String? finalMd5 = remoteMeta?.md5Checksum;
+
+    if (needsPush) {
+      final exportJson = const JsonEncoder.withIndent('  ').convert({
+        ...merged.toJson(),
+        'app_version': '2.0.0',
+        'exported_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      final uploaded = await uploadBackupJsonWithMeta(exportJson);
+      finalMd5 = uploaded.md5Checksum;
+      pushed = true;
+    }
+
+    if (finalMd5 != null && finalMd5.isNotEmpty) {
+      await kv.write(_lastSyncedMd5Key, finalMd5);
+    }
+
+    // Record last synced local digest so subsequent syncs skip no-op pushes.
+    if (merged.crossTrackSyncState.lastLocalHash != mergedDigest) {
+      await backupService.userDataStore.saveCrossTrackSyncState(
+        merged.crossTrackSyncState.copyWith(
+          lastLocalHash: mergedDigest,
+          lastRemoteHash: finalMd5 ?? mergedDigest,
+        ),
+      );
+    }
+
+    if (settings != null && onSettingsUpdated != null) {
+      await onSettingsUpdated(
+        settings.copyWith(
+          lastDriveBackupTimestamp: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+    }
+
+    return DriveSyncResult(
+      pulled: pulled,
+      pushed: pushed,
+      customSongsCount: merged.customSongs.length,
+      deletedSongsCount: merged.crossTrackSyncState.localTrash.length,
+      upToDate: !pulled && !pushed,
+    );
+  }
+
   Future<void> exchangeAuthorizationCode({
     required String code,
     required String redirectUri,
     required String codeVerifier,
   }) async {
+    await resolveConfiguration();
+    if (apiDio != null && _serverOAuthEnabled) {
+      final response = await apiDio!.post<Object?>(
+        '/drive/oauth/exchange',
+        data: <String, Object?>{
+          'code': code.trim(),
+          'code_verifier': codeVerifier,
+          'redirect_uri': redirectUri,
+        },
+      );
+      await _saveTokenResponse(response.data);
+      return;
+    }
     final response = await _dio.post<Object?>(
       'https://oauth2.googleapis.com/token',
       data: <String, Object?>{
@@ -466,6 +823,9 @@ class DriveBackupClient {
     await kv.delete(_refreshTokenKey);
     await kv.delete(_expiresAtKey);
     await kv.delete(_accountEmailKey);
+    await kv.delete(_cachedFolderIdKey);
+    await kv.delete(_cachedBackupFileIdKey);
+    await kv.delete(_lastSyncedMd5Key);
   }
 
   Future<String> _requireAccessToken() async {
@@ -478,17 +838,26 @@ class DriveBackupClient {
     }
 
     final refresh = await kv.read(_refreshTokenKey);
-    if (refresh != null && refresh.isNotEmpty && isConfigured) {
-      final response = await _dio.post<Object?>(
-        'https://oauth2.googleapis.com/token',
-        data: <String, Object?>{
-          'client_id': clientId,
-          'refresh_token': refresh,
-          'grant_type': 'refresh_token',
-        },
-        options: Options(contentType: Headers.formUrlEncodedContentType),
-      );
-      await _saveTokenResponse(response.data);
+    if (refresh != null && refresh.isNotEmpty) {
+      await resolveConfiguration();
+      if (apiDio != null && _serverOAuthEnabled) {
+        final response = await apiDio!.post<Object?>(
+          '/drive/oauth/refresh',
+          data: <String, Object?>{'refresh_token': refresh},
+        );
+        await _saveTokenResponse(response.data);
+      } else if (isConfigured) {
+        final response = await _dio.post<Object?>(
+          'https://oauth2.googleapis.com/token',
+          data: <String, Object?>{
+            'client_id': clientId,
+            'refresh_token': refresh,
+            'grant_type': 'refresh_token',
+          },
+          options: Options(contentType: Headers.formUrlEncodedContentType),
+        );
+        await _saveTokenResponse(response.data);
+      }
       final refreshed = await kv.read(_accessTokenKey);
       if (refreshed != null && refreshed.isNotEmpty) {
         return refreshed;
@@ -508,72 +877,193 @@ class DriveBackupClient {
     );
   }
 
+  Future<DriveFileEntry?> _fetchFileMeta(String fileId, String token) async {
+    try {
+      final resp = await _dio.get<Object?>(
+        'https://www.googleapis.com/drive/v3/files/$fileId',
+        queryParameters: const <String, Object?>{
+          'fields': 'id,name,mimeType,modifiedTime,md5Checksum,trashed',
+        },
+        options: _authOptions(token),
+      );
+      if (resp.data is Map) {
+        final entry = DriveFileEntry.fromJson(
+          (resp.data! as Map).map((k, v) => MapEntry(k.toString(), v)),
+        );
+        if (!entry.trashed && entry.id.isNotEmpty) return entry;
+      }
+    } catch (_) {
+      // Cached file may have been deleted or revoked; fall back to search.
+    }
+    return null;
+  }
+
+  /// Finds the user's Songbook folder even if moved or renamed, using cached ID
+  /// -> `appProperties` role tag -> legacy name lookup, or creates a new one.
   Future<String> findOrCreateSongbookFolder() async {
     final token = await _requireAccessToken();
+
+    // 1. Cached folder ID (resilient to moves and renames)
+    final cachedId = await kv.read(_cachedFolderIdKey);
+    if (cachedId != null && cachedId.isNotEmpty) {
+      final meta = await _fetchFileMeta(cachedId, token);
+      if (meta != null) return meta.id;
+    }
+
+    // 2. appProperties role tag lookup (works on brand-new devices even after move/rename)
+    final taggedResp = await _dio.get<Object?>(
+      'https://www.googleapis.com/drive/v3/files',
+      queryParameters: const <String, Object?>{
+        'q':
+            "mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='songbook_role' and value='$kDriveRoleFolder' } and trashed = false",
+        'fields': 'files(id,name,modifiedTime)',
+        'orderBy': 'modifiedTime desc',
+        'spaces': 'drive',
+      },
+      options: _authOptions(token),
+    );
+    final tagged = _extractFiles(taggedResp.data);
+    if (tagged.isNotEmpty) {
+      await kv.write(_cachedFolderIdKey, tagged.first.id);
+      return tagged.first.id;
+    }
+
+    // 3. Fallback by folder name (for existing Songbook/ folders created earlier)
     final listResp = await _dio.get<Object?>(
       'https://www.googleapis.com/drive/v3/files',
-      queryParameters: <String, Object?>{
+      queryParameters: const <String, Object?>{
         'q':
             "mimeType = 'application/vnd.google-apps.folder' and name = '$kDriveFolderName' and trashed = false",
-        'fields': 'files(id,name)',
+        'fields': 'files(id,name,modifiedTime)',
+        'orderBy': 'modifiedTime desc',
         'spaces': 'drive',
       },
       options: _authOptions(token),
     );
     final files = _extractFiles(listResp.data);
     if (files.isNotEmpty) {
+      await kv.write(_cachedFolderIdKey, files.first.id);
       return files.first.id;
     }
 
+    // 4. Create new Songbook/ folder stamped with appProperties
     final createResp = await _dio.post<Object?>(
       'https://www.googleapis.com/drive/v3/files',
-      data: <String, Object?>{
+      data: const <String, Object?>{
         'name': kDriveFolderName,
         'mimeType': 'application/vnd.google-apps.folder',
+        'appProperties': {'songbook_role': kDriveRoleFolder},
       },
       options: _authOptions(token, contentType: Headers.jsonContentType),
     );
     if (createResp.data is Map) {
       final id = (createResp.data! as Map)['id'] as String?;
-      if (id != null && id.isNotEmpty) return id;
+      if (id != null && id.isNotEmpty) {
+        await kv.write(_cachedFolderIdKey, id);
+        return id;
+      }
     }
     throw StateError('Could not create Songbook folder on Google Drive.');
+  }
+
+  /// Locates the unified `songbook-backup-v2.json` file regardless of moves or
+  /// renames using cached ID -> `appProperties` tag -> legacy folder/name lookup.
+  Future<DriveFileEntry?> findUnifiedBackupFile({
+    String filename = kDriveBackupFilename,
+  }) async {
+    final token = await _requireAccessToken();
+
+    // 1. Cached file ID
+    final cachedFileId = await kv.read(_cachedBackupFileIdKey);
+    if (cachedFileId != null && cachedFileId.isNotEmpty) {
+      final meta = await _fetchFileMeta(cachedFileId, token);
+      if (meta != null) return meta;
+    }
+
+    // 2. appProperties tag search anywhere in Drive
+    final taggedResp = await _dio.get<Object?>(
+      'https://www.googleapis.com/drive/v3/files',
+      queryParameters: const <String, Object?>{
+        'q':
+            "appProperties has { key='songbook_role' and value='$kDriveRoleUnifiedBackup' } and trashed = false",
+        'fields': 'files(id,name,modifiedTime,md5Checksum)',
+        'orderBy': 'modifiedTime desc',
+      },
+      options: _authOptions(token),
+    );
+    final tagged = _extractFiles(taggedResp.data)
+        .where((f) => f.mimeType != 'application/vnd.google-apps.folder')
+        .toList();
+    if (tagged.isNotEmpty) {
+      await kv.write(_cachedBackupFileIdKey, tagged.first.id);
+      return tagged.first;
+    }
+
+    // 3. Fallback inside Songbook/ folder by filename
+    final folderId = await findOrCreateSongbookFolder();
+    final listResp = await _dio.get<Object?>(
+      'https://www.googleapis.com/drive/v3/files',
+      queryParameters: <String, Object?>{
+        'q':
+            "'$folderId' in parents and name = '$filename' and trashed = false",
+        'fields': 'files(id,name,modifiedTime,md5Checksum)',
+        'orderBy': 'modifiedTime desc',
+      },
+      options: _authOptions(token),
+    );
+    final files = _extractFiles(listResp.data);
+    if (files.isEmpty) return null;
+    await kv.write(_cachedBackupFileIdKey, files.first.id);
+    return files.first;
   }
 
   Future<String> uploadBackupJson(
     String jsonContent, {
     String filename = kDriveBackupFilename,
   }) async {
-    final token = await _requireAccessToken();
-    final folderId = await findOrCreateSongbookFolder();
-
-    final existingResp = await _dio.get<Object?>(
-      'https://www.googleapis.com/drive/v3/files',
-      queryParameters: <String, Object?>{
-        'q':
-            "'$folderId' in parents and name = '$filename' and trashed = false",
-        'fields': 'files(id,name)',
-      },
-      options: _authOptions(token),
+    final meta = await uploadBackupJsonWithMeta(
+      jsonContent,
+      filename: filename,
     );
-    final existing = _extractFiles(existingResp.data);
+    return meta.id;
+  }
 
-    if (existing.isNotEmpty) {
-      final fileId = existing.first.id;
-      await _dio.patch<Object?>(
-        'https://www.googleapis.com/upload/drive/v3/files/$fileId',
-        queryParameters: const <String, Object?>{'uploadType': 'media'},
+  Future<DriveFileEntry> uploadBackupJsonWithMeta(
+    String jsonContent, {
+    String filename = kDriveBackupFilename,
+  }) async {
+    final token = await _requireAccessToken();
+    final existing = await findUnifiedBackupFile(filename: filename);
+
+    if (existing != null) {
+      final patchResp = await _dio.patch<Object?>(
+        'https://www.googleapis.com/upload/drive/v3/files/${existing.id}',
+        queryParameters: const <String, Object?>{
+          'uploadType': 'media',
+          'fields': 'id,name,modifiedTime,md5Checksum',
+        },
         data: jsonContent,
         options: _authOptions(token, contentType: 'application/json'),
       );
-      return fileId;
+      if (patchResp.data is Map) {
+        final updated = DriveFileEntry.fromJson(
+          (patchResp.data! as Map).map((k, v) => MapEntry(k.toString(), v)),
+        );
+        if (updated.id.isNotEmpty) {
+          await kv.write(_cachedBackupFileIdKey, updated.id);
+          return updated;
+        }
+      }
+      return existing;
     }
 
+    final folderId = await findOrCreateSongbookFolder();
     const boundary = 'songbook_drive_boundary_v2';
     final metadata = jsonEncode(<String, Object?>{
       'name': filename,
       'parents': [folderId],
       'mimeType': 'application/json',
+      'appProperties': const {'songbook_role': kDriveRoleUnifiedBackup},
     });
     final body =
         '--$boundary\r\n'
@@ -586,7 +1076,10 @@ class DriveBackupClient {
 
     final createResp = await _dio.post<Object?>(
       'https://www.googleapis.com/upload/drive/v3/files',
-      queryParameters: const <String, Object?>{'uploadType': 'multipart'},
+      queryParameters: const <String, Object?>{
+        'uploadType': 'multipart',
+        'fields': 'id,name,modifiedTime,md5Checksum',
+      },
       data: body,
       options: _authOptions(
         token,
@@ -594,29 +1087,23 @@ class DriveBackupClient {
       ),
     );
     if (createResp.data is Map) {
-      return ((createResp.data! as Map)['id'] as String?) ?? '';
+      final created = DriveFileEntry.fromJson(
+        (createResp.data! as Map).map((k, v) => MapEntry(k.toString(), v)),
+      );
+      if (created.id.isNotEmpty) {
+        await kv.write(_cachedBackupFileIdKey, created.id);
+      }
+      return created;
     }
-    return '';
+    return DriveFileEntry(id: '', name: filename);
   }
 
   Future<String?> downloadBackupJson({
     String filename = kDriveBackupFilename,
   }) async {
-    final token = await _requireAccessToken();
-    final folderId = await findOrCreateSongbookFolder();
-    final listResp = await _dio.get<Object?>(
-      'https://www.googleapis.com/drive/v3/files',
-      queryParameters: <String, Object?>{
-        'q':
-            "'$folderId' in parents and name = '$filename' and trashed = false",
-        'fields': 'files(id,name,modifiedTime)',
-        'orderBy': 'modifiedTime desc',
-      },
-      options: _authOptions(token),
-    );
-    final files = _extractFiles(listResp.data);
-    if (files.isEmpty) return null;
-    return readDriveFile(files.first.id);
+    final existing = await findUnifiedBackupFile(filename: filename);
+    if (existing == null) return null;
+    return readDriveFile(existing.id);
   }
 
   Future<List<DriveFileEntry>> listDriveSongs() async {
@@ -652,7 +1139,11 @@ class DriveBackupClient {
         responseType: ResponseType.plain,
       ),
     );
-    return resp.data?.toString() ?? '';
+    final data = resp.data;
+    if (data == null) return '';
+    if (data is String) return data;
+    if (data is Map || data is List) return jsonEncode(data);
+    return data.toString();
   }
 
   Future<void> saveDriveFileInPlace(String fileId, String content) async {
@@ -724,5 +1215,8 @@ final portableBackupServiceProvider = Provider<PortableBackupService>((ref) {
 });
 
 final driveBackupClientProvider = Provider<DriveBackupClient>((ref) {
-  return DriveBackupClient(kv: ref.watch(secureKvStoreProvider));
+  return DriveBackupClient(
+    kv: ref.watch(secureKvStoreProvider),
+    apiDio: ref.watch(songbookDioProvider),
+  );
 });

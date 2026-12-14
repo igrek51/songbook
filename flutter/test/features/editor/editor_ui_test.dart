@@ -63,8 +63,9 @@ void main() {
       expect(find.textContaining('CrossTrack'), findsOneWidget);
       await tester.tap(find.textContaining('CrossTrack'));
       await tester.pumpAndSettle();
-      expect(find.text('Start CrossTrack session'), findsOneWidget);
-      Navigator.of(tester.element(find.text('Start CrossTrack session'))).pop();
+      expect(find.text('Google Drive Sync (Recommended)'), findsOneWidget);
+      expect(find.text('Start 24h guest session'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Start 24h guest session'))).pop();
       await tester.pumpAndSettle();
 
       // 2. Create a folder in file-manager My Songs view and drill into it.

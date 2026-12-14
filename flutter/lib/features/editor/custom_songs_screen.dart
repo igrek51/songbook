@@ -34,6 +34,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   static const _uuid = Uuid();
   String? _openFolder;
   String? _crossTrackSessionId;
+  bool _driveSignedIn = false;
   String? _handledCrossTrackLink;
 
   @override
@@ -59,6 +60,15 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
       return;
     }
     if (!mounted) return;
+    final driveSignedIn = await ref.read(driveBackupClientProvider).isSignedIn();
+    if (mounted && driveSignedIn != _driveSignedIn) {
+      setState(() => _driveSignedIn = driveSignedIn);
+    }
+    if (driveSignedIn) {
+      unawaited(
+        ref.read(libraryControllerProvider.notifier).syncDriveIfAutoEnabled(),
+      );
+    }
     final keepInSync =
         ref.read(libraryControllerProvider).settings.keepCustomSongsInSync;
     if (keepInSync) {
@@ -103,8 +113,36 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
 
   Future<void> _refreshCrossTrackBadge() async {
     final id = await ref.read(crossTrackServiceProvider).getActiveSessionId();
+    final driveSignedIn = await ref.read(driveBackupClientProvider).isSignedIn();
     if (!mounted) return;
-    setState(() => _crossTrackSessionId = id);
+    setState(() {
+      _crossTrackSessionId = id;
+      _driveSignedIn = driveSignedIn;
+    });
+  }
+
+  Future<void> _triggerImmediateDriveSync() async {
+    try {
+      final result = await ref
+          .read(libraryControllerProvider.notifier)
+          .syncWithDriveNow(forcePull: true);
+      if (!mounted || result == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.upToDate
+                ? 'Google Drive is up to date (${result.customSongsCount} songs)'
+                : 'Synced with Google Drive (${result.customSongsCount} songs)',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Drive sync failed: $e')),
+        );
+      }
+    }
   }
 
   List<CustomSong> _sortSongs(
@@ -513,7 +551,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
 
     final body = Column(
       children: [
-        // Compact CrossTrack status bar at top of My Songs
+        // Compact CrossTrack & Google Drive Sync status bar at top of My Songs
         Material(
           color: colorScheme.surfaceContainerLow,
           child: InkWell(
@@ -522,22 +560,26 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
               await _refreshCrossTrackBadge();
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               child: Row(
                 children: [
                   Icon(
-                    Icons.sync_alt,
+                    _driveSignedIn ? Icons.add_to_drive : Icons.sync_alt,
                     size: 18,
-                    color: _crossTrackSessionId != null
+                    color: (_driveSignedIn || _crossTrackSessionId != null)
                         ? colorScheme.primary
                         : colorScheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      _crossTrackSessionId != null
-                          ? 'CrossTrack active · tap to sync across devices'
-                          : 'CrossTrack · edit across devices (24h sync)',
+                      _driveSignedIn
+                          ? (library.isDriveSyncing
+                                ? 'Syncing custom songs with Google Drive...'
+                                : 'Google Drive Sync active · tap for options')
+                          : (_crossTrackSessionId != null
+                                ? 'CrossTrack guest active · tap to sync'
+                                : 'CrossTrack · sync across devices'),
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),
@@ -545,11 +587,30 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  Icon(
-                    Icons.chevron_right,
-                    size: 18,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+                  if (_driveSignedIn)
+                    TextButton.icon(
+                      onPressed: library.isDriveSyncing
+                          ? null
+                          : () => unawaited(_triggerImmediateDriveSync()),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: library.isDriveSyncing
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.sync, size: 16),
+                      label: const Text('Sync now'),
+                    )
+                  else
+                    Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                 ],
               ),
             ),

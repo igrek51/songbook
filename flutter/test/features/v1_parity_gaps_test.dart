@@ -215,6 +215,11 @@ ET
           });
         }
         if (opts.uri.path.contains('/drive/v3/files') && opts.method == 'GET') {
+          final q = (opts.queryParameters['q'] ?? '').toString();
+          if (q.contains(kDriveRoleUnifiedBackup) ||
+              q.contains(kDriveBackupFilename)) {
+            return (200, {'files': <Object?>[]});
+          }
           return (200, {
             'files': [
               {'id': 'folder-1', 'name': 'Songbook'},
