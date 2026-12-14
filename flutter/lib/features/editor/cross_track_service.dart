@@ -264,7 +264,8 @@ CrossTrackReconciliation reconcileCrossTrack({
         merged.add(local);
         if (localAliveTs > remoteAliveTs ||
             local.content != remote.content ||
-            local.title != remote.title) {
+            local.title != remote.title ||
+            (local.artist ?? '').trim() != (remote.artist ?? '').trim()) {
           pushed++;
           needsPush = true;
         }
@@ -404,7 +405,15 @@ class CrossTrackService {
         );
         return _asMap(resp.data);
       });
-      latestHash = (pushResp['current_hash'] as String?) ?? latestHash;
+      latestHash = (pushResp['current_hash'] as String?) ?? '';
+      if (latestHash.isEmpty) {
+        try {
+          final freshHeader = await fetchHeader(sessionId);
+          latestHash = freshHeader.sessionHash;
+        } catch (_) {
+          latestHash = payload.currentHash;
+        }
+      }
     }
 
     await userStore.saveCrossTrackSyncState(

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../../core/api/api_exception.dart';
 import '../../core/models/models.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
@@ -231,6 +232,22 @@ class CastController extends Notifier<CastUiState> {
       final session = await ref.read(castServiceProvider).getSession(shortId);
       if (state.shortId == shortId) {
         state = state.copyWith(session: session, clearError: true);
+      }
+    } on ApiException catch (e) {
+      if (state.shortId == shortId) {
+        if (e.statusCode == 404) {
+          _refreshQueued = false;
+          _teardownTransport();
+          state = state.copyWith(
+            status: CastConnectionStatus.disconnected,
+            clearRoom: true,
+            clearSession: true,
+            reconnectAttempts: 0,
+            error: 'This SongCast room has ended or expired.',
+          );
+        } else {
+          state = state.copyWith(error: 'Sync warning: $e');
+        }
       }
     } catch (e) {
       if (state.shortId == shortId) {

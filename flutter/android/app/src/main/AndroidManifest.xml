@@ -26,6 +26,11 @@
             <meta-data
                 android:name="io.flutter.embedding.android.NormalTheme"
                 android:resource="@style/NormalTheme" />
+            <!-- Route App Links solely through MainActivity + parseSongbookDeepLink
+                 to prevent double navigation with Flutter's default deep link handler. -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
 
             <!-- Standard launcher + Android TV Leanback launcher -->
             <intent-filter>

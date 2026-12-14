@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../../core/storage/debounced_saver.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../platform/platform_bridge.dart';
 import '../cast/cast_controller.dart';
@@ -50,6 +51,8 @@ class SongPreviewScreen extends ConsumerStatefulWidget {
 class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   final LyricsCanvasController _canvasController = LyricsCanvasController();
   late final AutoscrollController _autoscrollController;
+  late final LibraryController _libraryController;
+  late final DebouncedSaver<double> _fontSizeSaver;
   final FocusNode _keyboardFocusNode = FocusNode();
   StreamSubscription<PlatformEvent>? _platformEventSub;
   PlatformBridge? _platformBridge;
@@ -65,6 +68,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   double _lastAppliedCastScrollStart = -1;
   String? _hudMessage;
   bool _autostartTriggered = false;
+  double? _liveFontSize;
+  double? _lastSettingsFontSize;
+  late AppSettings _latestSettings;
 
   SongRef get _songRef =>
       SongRef(songId: widget.songId, isCustom: widget.isCustom);
@@ -72,7 +78,23 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   @override
   void initState() {
     super.initState();
+    _libraryController = ref.read(libraryControllerProvider.notifier);
     final settings = ref.read(libraryControllerProvider).settings;
+    _latestSettings = settings;
+    _lastSettingsFontSize = settings.fontSize;
+    _fontSizeSaver = DebouncedSaver<double>(
+      delay: const Duration(milliseconds: 350),
+      onSave: (nextSize) async {
+        final current = mounted
+            ? ref.read(libraryControllerProvider).settings
+            : _latestSettings;
+        if ((current.fontSize - nextSize).abs() < 0.05) return;
+        await _libraryController.updateSettings(
+          current.copyWith(fontSize: nextSize),
+        );
+      },
+      onError: (_, _) {},
+    );
     if (widget.isCastLive) {
       _activePanel = _DockedPanel.cast;
     }
@@ -87,6 +109,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       onSpeedChanged: _handleAutoscrollSpeedChanged,
     );
     _autoscrollController.addListener(_syncEyeFocusToCanvas);
+    _canvasController.addListener(_onCanvasChanged);
     if (!widget.isCastLive) {
       unawaited(_loadSongTweaks());
     }
@@ -241,6 +264,28 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   void _syncEyeFocusToCanvas() {
     _canvasController.setEyeFocusLines(_autoscrollController.eyeFocusLines);
+  }
+
+  void _onCanvasChanged() {
+    if (_autoscrollController.isRunning) {
+      _broadcastPresenterScroll();
+    }
+  }
+
+  void _broadcastPresenterScroll() {
+    if (!mounted || _canvasController.lineHeightPx <= 0) return;
+    final cast = ref.read(castControllerProvider);
+    if (!cast.isPresenter) return;
+    final startLines =
+        _canvasController.scrollY / _canvasController.lineHeightPx;
+    final visibleLines =
+        _canvasController.viewportHeightPx / _canvasController.lineHeightPx;
+    ref
+        .read(castControllerProvider.notifier)
+        .broadcastScrollThrottled(
+          viewStartLines: startLines,
+          viewEndLines: startLines + visibleLines,
+        );
   }
 
   Future<void> _loadSongTweaks() async {
@@ -479,6 +524,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       unawaited(bridge.setMediaButtonIntercept(false));
     }
     _autoscrollController.removeListener(_syncEyeFocusToCanvas);
+    _canvasController.removeListener(_onCanvasChanged);
+    unawaited(_fontSizeSaver.dispose(flushPending: true));
     _autoscrollController.dispose();
     _canvasController.dispose();
     _keyboardFocusNode.dispose();
@@ -490,6 +537,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final library = ref.watch(libraryControllerProvider);
     final cast = ref.watch(castControllerProvider);
     final settings = library.settings;
+    _latestSettings = settings;
+    if (_lastSettingsFontSize != settings.fontSize) {
+      _lastSettingsFontSize = settings.fontSize;
+      if (!_fontSizeSaver.hasPending) {
+        _liveFontSize = null;
+      }
+    }
 
     // Keep autoscroll toggles synced with live settings.
     _autoscrollController.autoSpeedAdjustment =
@@ -780,6 +834,17 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     onSelected: (idx) {
                       setState(() => _selectedVersionIndex = idx);
                       _canvasController.resetScroll();
+                      if (cast.isPresenter) {
+                        unawaited(
+                          ref
+                              .read(castControllerProvider.notifier)
+                              .presentSongItem(
+                                item,
+                                version: versions[idx],
+                                transposition: _transposition,
+                              ),
+                        );
+                      }
                     },
                   ),
                 if (!_isFullscreen &&
@@ -795,19 +860,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     targetNotation: settings.chordsNotation,
                     displayStyle: settings.chordsDisplayStyle,
                     fontFamily: settings.fontFamily,
-                    fontSize: settings.fontSize,
+                    fontSize: _liveFontSize ?? settings.fontSize,
                     transposition: _transposition,
                     forceSharps: settings.forceSharpNotes,
                     horizontalScroll: settings.horizontalScroll,
                     showEyeFocus: settings.autoscrollShowEyeFocus,
                     onFontSizeChanged: (nextSize) {
-                      unawaited(
-                        ref
-                            .read(libraryControllerProvider.notifier)
-                            .updateSettings(
-                              settings.copyWith(fontSize: nextSize),
-                            ),
-                      );
+                      setState(() => _liveFontSize = nextSize);
+                      _fontSizeSaver.schedule(nextSize);
                     },
                     onChordTap: (chordName) {
                       if (_autoscrollController.isRunning) {
@@ -823,21 +883,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     onCanvasDoubleTap: _toggleAutoscrollWithHud,
                     onManualScrollLines: (delta) {
                       _autoscrollController.onManualScroll(delta);
-                      if (cast.isPresenter &&
-                          _canvasController.lineHeightPx > 0) {
-                        final startLines =
-                            _canvasController.scrollY /
-                            _canvasController.lineHeightPx;
-                        final visibleLines =
-                            _canvasController.viewportHeightPx /
-                            _canvasController.lineHeightPx;
-                        ref
-                            .read(castControllerProvider.notifier)
-                            .broadcastScrollThrottled(
-                              viewStartLines: startLines,
-                              viewEndLines: startLines + visibleLines,
-                            );
-                      }
+                      _broadcastPresenterScroll();
                     },
                     onHorizontalFling: settings.swipeToRandomizeAgain
                         ? (_) => _openAnotherRandomSong(item.ref)

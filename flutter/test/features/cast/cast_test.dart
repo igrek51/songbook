@@ -356,4 +356,70 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Jam Queue'), findsOneWidget);
   });
+
+  test('CastController disconnects cleanly on 404 expired room without looping', () async {
+    final db = SongbookDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    var roomExpired = false;
+    final wsController = StreamController<Object?>.broadcast();
+    addTearDown(wsController.close);
+
+    final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+    dio.httpClientAdapter = _MockCastAdapter((opts) async {
+      if (opts.path == '/cast/776655/join') {
+        return (200, {
+          'short_id': '776655',
+          'public_member_id': 'guest-404',
+          'member_name': 'Guest',
+          'rejoined': false,
+        });
+      }
+      if (opts.path == '/cast/776655') {
+        if (roomExpired) {
+          return (404, {'code': 'not_found', 'detail': 'Room expired'});
+        }
+        return (200, {
+          'short_id': '776655',
+          'create_timestamp': 1700000000,
+          'update_timestamp': 1700000001,
+          'ttl': 3600,
+          'members': [
+            {'public_member_id': 'guest-404', 'name': 'Guest', 'type': 'guest'},
+          ],
+          'song': null,
+          'playlist': null,
+          'scroll': null,
+          'chat_messages': <Object?>[],
+          'song_transposition': 0,
+        });
+      }
+      throw StateError('Unexpected ${opts.path}');
+    });
+
+    final castService = CastService(
+      dio: dio,
+      webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        songbookDatabaseProvider.overrideWithValue(db),
+        secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+        castServiceProvider.overrideWithValue(castService),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final controller = container.read(castControllerProvider.notifier);
+    await controller.joinRoom('776655');
+    expect(container.read(castControllerProvider).isInRoom, isTrue);
+
+    roomExpired = true;
+    await controller.refreshSession();
+
+    final state = container.read(castControllerProvider);
+    expect(state.isInRoom, isFalse);
+    expect(state.status, CastConnectionStatus.disconnected);
+    expect(state.error, 'This SongCast room has ended or expired.');
+  });
 }

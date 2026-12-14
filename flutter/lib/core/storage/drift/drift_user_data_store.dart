@@ -91,8 +91,15 @@ class DriftUserDataStore implements UserDataStore {
       )..where((t) => t.storageKey.equals(ref.storageKey))).go();
       return;
     }
-    final existing = await getFavourites();
-    final nextOrder = existing.length;
+    final existingRows = await _db.select(_db.favouritesTable).get();
+    final existing = existingRows
+        .where((r) => r.storageKey == ref.storageKey)
+        .firstOrNull;
+    final maxOrder = existingRows.fold<int>(
+      -1,
+      (maxVal, row) => row.sortOrder > maxVal ? row.sortOrder : maxVal,
+    );
+    final nextOrder = existing?.sortOrder ?? (maxOrder + 1);
     await _db
         .into(_db.favouritesTable)
         .insertOnConflictUpdate(
@@ -123,11 +130,13 @@ class DriftUserDataStore implements UserDataStore {
 
   @override
   Future<void> upsertPlaylist(Playlist playlist) async {
-    final existing = await (_db.select(
-      _db.playlistsTable,
-    )..where((t) => t.id.equals(playlist.id))).getSingleOrNull();
-    final sortOrder =
-        existing?.sortOrder ?? (await _db.select(_db.playlistsTable).get()).length;
+    final allRows = await _db.select(_db.playlistsTable).get();
+    final existing = allRows.where((r) => r.id == playlist.id).firstOrNull;
+    final maxOrder = allRows.fold<int>(
+      -1,
+      (maxVal, row) => row.sortOrder > maxVal ? row.sortOrder : maxVal,
+    );
+    final sortOrder = existing?.sortOrder ?? (maxOrder + 1);
     await _db
         .into(_db.playlistsTable)
         .insertOnConflictUpdate(

@@ -113,7 +113,7 @@ class FeedbackThreadSummary {
       category: (json['category'] as String?) ?? 'feedback',
       status: (json['status'] as String?) ?? 'open',
       createdAt: _parseIsoDate(json['created_at']),
-      updatedAt: _parseIsoDate(json['updated_at']),
+      updatedAt: _parseIsoDate(json['last_message_at'] ?? json['updated_at']),
       unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
       lastMessagePreview: json['last_message_preview'] as String?,
     );
@@ -152,7 +152,7 @@ class FeedbackThread {
       category: (json['category'] as String?) ?? 'feedback',
       status: (json['status'] as String?) ?? 'open',
       createdAt: _parseIsoDate(json['created_at']),
-      updatedAt: _parseIsoDate(json['updated_at']),
+      updatedAt: _parseIsoDate(json['last_message_at'] ?? json['updated_at']),
       unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
       messages: [
         for (final item in rawMessages)
@@ -248,7 +248,7 @@ class SongProposal {
       approvedSongId: json['approved_song_id'] as String?,
       reviewerNote: json['reviewer_note'] as String?,
       appVersion: json['app_version'] as String?,
-      createdAt: _parseIsoDate(json['created_at']),
+      createdAt: _parseIsoDate(json['submitted_at'] ?? json['created_at']),
       updatedAt: _parseIsoDate(json['updated_at']),
     );
   }

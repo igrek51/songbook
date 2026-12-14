@@ -172,6 +172,29 @@ void main() {
       expect(proposal.isPending, isTrue);
       expect(calls, contains('POST /proposals'));
     });
+
+    test('parses API v2 last_message_at and submitted_at timestamps', () {
+      final thread = FeedbackThreadSummary.fromJson({
+        'id': 'th-ts',
+        'subject': 'Timing',
+        'category': 'feedback',
+        'status': 'open',
+        'created_at': '2026-12-01T10:00:00Z',
+        'last_message_at': '2026-12-05T15:30:00Z',
+        'unread_count': 1,
+      });
+      expect(thread.updatedAt, DateTime.utc(2026, 12, 5, 15, 30));
+
+      final proposal = SongProposal.fromJson({
+        'id': 'prop-ts',
+        'title': 'Test Song',
+        'artist': 'Test Artist',
+        'content': '[G]Test',
+        'status': 'proposed',
+        'submitted_at': '2026-12-06T08:15:00Z',
+      });
+      expect(proposal.createdAt, DateTime.utc(2026, 12, 6, 8, 15));
+    });
   });
 
   group('FeedbackInboxScreen UI', () {

@@ -124,6 +124,36 @@ void main() {
       expect(result.nextTrash['song-deleted-remotely'], 1800);
       expect(result.needsPush, isTrue);
     });
+
+    test('triggers push when only artist changes at equal timestamp', () {
+      final result = reconcileCrossTrack(
+        localSongs: [
+          CustomSong(
+            id: 'song-1',
+            title: 'Same Title',
+            artist: 'Corrected Artist',
+            content: '[G]Same lyrics',
+            updateTimeMs: 2000 * 1000,
+          ),
+        ],
+        remoteSongs: const [
+          CrossTrackRemoteSong(
+            id: 'song-1',
+            updateTimestampSec: 2000,
+            title: 'Same Title',
+            artist: 'Old Artist',
+            content: '[G]Same lyrics',
+            chordsNotationId: 3,
+          ),
+        ],
+        localTrash: const {},
+        remoteDeleted: const {},
+      );
+
+      expect(result.needsPush, isTrue);
+      expect(result.pushedCount, 1);
+      expect(result.mergedSongs.single.artist, 'Corrected Artist');
+    });
   });
 
   group('CrossTrackService HTTP sync', () {
@@ -180,6 +210,64 @@ void main() {
       expect(
         (await userStore.getCrossTrackSyncState()).lastRemoteHash,
         'hash-after-push',
+      );
+    });
+
+    test('fetches fresh header session_hash when push returns empty body', () async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final userStore = DriftUserDataStore(db);
+
+      await userStore.upsertCustomSong(
+        CustomSong(
+          id: 'local-2',
+          title: 'Acoustic Drift',
+          content: '[C]Drifting',
+          updateTimeMs: 1700000100000,
+          chordsNotation: ChordsNotation.english,
+        ),
+      );
+
+      String? savedSession = 'sess-1';
+      var headerCalls = 0;
+
+      final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+      dio.httpClientAdapter = _MockEditorAdapter((opts) async {
+        if (opts.path == '/editor/session/sess-1/header') {
+          headerCalls++;
+          return (200, {
+            'session_id': 'sess-1',
+            'session_hash': headerCalls == 1 ? 'hash-before' : 'hash-from-header',
+            'deleted_songs': <Object?>[],
+          });
+        }
+        if (opts.path == '/editor/session/sess-1' && opts.method == 'GET') {
+          return (200, {
+            'id': 'sess-1',
+            'current_hash': 'hash-before',
+            'songs': <Object?>[],
+          });
+        }
+        if (opts.path == '/editor/session/sess-1/push') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected request: ${opts.method} ${opts.path}');
+      });
+
+      final service = CrossTrackService(
+        dio: dio,
+        userStore: userStore,
+        getDeviceId: () async => 'dev-123',
+        readSavedSessionId: () async => savedSession,
+        writeSavedSessionId: (id) async => savedSession = id,
+      );
+
+      final result = await service.syncNow();
+      expect(result.pushedCount, 1);
+      expect(headerCalls, 2);
+      expect(
+        (await userStore.getCrossTrackSyncState()).lastRemoteHash,
+        'hash-from-header',
       );
     });
   });

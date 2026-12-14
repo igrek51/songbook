@@ -144,6 +144,11 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
             SongCastScreen(roomCode: state.pathParameters['shortId']),
       ),
       GoRoute(
+        path: '/ui/cast/:shortId/spectate',
+        redirect: (_, state) =>
+            '${AppRoutes.cast}/${state.pathParameters['shortId'] ?? ''}',
+      ),
+      GoRoute(
         path: '${AppRoutes.share}/:shortId',
         builder: (context, state) => SharedResourceScreen(
           shortId: Uri.decodeComponent(state.pathParameters['shortId'] ?? ''),

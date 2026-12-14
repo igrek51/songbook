@@ -28,6 +28,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _chatController = TextEditingController();
   bool _autoJoinTriggered = false;
+  String? _lastAutoOpenedSongKey;
 
   @override
   void initState() {
@@ -71,6 +72,26 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<CastUiState>(castControllerProvider, (prev, next) {
+      if (!next.isInRoom) {
+        _lastAutoOpenedSongKey = null;
+        return;
+      }
+      final song = next.session?.song;
+      if (next.isSpectator && next.autoOpenSong && song != null) {
+        final songKey = '${next.shortId}:${song.id}:${song.title}';
+        if (_lastAutoOpenedSongKey != songKey) {
+          _lastAutoOpenedSongKey = songKey;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                (ModalRoute.of(context)?.isCurrent ?? false)) {
+              unawaited(context.push('${AppRoutes.song}/cast/live'));
+            }
+          });
+        }
+      }
+    });
+
     final cast = ref.watch(castControllerProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
