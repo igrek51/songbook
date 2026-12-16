@@ -1,8 +1,53 @@
-# Songbook v2 — Implementation Plan
+# Songbook v2 - Implementation Plan
 
-> **Status:** Approved Plan v2 (all decisions confirmed in [Section 7](#7-confirmed-decisions))
-> **Scope:** Flutter rewrite in `flutter/`, integration with `songbook-api` v2 (`https://songbook.igrek.dev/api/v2`), PWA deployment at `https://songbook.igrek.dev/app/`, v1 → v2 user data migration, cleanup/debloating, and new v2 features.
+> **Status:** Core Implementation Complete (Phases 0-9 + v1 Parity + Unified Drive Sync Done; Phase 10 Cutover & Google OAuth Setup Pending)
+> **Scope:** Flutter rewrite in `flutter/`, integration with `songbook-api` v2 (`https://songbook.igrek.dev/api/v2`), PWA deployment at `https://songbook.igrek.dev/app/`, v1 -> v2 user data migration, cleanup/debloating, and new v2 features.
 > **Design Principle:** Prioritize minimalism, low maintenance, zero proprietary lock-in (F-Droid friendly), fast agent/human verifiability (Web + Linux + unit/golden tests first), and clear, natural UI copy & modern Material 3 UX.
+
+---
+
+## 0. Current Status: Done vs Left to Do
+
+### Done
+- [x] **Phase 0 - Foundation, Tooling & App Shell:** `flutter/` project (`dev.igrek.songbook`), bundled FOSS fonts (`Roboto`, `RobotoMono`, `NotoSerif`), `AGENTS.md`, `Makefile` (`fl-*` targets), GitHub Actions CI, Linux 450x800 dev window (`Ctrl+Shift+W`), screenshot & golden test harness, responsive Material 3 shell (5 tabs + drawer, Dark/Light/AMOLED Pure Black themes).
+- [x] **Phase 1 - Data Layer, Persistence & v1 Migration:** Drift SQLite/WASM `CatalogStore` & `UserDataStore`, debounced safe writes, `SecureKvStore` device identity (`X-Songbook-Device-Id`), `LegacyV1Migrator` + AES/GZIP `.bak` decoder + synthetic v1 fixture tests, automatic one-time Android v1 directory startup migration (`LegacyV1AutoMigrator`).
+- [x] **Phase 2 - API v2 Client & Offline Catalog Sync:** `Dio` API v2 client with error handling (`410`, `429`), bundled gzipped offline seed (`assets/seed/catalog.json.gz`), incremental revision-cursor sync + silent startup background sync, legacy numeric public ID -> UUID remapping.
+- [x] **Phase 3 - Pure-Dart Chord Engine & Tabs:** 6 chord notations, parser, transposer, key detector, notation converter, all 5 display styles, word/double-line wrapper, `{section:tab}` / `{sot}` monospace non-wrapping guitar tabs.
+- [x] **Phase 4 - Catalog Discovery, Library & Playlists:** `Top` (with Continue last song bar), `Search` (diacritics, relevance, lyrics, tabs/strumming/language/key/tag filters), `Artists` (M2M grouping + count pills), `Latest`, `Favourites`, `History`, `Playlists` (playlist & song drag-and-drop reorder, fill screen), Random Song, Song Info (with YouTube search link).
+- [x] **Phase 5 - Song Preview, Autoscroll, Vector Diagrams & Strumming:** `CustomPainter` canvas with pinch-to-zoom (debounced persistence), horizontal swipe (playlist prev/next or random), fullscreen, customizable top bar, multi-version switcher, titled docked Transpose/Autoscroll/SongCast panels, Quick Settings modal, 5-state eye-focus autoscroll (`autoscrollAutostart`, `autoscrollForwardNextSong`, per-song speed metadata), vector fretboard & piano diagrams, expanded 192-chord Ukulele & Mandolin tables, Chord Browser & interactive Guitar/Ukulele/Mandolin Chord Detector, strumming pattern bar with Web Audio + Android `AudioTrack` synthesized tones.
+- [x] **Phase 6 - Custom Songs, Editor, PDF Import, AI Helper & Unified CrossTrack:** Folder file-manager, 10-snapshot rolling local version history with diff & restore, Song Editor (manual-typing Undo/Redo, metadata dirty tracking, artist autocomplete, all 11 chord tools, `[` splitter, `<`/`>` cursor buttons, live preview/desktop split-pane, `PopScope` guard), pure-Dart PDF text extractor + `.txt`/`.cho`/`.chordpro`/`.json` import & `.txt` file export, interactive "Every Breath You Take" tutorial, AI Helper (Smart Prompt Builder + BYOK Gemini), unified Google Drive per-song LWW CRDT sync with tombstones (`localTrash`, `deletedPlaylists`, `deletedFavourites`), debounced auto-sync, inline "Sync now", plus optional 24h Guest Code Sync (`/api/v2/editor` + `?crosstrack=` deep-link).
+- [x] **Phase 7 - Sharing, SongCast v2 & Slides Mode:** Unified 30-day `/api/v2/shares` for songs & playlists + native Android/Web share sheet + legacy `/song?d=` decoder, raw WebSocket SongCast v2 with backoff/heartbeat/resync/404 handling, shared playlist queue, member chips + Promote to Presenter, `/cast/rejoin`, foreground lifecycle resync, Account nickname default, and full Presenter/Spectator Slides mode (`SLIDES_1/2/4/8`).
+- [x] **Phase 8 - Account, Feedback Inbox, Proposals, Backups, Settings, Admin & i18n:** Device account nickname & GDPR delete, 2-way Feedback Inbox with startup unread badge, My Proposals with line diff, Portable JSON + v1 `.bak` + SAF/Linux local folder auto-backup, Google Drive OAuth2 PKCE + `appProperties`-tagged folder/file discovery + Live Drive `.txt` Song Editor, searchable 6-category Settings (`homeScreen`, `trimWhitespaces`, `swipeToRandomizeAgain`, `appLanguage`), English & Polish UI localization (`AppStrings` + `flutter_localizations` + first-run locale chord notation), hidden-until-signed-in 3-tab Admin Panel (full catalog song editor/delete, context-menu shortcut, feedback status filters), safe `SecretCommander` + in-memory `logs` viewer, About Changelog link.
+- [x] **Phase 9 - Platform Hooks, PWA, Android TV & F-Droid Prep:** Zero-plugin Kotlin `MainActivity.kt` (Wake lock, Volume Up/Down, Headset `MediaSession`, App Links, SAF folder, file open/save, `ACTION_SEND`, `ACTION_VIEW`, `AudioTrack` strumming), Web Wake Lock / Blob I/O / non-persistent storage reminder banner, Android TV `LEANBACK_LAUNCHER` + banner, Desktop/Web/TV keyboard shortcuts + `?` cheatsheet, adaptive/monochrome Android launcher icon, Fastlane `en-US` + `pl-PL` metadata + 6 screenshots + `make fl-fdroid-check`, and `make fl-web-sync-api`.
+- [x] **MVP Backend Additions (`songbook-api`):** `B0` (`/app/` static PWA mount + `/.well-known/assetlinks.json`), `B1` (`/c/{short_id}` room redirect + WebSocket cross-thread safety fix), `B2` (`send_slack_digest` daily Slack digest command), and `B6` (stateless `/api/v2/drive/oauth/{config,exchange,refresh}` OAuth proxy).
+- [x] **Automated Test Suites:** 139 Flutter unit/widget/golden tests passing, 72 backend pytest tests passing, `dart analyze --fatal-infos` clean, F-Droid compliance check passing.
+
+### Left to Do
+- [ ] **Deploy Latest Updates (API + Web PWA + Android APK):**
+  - Run `make fl-web-sync-api` and `make -C ../songbook-api deploy` to ship the latest Flutter parity features, EN/PL localization, Slides mode, PDF import, unified Drive sync, and `/api/v2/drive/oauth/*` endpoints to `https://songbook.igrek.dev/app/` (keeping `/ui/` and existing database untouched).
+  - Install updated release APK on test Android device (`make fl-android-run`) for manual verification.
+- [ ] **Google Cloud OAuth 2.0 Client Setup (Activate Live Google Drive Sync):**
+  - Configure Google Cloud Console OAuth Consent Screen with `https://www.googleapis.com/auth/drive.file` (non-sensitive scope, no paid CASA audit needed), homepage `https://songbook.igrek.dev`, and privacy policy URL; publish from *Testing* to **Production** (so refresh tokens do not expire after 7 days).
+  - Create a **Web application** OAuth 2.0 Client ID with authorized redirect URIs: `https://songbook.igrek.dev/app/` (plus `http://127.0.0.1` / `http://localhost` for Linux desktop dev).
+  - Set `GOOGLE_DRIVE_CLIENT_ID` and `GOOGLE_DRIVE_CLIENT_SECRET` in `songbook-api`'s environment on production server and recreate the container.
+  - Smoke-test Google Drive sign-in, debounced auto-sync, "Sync now", folder move/rename resilience, and Live Drive `.txt` editing across Web PWA and Android.
+- [ ] **Production Admin & Operations Setup:**
+  - Create scoped production admin token on production server (`manage.py create_admin_token`).
+  - Optionally configure `SLACK_WEBHOOK_URL` and schedule daily evening `send_slack_digest` cron job on production server.
+- [ ] **Phase 10.1 - Real Production v1 Migration Rehearsal:**
+  - Run automated + manual migration checks against real user Android v1 `songbook-backup-*.bak` and `device.1.json` files, and verify side-by-side on Android before replacing v1.
+- [ ] **Phase 10.2 - Package Switch, Play Store & F-Droid Release:**
+  - Switch Android `applicationId` from `dev.igrek.songbook` to `igrek.songbook` (signed with existing release keystore for seamless Play Store upgrade).
+  - Update Google Play Console declarations (**No ads**, **No in-app purchases**, updated Data Safety form with zero Crashlytics/Analytics).
+  - Submit F-Droid build recipe (`fdroiddata`) using prepared `fastlane/metadata/android/` and `scripts/fdroid_check.py`.
+- [ ] **Phase 10.3 - Legacy UI & Backend Decommissioning:**
+  - Once Flutter PWA & Android v2 adoption stabilizes, remove legacy React `/ui/*` editor/cast templates from `songbook-api` and decommission `chords.igrek.dev`, `antechamber.igrek.dev`, and `feedback.igrek.dev`.
+- [ ] **Post-MVP Roadmap (Deferred / Optional):**
+  - `B3` Public Incubator & proposal remarks/comments.
+  - `B4` Top Uploaders leaderboard.
+  - `B5` Community Top Songs voting + admin `rank_modifier`.
+  - `B8` Songs Portal (Web SSR/SEO pages at `/songs/{id}`).
+  - Optional UX extras: "My Shares" revocation list UI, Android `ACTION_SEND` / `.txt` `ACTION_VIEW` intent filters, Linux desktop file chooser dialog.
 
 ---
 
@@ -144,7 +189,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 0 — Foundation, Tooling & Agent Ergonomics
+### Phase 0 — Foundation, Tooling & Agent Ergonomics [DONE]
 *Goal: Bootable minimal Flutter app on Web, Linux, and Android (`dev.igrek.songbook`), CI-ready, with screenshot & test harness.*
 
 - **0.1 Scaffold `flutter/` project & package config**
@@ -165,7 +210,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 1 — Data Layer, Persistence & v1 → v2 Data Migration *(Design First!)*
+### Phase 1 — Data Layer, Persistence & v1 → v2 Data Migration *(Design First!)* [DONE]
 *Goal: Zero-data-loss storage & migration verified against real Android v1 files before building feature UIs.*
 
 - **1.1 Core Domain Models & Storage Interfaces**
@@ -191,7 +236,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 2 — API v2 Client & Offline-First Catalog Sync
+### Phase 2 — API v2 Client & Offline-First Catalog Sync [DONE]
 *Goal: Full API v2 HTTP client, offline catalog seed, and incremental revision-cursor sync.*
 
 - **2.1 API v2 `Dio` Client & Error Handling**
@@ -213,7 +258,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 3 — Pure Dart Chord Engine & Tab Support
+### Phase 3 — Pure Dart Chord Engine & Tab Support [DONE]
 *Goal: 100% pure-Dart port of the chord engine, validated against all existing Android unit test cases + new guitar tab sections.*
 
 - **3.1 Chord Syntax, 6 Notations & Parser**
@@ -233,7 +278,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 4 — Catalog Discovery, Library & Playlists UI
+### Phase 4 — Catalog Discovery, Library & Playlists UI [DONE]
 *Goal: Complete song browsing experience with modern M3 bottom tabs, arbitrary language filtering, and multi-version support.*
 
 - **4.1 Bottom-Tab Discovery Screens (`Top`, `Search`, `Artists`, `Latest`)**
@@ -251,7 +296,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 5 — Song Preview, Autoscroll, Vector Chord Diagrams & Strumming
+### Phase 5 — Song Preview, Autoscroll, Vector Chord Diagrams & Strumming [DONE]
 *Goal: Best-in-class playing experience on touch, desktop mouse/keyboard, and tablets.*
 
 - **5.1 Song Preview Canvas (`CustomPainter`) & Gestures**
@@ -278,7 +323,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 6 — Custom Songs, Folders, Chord Editor, History & AI Helper
+### Phase 6 — Custom Songs, Folders, Chord Editor, History & AI Helper [DONE]
 *Goal: Full-featured custom song management, chord editing tools, local version history, and guided format compliance.*
 
 - **6.1 Custom Songs List with Folders & Local Version History**
@@ -308,7 +353,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 7 — Sharing, SongCast v2 & Deep Links
+### Phase 7 — Sharing, SongCast v2 & Deep Links [DONE]
 *Goal: Reliable raw-WebSocket SongCast with shared playlist queue, unified `/s/{short_id}` links, and room deep links.*
 
 - **7.1 Unified Sharing (`/api/v2/shares`) & Legacy Compatibility**
@@ -334,7 +379,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 8 — Account, Proposals (Incubator), Feedback Inbox, Backups & Admin
+### Phase 8 — Account, Proposals (Incubator), Feedback Inbox, Backups & Admin [DONE]
 *Goal: Complete user lifecycle, transparent user-accessible backups, two-way feedback, and clean admin tools.*
 
 - **8.1 Account Profile & Nickname**
@@ -377,7 +422,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 9 — Platform Polish: Android Native Hooks, PWA & Android TV
+### Phase 9 — Platform Polish: Android Native Hooks, PWA & Android TV [DONE]
 *Goal: Native Android hardware controls, production PWA polish, and TV D-pad ergonomics.*
 
 - **9.1 Android Native Kotlin Hooks (`flutter/android/`)**
@@ -398,7 +443,7 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 ---
 
-### Phase 10 — Release Cutover, F-Droid & Decommissioning
+### Phase 10 — Release Cutover, F-Droid & Decommissioning [IN PROGRESS]
 *Goal: Safe production cutover with zero user data loss.*
 
 - **10.1 Pre-Release Verification & Real Migration Rehearsal**
@@ -416,12 +461,13 @@ Each task has an explicit **Deliverable** and **Verification** step.
 
 The live `songbook-api` v2.2.0 covers core catalog, accounts, shares (30-day TTL kept as-is), cast, proposals, feedback, editor, and admin out of the box. Permanent personal backups/sync stay client-side (Drive/local), so no new persistent server sync tables are needed.
 
-### 5.1 In-Scope v2 MVP Backend Additions (alongside Phases 7–9)
-| # | Feature | Backend Change | Target Phase |
+### 5.1 In-Scope v2 MVP Backend Additions (Done)
+| # | Feature | Backend Change | Status |
 |---|---|---|---|
-| B0 | **PWA Static Mount & `/ui/*` Pointers** | Serve Flutter Web build at `https://songbook.igrek.dev/app/` (with SPA fallback for `/app/*`) and redirect/link applicable `/ui/*` routes (cast spectator, editor) to `/app/...` without deleting legacy UI yet. | Phase 9.2 |
-| B1 | **Cast Room Deep Link** | Add `GET /c/{short_id}` (HTML redirect to `songbook://songbook.igrek.dev/c/{short_id}` + `/app/cast/{short_id}` PWA fallback, matching `/s/{short_id}`) & update `/.well-known/assetlinks.json`. | Phase 7.3 |
-| B2 | **Feedback Slack Evening Digest** | Add optional `SLACK_WEBHOOK_URL` daily evening digest job listing new unread threads with direct admin links, replacing/complementing email. | Phase 8.2 |
+| B0 | **PWA Static Mount & `/ui/*` Pointers** | Serve Flutter Web build at `https://songbook.igrek.dev/app/` (with SPA fallback for `/app/*`), `/.well-known/assetlinks.json`, and redirect/link applicable `/ui/*` routes to `/app/...` while keeping legacy UI intact. | Done |
+| B1 | **Cast Room Deep Link** | Added `GET /c/{short_id}` redirect to `/app/#/cast/{short_id}`, updated `/.well-known/assetlinks.json`, and fixed `CastStreamer` cross-thread WebSocket queue delivery. | Done |
+| B2 | **Feedback Slack Evening Digest** | Added `send_slack_digest` management command with optional `SLACK_WEBHOOK_URL` listing unread feedback threads with direct admin links. | Done (needs prod env/cron) |
+| B6 | **Stateless Google Drive OAuth Proxy** | Added `GET /api/v2/drive/oauth/config`, `POST /api/v2/drive/oauth/exchange`, and `POST /api/v2/drive/oauth/refresh` holding `GOOGLE_DRIVE_CLIENT_ID` / `GOOGLE_DRIVE_CLIENT_SECRET` in env with zero DB storage so Web PWA, Android, and Linux obtain durable refresh tokens. | Done (needs Google OAuth Client + prod env) |
 
 ### 5.2 Post-MVP Backend Milestone (after core v2 parity ships)
 | # | Feature | Proposed Backend Change |
@@ -470,7 +516,7 @@ The live `songbook-api` v2.2.0 covers core catalog, accounts, shares (30-day TTL
 
 All architectural and scope decisions are locked:
 
-1. **Cross-Device Sync & Backups (Hybrid):** Use user-owned **Google Drive** (`Songbook/` folder via `drive.file` OAuth2) and **local SAF folder auto-backup** for permanent multi-device sync & backups with zero server storage; keep **`/api/v2/editor`** (24h TTL) for quick temporary cross-device editing.
+1. **Cross-Device Sync & Backups (Unified Google Drive + Local SAF + Optional 24h Guest Sync):** Unify Custom Songs CrossTrack sync and personal backups in a single user-owned Google Drive file (`Songbook/songbook-backup-v2.json` via `drive.file` scope + `appProperties` tags for move/rename resilience) with per-song Last-Write-Wins CRDT conflict resolution, deletion tombstones, debounced automatic sync, and immediate "Sync now" across Web/Android/Linux. Use a tiny stateless OAuth exchange/refresh endpoint on `songbook.igrek.dev` (`B6`, zero server DB storage) for durable refresh tokens, local SAF folder auto-backup for offline/F-Droid users, and keep `/api/v2/editor` optionally available as "Quick 24h Guest Sync" for no-Google or borrowed-PC editing.
 2. **Flutter Stack:** **`flutter_riverpod` + `go_router` + `drift`** (`drift_flutter` for SQLite on Android/Linux and WASM/IndexedDB on Web) + `dio` + `web_socket_channel`.
 3. **Share Link Expiry:** Keep **30 days** (no backend change needed).
 4. **Offline First-Launch Catalog Seed:** Bundle build-time gzipped JSON snapshot (`flutter/assets/seed/catalog.json.gz`, ~1.5 MB) and incrementally update via `/api/v2/catalog/changes`.
