@@ -11,6 +11,7 @@ import '../../app/theme.dart';
 import '../../core/logging/app_log_buffer.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/device_identity_service.dart';
+import '../../core/storage/migration/legacy_backup_codec.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/drive_oauth_helper.dart';
@@ -939,7 +940,11 @@ class _BackupAccountSettingsBodyState
     if (picked == null || picked.content.trim().isEmpty || !mounted) return;
     setState(() => _busy = true);
     try {
-      final isLegacyBak = picked.name.toLowerCase().endsWith('.bak');
+      final lowerName = picked.name.toLowerCase();
+      final isLegacyBak =
+          lowerName.endsWith('.bak') ||
+          lowerName.endsWith('.bak.txt') ||
+          LegacyBackupCodec.isCompositeBackup(picked.content);
       final service = ref.read(portableBackupServiceProvider);
       final report = isLegacyBak
           ? await service.importLegacyV1Backup(picked.content, merge: true)

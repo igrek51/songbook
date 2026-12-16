@@ -18,5 +18,5 @@ app/.attach_pid*
 __pycache__
 *.pyc
 *.local.*
-
+.bak
 AGENTS.local.md

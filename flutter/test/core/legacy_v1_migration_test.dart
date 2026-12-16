@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:songbook/core/api/catalog_seed_loader.dart';
 import 'package:songbook/core/models/models.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
@@ -21,6 +22,11 @@ void main() {
       final encodedBak = codec.encodeCompositeBackup(files);
       expect(encodedBak, contains('"backupVersion":2'));
       expect(encodedBak, isNot(contains('Ognisko 2026')));
+      expect(LegacyBackupCodec.isCompositeBackup(encodedBak), isTrue);
+      expect(
+        LegacyBackupCodec.isCompositeBackup('{"format":"songbook-v2-backup"}'),
+        isFalse,
+      );
 
       final decoded = codec.decodeCompositeBackup(encodedBak);
       expect(decoded.keys, containsAll([
@@ -203,5 +209,119 @@ void main() {
       expect(songs.length, 2);
       expect(songs.first.title, 'Żółta Łódź Podwodna (Acoustic)');
     });
+
+    test(
+      'migrates anonymized v1 customsongs backup (2026-12-13-customsongs.json) into Drift',
+      () async {
+        final raw = await File(
+          '$fixtureDir/2026-12-13-customsongs.json',
+        ).readAsString();
+        final migrator = LegacyV1Migrator();
+        final migrated = migrator.migrateFromFiles({'customsongs.1.json': raw});
+
+        expect(migrated.report.warnings, isEmpty);
+        expect(migrated.report.customSongsCount, 15);
+        expect(migrated.snapshot.customSongs.length, 15);
+        expect(migrated.snapshot.customSongs.first.title, 'Puppe');
+        expect(migrated.snapshot.customSongs.first.artist, 'Rammstein');
+        expect(
+          migrated.snapshot.customSongs.every(
+            (s) =>
+                s.id.isNotEmpty &&
+                s.title.isNotEmpty &&
+                s.content.isNotEmpty &&
+                s.chordsNotation == ChordsNotation.english &&
+                s.createTimeMs > 0 &&
+                s.updateTimeMs > 0,
+          ),
+          isTrue,
+        );
+        expect(
+          migrated.snapshot.crossTrackSyncState.lastLocalHash,
+          'db88e483c84174ba717dfe923b3c68a96f783b83fd27dd0b65dab268f9337613',
+        );
+        expect(
+          migrated.snapshot.crossTrackSyncState.localIdToRemoteMap.length,
+          16,
+        );
+
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final userStore = DriftUserDataStore(db);
+        await userStore.importSnapshot(migrated.snapshot);
+
+        final storedSongs = await userStore.getCustomSongs();
+        expect(storedSongs.length, 15);
+        final byId = {for (final s in storedSongs) s.id: s};
+        expect(byId['f6f548f96e54421db2fc9ee1a0e10d4d']?.title, 'The Boxer');
+        expect(
+          byId['5c3260a742b6c0474fd8e0bd57d6a84d']?.title,
+          'Całuj Mnie',
+        );
+
+        final syncState = await userStore.getCrossTrackSyncState();
+        expect(syncState.localIdToRemoteMap.length, 16);
+        expect(
+          syncState.localIdToRemoteMap['7e9659f17eb73ca8dd7496896ee2c768'],
+          '513e6aa33d45b0533d9aa254f59c48cd',
+        );
+      },
+    );
+  });
+
+  group('Optional local full .bak rehearsal (gitignored local_backups/v1-phone)', () {
+    const localBackupDir = '../local_backups/v1-phone';
+
+    test(
+      'migrates full phone composite .bak backup and remaps public IDs via real catalog seed',
+      () async {
+        final rootDir = Directory(localBackupDir);
+        if (!rootDir.existsSync()) return;
+
+        final bakFiles = rootDir
+            .listSync()
+            .whereType<File>()
+            .where(
+              (f) => f.path.endsWith('.bak') || f.path.endsWith('.bak.txt'),
+            )
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+        if (bakFiles.isEmpty) return;
+
+        final bakRaw = await bakFiles.last.readAsString();
+        expect(LegacyBackupCodec.isCompositeBackup(bakRaw), isTrue);
+        final deviceFile = File('$localBackupDir/device.1.json');
+        final deviceRaw =
+            deviceFile.existsSync() ? await deviceFile.readAsString() : null;
+
+        final migrated = LegacyV1Migrator().migrateFromCompositeBackup(
+          bakRaw,
+          deviceFileJson: deviceRaw,
+        );
+        expect(migrated.report.warnings, isEmpty);
+
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        await userStore.importSnapshot(migrated.snapshot);
+
+        final seedBytes = await File(kDefaultCatalogSeedAsset).readAsBytes();
+        final seedLoader = CatalogSeedLoader(
+          catalogStore: catalogStore,
+          userDataStore: userStore,
+        );
+        await seedLoader.hydrateFromGzipBytes(seedBytes);
+
+        final storedCustom = await userStore.getCustomSongs();
+        final storedFavs = await userStore.getFavourites();
+        final storedPlaylists = await userStore.getPlaylists();
+        final storedHistory = await userStore.getHistory();
+        expect(storedCustom.length, migrated.report.customSongsCount);
+        expect(storedFavs.length, migrated.report.favouritesCount);
+        expect(storedPlaylists.length, migrated.report.playlistsCount);
+        expect(storedHistory.length, migrated.report.historyCount);
+      },
+    );
   });
 }

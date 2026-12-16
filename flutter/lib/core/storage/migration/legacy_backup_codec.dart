@@ -29,6 +29,23 @@ class LegacyBackupCodec {
     'preferences': 'preferences.1.json',
   };
 
+  /// Returns `true` when [raw] looks like an Android v1 `CompositeBackup` JSON
+  /// payload (regardless of file extension, e.g. `.bak` or `.bak.txt`).
+  static bool isCompositeBackup(String raw) {
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith('{')) return false;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is! Map) return false;
+      if (decoded['backupVersion'] is! num) return false;
+      return _slotToFilename.keys.any(
+        (key) => decoded[key] is String && (decoded[key] as String).isNotEmpty,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Decodes a `CompositeBackup` JSON string into a map of legacy filenames
   /// (e.g. `customsongs.1.json`) to UTF-8 JSON content.
   Map<String, String> decodeCompositeBackup(String compositeJson) {
