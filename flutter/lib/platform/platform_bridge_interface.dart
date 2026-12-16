@@ -46,6 +46,14 @@ class PickedTextFile {
   final String content;
 }
 
+@immutable
+class PickedBinaryFile {
+  const PickedBinaryFile({required this.name, required this.bytes});
+
+  final String name;
+  final Uint8List bytes;
+}
+
 /// Cross-platform hardware, file I/O, SAF folder backup, and deep-link bridge.
 abstract interface class PlatformBridge {
   bool get supportsSafFolderBackup;
@@ -75,6 +83,15 @@ abstract interface class PlatformBridge {
     required String suggestedName,
     required String content,
     String mimeType = 'application/json',
+  });
+
+  Future<PickedBinaryFile?> pickOpenBinaryFile({
+    String accept = '.zip,application/zip',
+  });
+  Future<bool> saveBinaryFile({
+    required String suggestedName,
+    required Uint8List bytes,
+    String mimeType = 'application/zip',
   });
 
   /// Opens the native OS share sheet (Android `ACTION_SEND` / Web Share API).
@@ -137,6 +154,18 @@ class NoopPlatformBridge implements PlatformBridge {
     required String suggestedName,
     required String content,
     String mimeType = 'application/json',
+  }) async => false;
+
+  @override
+  Future<PickedBinaryFile?> pickOpenBinaryFile({
+    String accept = '.zip,application/zip',
+  }) async => null;
+
+  @override
+  Future<bool> saveBinaryFile({
+    required String suggestedName,
+    required Uint8List bytes,
+    String mimeType = 'application/zip',
   }) async => false;
 
   @override

@@ -35,6 +35,8 @@ class MainActivity : FlutterActivity() {
         private const val REQ_PICK_SAF_FOLDER = 9101
         private const val REQ_OPEN_TEXT_FILE = 9102
         private const val REQ_SAVE_TEXT_FILE = 9103
+        private const val REQ_OPEN_BINARY_FILE = 9104
+        private const val REQ_SAVE_BINARY_FILE = 9105
     }
 
     private var eventSink: EventChannel.EventSink? = null
@@ -45,6 +47,7 @@ class MainActivity : FlutterActivity() {
 
     private var pendingResult: MethodChannel.Result? = null
     private var pendingSaveContent: String? = null
+    private var pendingSaveBytes: ByteArray? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -196,6 +199,48 @@ class MainActivity : FlutterActivity() {
                 startActivityForResult(saver, REQ_SAVE_TEXT_FILE)
             }
 
+            "pickOpenBinaryFile" -> {
+                if (pendingResult != null) {
+                    result.error("BUSY", "Another file picker is already open", null)
+                    return
+                }
+                pendingResult = result
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(
+                        Intent.EXTRA_MIME_TYPES,
+                        arrayOf(
+                            "application/zip",
+                            "application/x-zip-compressed",
+                            "application/octet-stream",
+                            "*/*"
+                        )
+                    )
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(picker, REQ_OPEN_BINARY_FILE)
+            }
+
+            "saveBinaryFile" -> {
+                if (pendingResult != null) {
+                    result.error("BUSY", "Another file picker is already open", null)
+                    return
+                }
+                val suggestedName = call.argument<String>("suggestedName") ?: "songbook-songs.zip"
+                val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
+                val mimeType = call.argument<String>("mimeType") ?: "application/zip"
+                pendingResult = result
+                pendingSaveBytes = bytes
+                val saver = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mimeType
+                    putExtra(Intent.EXTRA_TITLE, suggestedName)
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(saver, REQ_SAVE_BINARY_FILE)
+            }
+
             "shareText" -> {
                 val text = call.argument<String>("text") ?: ""
                 val subject = call.argument<String>("subject")
@@ -289,7 +334,9 @@ class MainActivity : FlutterActivity() {
         if (pending == null ||
             (requestCode != REQ_PICK_SAF_FOLDER &&
                 requestCode != REQ_OPEN_TEXT_FILE &&
-                requestCode != REQ_SAVE_TEXT_FILE)
+                requestCode != REQ_SAVE_TEXT_FILE &&
+                requestCode != REQ_OPEN_BINARY_FILE &&
+                requestCode != REQ_SAVE_BINARY_FILE)
         ) {
             super.onActivityResult(requestCode, resultCode, data)
             return
@@ -298,6 +345,8 @@ class MainActivity : FlutterActivity() {
         pendingResult = null
         val saveContent = pendingSaveContent
         pendingSaveContent = null
+        val saveBytes = pendingSaveBytes
+        pendingSaveBytes = null
 
         if (resultCode != Activity.RESULT_OK || data?.data == null) {
             pending.success(null)
@@ -332,6 +381,17 @@ class MainActivity : FlutterActivity() {
 
                 REQ_SAVE_TEXT_FILE -> {
                     writeTextToUri(uri, saveContent ?: "")
+                    pending.success(true)
+                }
+
+                REQ_OPEN_BINARY_FILE -> {
+                    val name = queryDisplayName(uri) ?: "songs.zip"
+                    val bytes = readBytesFromUri(uri, maxBytes = 25 * 1024 * 1024)
+                    pending.success(mapOf("name" to name, "bytes" to bytes))
+                }
+
+                REQ_SAVE_BINARY_FILE -> {
+                    writeBytesToUri(uri, saveBytes ?: ByteArray(0))
                     pending.success(true)
                 }
             }
@@ -473,18 +533,17 @@ class MainActivity : FlutterActivity() {
         return readTextFromUri(targetUri)
     }
 
-    private fun readBytesFromUri(uri: Uri): ByteArray {
+    private fun readBytesFromUri(uri: Uri, maxBytes: Int = 4 * 1024 * 1024): ByteArray {
         contentResolver.openInputStream(uri)?.use { stream ->
             val out = ByteArrayOutputStream()
             val buf = ByteArray(8192)
             var total = 0
-            val maxBytes = 4 * 1024 * 1024
             while (true) {
                 val read = stream.read(buf)
                 if (read <= 0) break
                 total += read
                 if (total > maxBytes) {
-                    throw IllegalStateException("File exceeds 4 MB import limit")
+                    throw IllegalStateException("File exceeds ${maxBytes / (1024 * 1024)} MB import limit")
                 }
                 out.write(buf, 0, read)
             }
@@ -565,6 +624,13 @@ class MainActivity : FlutterActivity() {
                 writer.write(content)
                 writer.flush()
             }
+        } ?: throw IllegalStateException("Could not open output stream for $uri")
+    }
+
+    private fun writeBytesToUri(uri: Uri, bytes: ByteArray) {
+        contentResolver.openOutputStream(uri, "wt")?.use { stream ->
+            stream.write(bytes)
+            stream.flush()
         } ?: throw IllegalStateException("Could not open output stream for $uri")
     }
 

@@ -196,6 +196,60 @@ class NativePlatformBridge implements PlatformBridge {
   }
 
   @override
+  Future<PickedBinaryFile?> pickOpenBinaryFile({
+    String accept = '.zip,application/zip',
+  }) async {
+    if (!_useAndroidChannel) return null;
+    final raw = await _invokeSafely<Map<Object?, Object?>>(
+      'pickOpenBinaryFile',
+      {'accept': accept},
+    );
+    if (raw == null) return null;
+    final name = raw['name']?.toString() ?? 'songs.zip';
+    final rawBytes = raw['bytes'];
+    if (rawBytes is Uint8List) {
+      return PickedBinaryFile(name: name, bytes: rawBytes);
+    }
+    if (rawBytes is List) {
+      return PickedBinaryFile(
+        name: name,
+        bytes: Uint8List.fromList(rawBytes.cast<int>()),
+      );
+    }
+    return null;
+  }
+
+  @override
+  Future<bool> saveBinaryFile({
+    required String suggestedName,
+    required Uint8List bytes,
+    String mimeType = 'application/zip',
+  }) async {
+    if (_useAndroidChannel) {
+      final ok = await _invokeSafely<bool>('saveBinaryFile', {
+        'suggestedName': suggestedName,
+        'bytes': bytes,
+        'mimeType': mimeType,
+      });
+      return ok ?? false;
+    }
+    if (Platform.isLinux) {
+      final folder = await pickBackupFolder();
+      if (folder == null) return false;
+      final dir = Directory(folder);
+      if (!dir.existsSync()) {
+        dir.createSync(recursive: true);
+      }
+      final primary = File('${dir.path}/$suggestedName');
+      final temp = File('${dir.path}/$suggestedName.tmp');
+      await temp.writeAsBytes(bytes, flush: true);
+      await temp.rename(primary.path);
+      return true;
+    }
+    return false;
+  }
+
+  @override
   Future<bool> shareText({required String text, String? subject}) async {
     if (_useAndroidChannel) {
       final ok = await _invokeSafely<bool>('shareText', {

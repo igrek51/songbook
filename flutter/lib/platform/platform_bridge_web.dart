@@ -156,6 +156,69 @@ class WebPlatformBridge implements PlatformBridge {
   }
 
   @override
+  Future<PickedBinaryFile?> pickOpenBinaryFile({
+    String accept = '.zip,application/zip',
+  }) async {
+    final completer = Completer<PickedBinaryFile?>();
+    final input = web.HTMLInputElement()
+      ..type = 'file'
+      ..accept = accept;
+
+    input.onchange = ((web.Event _) {
+      final files = input.files;
+      if (files == null || files.length == 0) {
+        if (!completer.isCompleted) completer.complete(null);
+        return;
+      }
+      final file = files.item(0);
+      if (file == null) {
+        if (!completer.isCompleted) completer.complete(null);
+        return;
+      }
+      final reader = web.FileReader();
+      reader.onload = ((web.Event _) {
+        final buf = reader.result as JSArrayBuffer?;
+        final bytes = buf != null ? buf.toDart.asUint8List() : Uint8List(0);
+        if (!completer.isCompleted) {
+          completer.complete(PickedBinaryFile(name: file.name, bytes: bytes));
+        }
+      }).toJS;
+      reader.onerror = ((web.Event _) {
+        if (!completer.isCompleted) completer.complete(null);
+      }).toJS;
+      reader.readAsArrayBuffer(file);
+    }).toJS;
+
+    input.click();
+    return completer.future.timeout(
+      const Duration(minutes: 5),
+      onTimeout: () => null,
+    );
+  }
+
+  @override
+  Future<bool> saveBinaryFile({
+    required String suggestedName,
+    required Uint8List bytes,
+    String mimeType = 'application/zip',
+  }) async {
+    final blob = web.Blob(
+      <JSAny>[bytes.toJS].toJS,
+      web.BlobPropertyBag(type: mimeType),
+    );
+    final url = web.URL.createObjectURL(blob);
+    final anchor = web.HTMLAnchorElement()
+      ..href = url
+      ..download = suggestedName
+      ..style.display = 'none';
+    web.document.body?.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    web.URL.revokeObjectURL(url);
+    return true;
+  }
+
+  @override
   Future<bool> shareText({required String text, String? subject}) async {
     try {
       final nav = web.window.navigator as JSObject;

@@ -610,25 +610,33 @@ class LibraryController extends Notifier<LibraryState> {
   }
 
   Future<void> deleteCustomSong(String songId) async {
-    final userStore = ref.read(userDataStoreProvider);
-    await userStore.deleteCustomSong(songId);
+    await deleteCustomSongs([songId]);
+  }
 
-    // Record CrossTrack LWW tombstone so deletion propagates across devices.
+  Future<int> deleteCustomSongs(Iterable<String> songIds) async {
+    final ids = songIds.where((id) => id.trim().isNotEmpty).toSet();
+    if (ids.isEmpty) return 0;
+
+    final userStore = ref.read(userDataStoreProvider);
+    for (final songId in ids) {
+      await userStore.deleteCustomSong(songId);
+    }
+
+    // Record CrossTrack LWW tombstones so deletions propagate across devices.
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final syncState = await userStore.getCrossTrackSyncState();
-    final updatedTrash = Map<String, int>.of(syncState.localTrash)
-      ..[songId] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final updatedTrash = Map<String, int>.of(syncState.localTrash);
+    for (final songId in ids) {
+      updatedTrash[songId] = nowSec;
+    }
     await userStore.saveCrossTrackSyncState(
-      CrossTrackSyncState(
-        lastLocalHash: syncState.lastLocalHash,
-        lastRemoteHash: syncState.lastRemoteHash,
-        localIdToRemoteMap: syncState.localIdToRemoteMap,
-        localTrash: updatedTrash,
-      ),
+      syncState.copyWith(localTrash: updatedTrash),
     );
 
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
     _scheduleAutoFolderBackup();
+    return ids.length;
   }
 
   Future<CustomSong?> restoreCustomSongSnapshot(

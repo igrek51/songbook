@@ -86,6 +86,18 @@ class _FakePlatformBridge implements PlatformBridge {
   }) async => true;
 
   @override
+  Future<PickedBinaryFile?> pickOpenBinaryFile({
+    String accept = '.zip,application/zip',
+  }) async => null;
+
+  @override
+  Future<bool> saveBinaryFile({
+    required String suggestedName,
+    required Uint8List bytes,
+    String mimeType = 'application/zip',
+  }) async => true;
+
+  @override
   Future<bool> shareText({required String text, String? subject}) async =>
       false;
 

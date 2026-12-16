@@ -36,6 +36,8 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   String? _crossTrackSessionId;
   bool _driveSignedIn = false;
   String? _handledCrossTrackLink;
+  bool _selectionMode = false;
+  final Set<String> _selectedSongIds = <String>{};
 
   @override
   void initState() {
@@ -291,12 +293,192 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     return stripped[0].toUpperCase() + stripped.substring(1);
   }
 
-  String _safeFilename(String title) {
-    final cleaned = title
-        .replaceAll(RegExp(r'[^\w\s.-]+'), '')
-        .trim()
-        .replaceAll(RegExp(r'\s+'), '_');
-    return cleaned.isEmpty ? 'song.txt' : '$cleaned.txt';
+  String _zipExportFilename() {
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return 'songbook-songs-${now.year}-${two(now.month)}-${two(now.day)}.zip';
+  }
+
+  void _enterSelectionMode([String? initialSongId]) {
+    setState(() {
+      _selectionMode = true;
+      if (initialSongId != null) {
+        _selectedSongIds.add(initialSongId);
+      }
+    });
+  }
+
+  void _exitSelectionMode() {
+    setState(() {
+      _selectionMode = false;
+      _selectedSongIds.clear();
+    });
+  }
+
+  void _toggleSongSelection(String songId) {
+    setState(() {
+      if (!_selectedSongIds.remove(songId)) {
+        _selectedSongIds.add(songId);
+      }
+    });
+  }
+
+  void _toggleFolderSelection(List<CustomSong> folderSongs) {
+    final folderIds = folderSongs.map((s) => s.id).toSet();
+    if (folderIds.isEmpty) return;
+    final allSelected = folderIds.every(_selectedSongIds.contains);
+    setState(() {
+      if (allSelected) {
+        _selectedSongIds.removeAll(folderIds);
+      } else {
+        _selectedSongIds.addAll(folderIds);
+      }
+    });
+  }
+
+  Future<void> _exportSongsAsZip(List<CustomSong> songs) async {
+    if (songs.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No songs selected to export.')),
+        );
+      }
+      return;
+    }
+    try {
+      final zipBytes = SongTextCodec.exportSongsZip(songs);
+      final filename = _zipExportFilename();
+      final saved = await ref
+          .read(platformBridgeProvider)
+          .saveBinaryFile(
+            suggestedName: filename,
+            bytes: zipBytes,
+            mimeType: 'application/zip',
+          );
+      if (!mounted) return;
+      if (saved) {
+        if (_selectionMode) _exitSelectionMode();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Exported ${songs.length} song${songs.length == 1 ? '' : 's'} to $filename',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ZIP export failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _importFromZipFile() async {
+    try {
+      final picked = await ref
+          .read(platformBridgeProvider)
+          .pickOpenBinaryFile(accept: '.zip,application/zip');
+      if (picked == null || !mounted) return;
+      if (!SongTextCodec.isZipBytes(picked.bytes)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('"${picked.name}" is not a valid ZIP archive.'),
+          ),
+        );
+        return;
+      }
+      final imported = SongTextCodec.importSongsZip(
+        picked.bytes,
+        idGenerator: () => _uuid.v4().replaceAll('-', ''),
+        fallbackFolder: _openFolder,
+      );
+      if (imported.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'No readable .txt song files found in "${picked.name}".',
+            ),
+          ),
+        );
+        return;
+      }
+      final count = await ref
+          .read(libraryControllerProvider.notifier)
+          .importCustomSongs(imported);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Imported $count song${count == 1 ? '' : 's'} from "${picked.name}"',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ZIP import failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmDeleteSelected(List<CustomSong> selectedSongs) async {
+    if (selectedSongs.isEmpty) return;
+    final count = selectedSongs.length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Delete $count selected song${count == 1 ? '' : 's'}?'),
+        content: Text(
+          count == 1
+              ? '"${selectedSongs.first.title}" will be permanently removed from My Songs.'
+              : 'All $count selected custom songs will be permanently removed from My Songs.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final deletedCount = await ref
+        .read(libraryControllerProvider.notifier)
+        .deleteCustomSongs(selectedSongs.map((s) => s.id));
+    _exitSelectionMode();
+
+    final keepInSync = ref
+        .read(libraryControllerProvider)
+        .settings
+        .keepCustomSongsInSync;
+    if (keepInSync) {
+      unawaited(
+        ref
+            .read(crossTrackServiceProvider)
+            .syncIfAutoEnabled(keepInSync: true, ignoreThrottle: true),
+      );
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Deleted $deletedCount song${deletedCount == 1 ? '' : 's'}',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _importFromFile() async {
@@ -455,7 +637,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                 final saved = await ref
                     .read(platformBridgeProvider)
                     .saveTextFile(
-                      suggestedName: _safeFilename(song.title),
+                      suggestedName: SongTextCodec.suggestedSongFilename(song),
                       content: exported,
                       mimeType: 'text/plain',
                     );
@@ -549,228 +731,352 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
       ordering,
     );
 
+    final existingIds = {for (final s in library.customSongs) s.id};
+    final activeSelectedIds = _selectedSongIds.intersection(existingIds);
+    final selectedSongs = library.customSongs
+        .where((s) => activeSelectedIds.contains(s.id))
+        .toList();
+    final scopeSongs = _openFolder == null ? library.customSongs : visibleSongs;
+    final allInScopeSelected =
+        scopeSongs.isNotEmpty &&
+        scopeSongs.every((s) => activeSelectedIds.contains(s.id));
+
     final body = Column(
       children: [
         // Compact CrossTrack & Google Drive Sync status bar at top of My Songs
-        Material(
-          color: colorScheme.surfaceContainerLow,
-          child: InkWell(
-            onTap: () async {
-              await showCrossTrackSheet(context, ref);
-              await _refreshCrossTrackBadge();
-            },
+        if (!_selectionMode) ...[
+          Material(
+            color: colorScheme.surfaceContainerLow,
+            child: InkWell(
+              onTap: () async {
+                await showCrossTrackSheet(context, ref);
+                await _refreshCrossTrackBadge();
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      _driveSignedIn ? Icons.add_to_drive : Icons.sync_alt,
+                      size: 18,
+                      color: (_driveSignedIn || _crossTrackSessionId != null)
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _driveSignedIn
+                            ? (library.isDriveSyncing
+                                  ? 'Syncing custom songs with Google Drive...'
+                                  : 'Google Drive Sync active · tap for options')
+                            : (_crossTrackSessionId != null
+                                  ? 'CrossTrack guest active · tap to sync'
+                                  : 'CrossTrack · sync across devices'),
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (_driveSignedIn)
+                      TextButton.icon(
+                        onPressed: library.isDriveSyncing
+                            ? null
+                            : () => unawaited(_triggerImmediateDriveSync()),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        icon: library.isDriveSyncing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.sync, size: 16),
+                        label: const Text('Sync now'),
+                      )
+                    else
+                      Icon(
+                        Icons.chevron_right,
+                        size: 18,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+        ],
+        // Selection action bar OR Folder breadcrumb / root actions bar
+        if (_selectionMode)
+          Material(
+            color: colorScheme.secondaryContainer,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: Row(
                 children: [
-                  Icon(
-                    _driveSignedIn ? Icons.add_to_drive : Icons.sync_alt,
-                    size: 18,
-                    color: (_driveSignedIn || _crossTrackSessionId != null)
-                        ? colorScheme.primary
-                        : colorScheme.onSurfaceVariant,
+                  IconButton(
+                    tooltip: 'Cancel selection',
+                    icon: const Icon(Icons.close),
+                    onPressed: _exitSelectionMode,
                   ),
-                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      _driveSignedIn
-                          ? (library.isDriveSyncing
-                                ? 'Syncing custom songs with Google Drive...'
-                                : 'Google Drive Sync active · tap for options')
-                          : (_crossTrackSessionId != null
-                                ? 'CrossTrack guest active · tap to sync'
-                                : 'CrossTrack · sync across devices'),
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                      '${activeSelectedIds.length} selected',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        color: colorScheme.onSecondaryContainer,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (_driveSignedIn)
-                    TextButton.icon(
-                      onPressed: library.isDriveSyncing
-                          ? null
-                          : () => unawaited(_triggerImmediateDriveSync()),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                      icon: library.isDriveSyncing
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.sync, size: 16),
-                      label: const Text('Sync now'),
-                    )
-                  else
-                    Icon(
-                      Icons.chevron_right,
-                      size: 18,
-                      color: colorScheme.onSurfaceVariant,
+                  IconButton(
+                    tooltip: allInScopeSelected ? 'Clear selection' : 'Select all',
+                    icon: Icon(
+                      allInScopeSelected ? Icons.deselect : Icons.select_all,
                     ),
+                    onPressed: scopeSongs.isEmpty
+                        ? null
+                        : () {
+                            setState(() {
+                              if (allInScopeSelected) {
+                                _selectedSongIds.removeAll(
+                                  scopeSongs.map((s) => s.id),
+                                );
+                              } else {
+                                _selectedSongIds.addAll(
+                                  scopeSongs.map((s) => s.id),
+                                );
+                              }
+                            });
+                          },
+                  ),
+                  IconButton(
+                    tooltip: 'Export selected as ZIP',
+                    icon: const Icon(Icons.archive_outlined),
+                    onPressed: selectedSongs.isEmpty
+                        ? null
+                        : () => unawaited(_exportSongsAsZip(selectedSongs)),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete selected',
+                    icon: Icon(
+                      Icons.delete_outline,
+                      color: selectedSongs.isEmpty ? null : colorScheme.error,
+                    ),
+                    onPressed: selectedSongs.isEmpty
+                        ? null
+                        : () => unawaited(
+                            _confirmDeleteSelected(selectedSongs),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          Material(
+            color: colorScheme.surface,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: [
+                  if (_openFolder != null) ...[
+                    IconButton(
+                      tooltip: 'All folders',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () => setState(() => _openFolder = null),
+                    ),
+                    const Icon(Icons.folder_open, size: 18),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _openFolder!,
+                        style: Theme.of(context).textTheme.titleSmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ] else ...[
+                    OutlinedButton.icon(
+                      onPressed: _createFolderDialog,
+                      icon: const Icon(
+                        Icons.create_new_folder_outlined,
+                        size: 18,
+                      ),
+                      label: const Text('New folder'),
+                    ),
+                    const Spacer(),
+                  ],
+                  PopupMenuButton<CustomSongsOrdering>(
+                    tooltip: 'Sort songs',
+                    icon: const Icon(Icons.sort, size: 20),
+                    onSelected: (next) => unawaited(
+                      ref
+                          .read(libraryControllerProvider.notifier)
+                          .updateSettings(
+                            library.settings.copyWith(
+                              customSongsOrdering: next,
+                            ),
+                          ),
+                    ),
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(
+                        value: CustomSongsOrdering.sortByTitle,
+                        child: Text('Sort by title'),
+                      ),
+                      PopupMenuItem(
+                        value: CustomSongsOrdering.sortByArtist,
+                        child: Text('Sort by artist'),
+                      ),
+                      PopupMenuItem(
+                        value: CustomSongsOrdering.sortByLatest,
+                        child: Text('Newest first'),
+                      ),
+                      PopupMenuItem(
+                        value: CustomSongsOrdering.sortByOldest,
+                        child: Text('Oldest first'),
+                      ),
+                    ],
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Import or export',
+                    icon: const Icon(Icons.more_vert, size: 20),
+                    onSelected: (action) {
+                      if (action == 'select_songs') {
+                        _enterSelectionMode();
+                      } else if (action == 'import_file') {
+                        unawaited(_importFromFile());
+                      } else if (action == 'import_zip') {
+                        unawaited(_importFromZipFile());
+                      } else if (action == 'export_zip_all') {
+                        unawaited(_exportSongsAsZip(library.customSongs));
+                      } else if (action == 'import') {
+                        unawaited(_showImportDialog());
+                      } else if (action == 'export_json') {
+                        final json = SongTextCodec.exportBulkJson(
+                          library.customSongs,
+                        );
+                        final bridge = ref.read(platformBridgeProvider);
+                        if (bridge.supportsNativeFilePicker) {
+                          unawaited(
+                            bridge.saveTextFile(
+                              suggestedName: 'customsongs.json',
+                              content: json,
+                            ),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Exported customsongs.json'),
+                            ),
+                          );
+                        } else {
+                          unawaited(
+                            Clipboard.setData(ClipboardData(text: json)),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('All custom songs copied as JSON'),
+                            ),
+                          );
+                        }
+                      } else if (action == 'drive') {
+                        unawaited(showDriveSongsSheet(context, ref));
+                      } else if (action == 'tutorial') {
+                        unawaited(context.push(AppRoutes.editorTutorial));
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      if (library.customSongs.isNotEmpty)
+                        const PopupMenuItem(
+                          value: 'select_songs',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.checklist),
+                            title: Text('Select songs'),
+                          ),
+                        ),
+                      if (ref.read(platformBridgeProvider).supportsNativeFilePicker)
+                        const PopupMenuItem(
+                          value: 'import_file',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.folder_open_outlined),
+                            title: Text('Import from file (.txt / .pdf / .json)'),
+                          ),
+                        ),
+                      if (ref.read(platformBridgeProvider).supportsNativeFilePicker)
+                        const PopupMenuItem(
+                          value: 'import_zip',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.unarchive_outlined),
+                            title: Text('Import from ZIP (.zip)'),
+                          ),
+                        ),
+                      if (library.customSongs.isNotEmpty)
+                        const PopupMenuItem(
+                          value: 'export_zip_all',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.archive_outlined),
+                            title: Text('Export all as ZIP (.zip)'),
+                          ),
+                        ),
+                      if (ref.read(driveBackupClientProvider).isConfigured)
+                        const PopupMenuItem(
+                          value: 'drive',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.add_to_drive),
+                            title: Text('Open from Google Drive'),
+                          ),
+                        ),
+                      const PopupMenuItem(
+                        value: 'import',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.file_upload_outlined),
+                          title: Text('Paste .txt or JSON'),
+                        ),
+                      ),
+                      if (library.customSongs.isNotEmpty)
+                        const PopupMenuItem(
+                          value: 'export_json',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.file_download_outlined),
+                            title: Text('Export all as JSON'),
+                          ),
+                        ),
+                      const PopupMenuItem(
+                        value: 'tutorial',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.school_outlined),
+                          title: Text('Chord format guide'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
           ),
-        ),
-        const Divider(height: 1),
-        // Folder breadcrumb bar (when inside a folder) OR actions bar (at root)
-        Material(
-          color: colorScheme.surface,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Row(
-              children: [
-                if (_openFolder != null) ...[
-                  IconButton(
-                    tooltip: 'All folders',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: () => setState(() => _openFolder = null),
-                  ),
-                  const Icon(Icons.folder_open, size: 18),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      _openFolder!,
-                      style: Theme.of(context).textTheme.titleSmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ] else ...[
-                  OutlinedButton.icon(
-                    onPressed: _createFolderDialog,
-                    icon: const Icon(Icons.create_new_folder_outlined, size: 18),
-                    label: const Text('New folder'),
-                  ),
-                  const Spacer(),
-                ],
-                PopupMenuButton<CustomSongsOrdering>(
-                  tooltip: 'Sort songs',
-                  icon: const Icon(Icons.sort, size: 20),
-                  onSelected: (next) => unawaited(
-                    ref
-                        .read(libraryControllerProvider.notifier)
-                        .updateSettings(
-                          library.settings.copyWith(customSongsOrdering: next),
-                        ),
-                  ),
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(
-                      value: CustomSongsOrdering.sortByTitle,
-                      child: Text('Sort by title'),
-                    ),
-                    PopupMenuItem(
-                      value: CustomSongsOrdering.sortByArtist,
-                      child: Text('Sort by artist'),
-                    ),
-                    PopupMenuItem(
-                      value: CustomSongsOrdering.sortByLatest,
-                      child: Text('Newest first'),
-                    ),
-                    PopupMenuItem(
-                      value: CustomSongsOrdering.sortByOldest,
-                      child: Text('Oldest first'),
-                    ),
-                  ],
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Import or export',
-                  icon: const Icon(Icons.more_vert, size: 20),
-                  onSelected: (action) {
-                    if (action == 'import_file') {
-                      unawaited(_importFromFile());
-                    } else if (action == 'import') {
-                      unawaited(_showImportDialog());
-                    } else if (action == 'export_json') {
-                      final json = SongTextCodec.exportBulkJson(
-                        library.customSongs,
-                      );
-                      final bridge = ref.read(platformBridgeProvider);
-                      if (bridge.supportsNativeFilePicker) {
-                        unawaited(
-                          bridge.saveTextFile(
-                            suggestedName: 'customsongs.json',
-                            content: json,
-                          ),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Exported customsongs.json'),
-                          ),
-                        );
-                      } else {
-                        unawaited(Clipboard.setData(ClipboardData(text: json)));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('All custom songs copied as JSON'),
-                          ),
-                        );
-                      }
-                    } else if (action == 'drive') {
-                      unawaited(showDriveSongsSheet(context, ref));
-                    } else if (action == 'tutorial') {
-                      unawaited(context.push(AppRoutes.editorTutorial));
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    if (ref.read(platformBridgeProvider).supportsNativeFilePicker)
-                      const PopupMenuItem(
-                        value: 'import_file',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.folder_open_outlined),
-                          title: Text('Import from file (.txt / .pdf / .json)'),
-                        ),
-                      ),
-                    if (ref.read(driveBackupClientProvider).isConfigured)
-                      const PopupMenuItem(
-                        value: 'drive',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.add_to_drive),
-                          title: Text('Open from Google Drive'),
-                        ),
-                      ),
-                    const PopupMenuItem(
-                      value: 'import',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.file_upload_outlined),
-                        title: Text('Paste .txt or JSON'),
-                      ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'export_json',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.file_download_outlined),
-                        title: Text('Export all as JSON'),
-                      ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'tutorial',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.school_outlined),
-                        title: Text('Chord format guide'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
         const Divider(height: 1),
         Expanded(
           child: (_openFolder == null && folders.isEmpty && visibleSongs.isEmpty)
@@ -812,41 +1118,72 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                       for (final folder in folders) ...[
                         Builder(
                           builder: (context) {
-                            final count = library.customSongs
+                            final folderSongs = library.customSongs
                                 .where((s) => s.folder?.trim() == folder)
+                                .toList();
+                            final count = folderSongs.length;
+                            final selectedInFolder = folderSongs
+                                .where((s) => activeSelectedIds.contains(s.id))
                                 .length;
+                            final allFolderSelected =
+                                count > 0 && selectedInFolder == count;
                             return ListTile(
-                              leading: Icon(
-                                Icons.folder,
-                                color: colorScheme.primary,
-                              ),
+                              leading: _selectionMode
+                                  ? Checkbox(
+                                      tristate: true,
+                                      value: selectedInFolder == 0
+                                          ? false
+                                          : (allFolderSelected ? true : null),
+                                      onChanged: count == 0
+                                          ? null
+                                          : (_) => _toggleFolderSelection(
+                                              folderSongs,
+                                            ),
+                                    )
+                                  : Icon(
+                                      Icons.folder,
+                                      color: colorScheme.primary,
+                                    ),
                               title: Text(folder),
                               subtitle: Text(
-                                '$count song${count == 1 ? '' : 's'}',
+                                _selectionMode && selectedInFolder > 0
+                                    ? '$selectedInFolder / $count selected'
+                                    : '$count song${count == 1 ? '' : 's'}',
                               ),
-                              trailing: PopupMenuButton<String>(
-                                tooltip: 'Folder options',
-                                onSelected: (action) {
-                                  if (action == 'rename') {
-                                    unawaited(_renameFolderDialog(folder));
-                                  } else if (action == 'delete') {
-                                    unawaited(
-                                      _deleteFolderDialog(folder, count),
-                                    );
-                                  }
-                                },
-                                itemBuilder: (context) => const [
-                                  PopupMenuItem(
-                                    value: 'rename',
-                                    child: Text('Rename folder'),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'delete',
-                                    child: Text('Delete folder'),
-                                  ),
-                                ],
-                              ),
-                              onTap: () => setState(() => _openFolder = folder),
+                              trailing: _selectionMode
+                                  ? IconButton(
+                                      tooltip: 'Open folder',
+                                      icon: const Icon(Icons.chevron_right),
+                                      onPressed: () =>
+                                          setState(() => _openFolder = folder),
+                                    )
+                                  : PopupMenuButton<String>(
+                                      tooltip: 'Folder options',
+                                      onSelected: (action) {
+                                        if (action == 'rename') {
+                                          unawaited(
+                                            _renameFolderDialog(folder),
+                                          );
+                                        } else if (action == 'delete') {
+                                          unawaited(
+                                            _deleteFolderDialog(folder, count),
+                                          );
+                                        }
+                                      },
+                                      itemBuilder: (context) => const [
+                                        PopupMenuItem(
+                                          value: 'rename',
+                                          child: Text('Rename folder'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'delete',
+                                          child: Text('Delete folder'),
+                                        ),
+                                      ],
+                                    ),
+                              onTap: _selectionMode
+                                  ? () => _toggleFolderSelection(folderSongs)
+                                  : () => setState(() => _openFolder = folder),
                             );
                           },
                         ),
@@ -867,49 +1204,76 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                         ),
                       ),
                     for (final song in visibleSongs) ...[
-                      ListTile(
-                        leading: Icon(
-                          Icons.edit_note,
-                          color: colorScheme.tertiary,
-                        ),
-                        title: Text(
-                          song.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: song.artist != null && song.artist!.isNotEmpty
-                            ? Text(
-                                song.artist!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              )
-                            : null,
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'Edit song',
-                              icon: const Icon(Icons.edit_outlined, size: 20),
-                              onPressed: () => unawaited(
-                                context.push('${AppRoutes.editor}/${song.id}'),
-                              ),
+                      Builder(
+                        builder: (context) {
+                          final isSelected = activeSelectedIds.contains(song.id);
+                          return ListTile(
+                            selected: _selectionMode && isSelected,
+                            selectedTileColor: colorScheme.primaryContainer
+                                .withValues(alpha: 0.28),
+                            leading: _selectionMode
+                                ? Checkbox(
+                                    value: isSelected,
+                                    onChanged: (_) =>
+                                        _toggleSongSelection(song.id),
+                                  )
+                                : Icon(
+                                    Icons.edit_note,
+                                    color: colorScheme.tertiary,
+                                  ),
+                            title: Text(
+                              song.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            IconButton(
-                              tooltip: 'Song options',
-                              icon: const Icon(Icons.more_vert),
-                              onPressed: () =>
-                                  unawaited(_showCustomSongMenu(song)),
-                            ),
-                          ],
-                        ),
-                        onTap: () => unawaited(
-                          openSong(
-                            context,
-                            ref,
-                            SongRef(songId: song.id, isCustom: true),
-                          ),
-                        ),
-                        onLongPress: () => unawaited(_showCustomSongMenu(song)),
+                            subtitle:
+                                song.artist != null && song.artist!.isNotEmpty
+                                ? Text(
+                                    song.artist!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  )
+                                : null,
+                            trailing: _selectionMode
+                                ? null
+                                : Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Edit song',
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 20,
+                                        ),
+                                        onPressed: () => unawaited(
+                                          context.push(
+                                            '${AppRoutes.editor}/${song.id}',
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Song options',
+                                        icon: const Icon(Icons.more_vert),
+                                        onPressed: () => unawaited(
+                                          _showCustomSongMenu(song),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                            onTap: _selectionMode
+                                ? () => _toggleSongSelection(song.id)
+                                : () => unawaited(
+                                    openSong(
+                                      context,
+                                      ref,
+                                      SongRef(songId: song.id, isCustom: true),
+                                    ),
+                                  ),
+                            onLongPress: _selectionMode
+                                ? () => _toggleSongSelection(song.id)
+                                : () => _enterSelectionMode(song.id),
+                          );
+                        },
                       ),
                       const Divider(height: 1),
                     ],
@@ -934,19 +1298,25 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     final content = Stack(
       children: [
         body,
-        Positioned(
-          right: 16,
-          bottom: 16,
-          child: fab,
-        ),
+        if (!_selectionMode)
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: fab,
+          ),
       ],
     );
 
-    if (_openFolder != null) {
+    if (_selectionMode || _openFolder != null) {
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) setState(() => _openFolder = null);
+          if (didPop) return;
+          if (_selectionMode) {
+            _exitSelectionMode();
+          } else if (_openFolder != null) {
+            setState(() => _openFolder = null);
+          }
         },
         child: content,
       );
