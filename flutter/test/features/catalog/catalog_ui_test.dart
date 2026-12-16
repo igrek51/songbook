@@ -228,7 +228,7 @@ void main() {
       expect(find.text('1 artist · 1 song'), findsOneWidget);
       final searchList = find.byKey(const PageStorageKey<String>('tab_search_list'));
       expect(
-        find.descendant(of: searchList, matching: find.byIcon(Icons.people_outline)),
+        find.descendant(of: searchList, matching: find.byIcon(Icons.person_outline)),
         findsOneWidget,
       );
       expect(

@@ -409,7 +409,7 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                       final group = artistResults[index];
                       return ListTile(
                         leading: Icon(
-                          Icons.people_outline,
+                          Icons.person_outline,
                           color: colorScheme.primary,
                         ),
                         title: Text(group.name),
@@ -592,7 +592,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
       itemBuilder: (context, index) {
         final group = groups[index];
         return ListTile(
-          leading: Icon(Icons.people_outline, color: colorScheme.primary),
+          leading: Icon(Icons.person_outline, color: colorScheme.primary),
           title: Text(group.name),
           trailing: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),

@@ -205,6 +205,7 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
       ref.read(searchFocusRequestProvider.notifier).requestFocus();
     } else {
       FocusManager.instance.primaryFocus?.unfocus();
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
     }
   }
 
@@ -398,11 +399,27 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
           )
         : null;
 
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final mobileNavBar = NavigationBar(
+      height: keyboardOpen ? 60 : null,
+      selectedIndex: navigationShell.currentIndex,
+      onDestinationSelected: _onSelectTab,
+      destinations: [
+        for (var i = 0; i < _primaryTabs.length; i++)
+          NavigationDestination(
+            icon: Icon(_primaryTabs[i].icon),
+            selectedIcon: Icon(_primaryTabs[i].selectedIcon),
+            label: _tabLabel(s, i),
+          ),
+      ],
+    );
+
     final mainContent = Column(
       children: [
         ?liveCastBanner,
         ?storageWarningBanner,
         Expanded(child: navigationShell),
+        if (!isWide) mobileNavBar,
       ],
     );
 
@@ -475,20 +492,6 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                     ],
                   )
                 : mainContent,
-            bottomNavigationBar: isWide
-                ? null
-                : NavigationBar(
-                    selectedIndex: navigationShell.currentIndex,
-                    onDestinationSelected: _onSelectTab,
-                    destinations: [
-                      for (var i = 0; i < _primaryTabs.length; i++)
-                        NavigationDestination(
-                          icon: Icon(_primaryTabs[i].icon),
-                          selectedIcon: Icon(_primaryTabs[i].selectedIcon),
-                          label: _tabLabel(s, i),
-                        ),
-                    ],
-                  ),
           ),
         ),
       ),

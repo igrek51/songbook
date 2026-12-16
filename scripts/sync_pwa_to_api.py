@@ -71,6 +71,22 @@ def main() -> int:
             bootstrap_js.write_text(boot, encoding="utf-8")
         print(f"Stamped PWA cache-bust version v={build_hash}")
 
+    # Content-hash the tree-shaken MaterialIcons font filename in FontManifest.json
+    # so CDN/browser caches can never serve an older icon subset missing new icons.
+    icon_font = dst / "assets" / "fonts" / "MaterialIcons-Regular.otf"
+    font_manifest = dst / "assets" / "FontManifest.json"
+    if icon_font.is_file() and font_manifest.is_file():
+        font_hash = hashlib.sha256(icon_font.read_bytes()).hexdigest()[:10]
+        hashed_name = f"MaterialIcons-Regular.{font_hash}.otf"
+        shutil.copy2(icon_font, icon_font.with_name(hashed_name))
+        manifest_text = font_manifest.read_text(encoding="utf-8")
+        updated_manifest = manifest_text.replace(
+            "fonts/MaterialIcons-Regular.otf",
+            f"fonts/{hashed_name}",
+        )
+        font_manifest.write_text(updated_manifest, encoding="utf-8")
+        print(f"Hashed icon font -> fonts/{hashed_name}")
+
     count = sum(1 for p in dst.rglob("*") if p.is_file())
     print(f"Synced {count} PWA files from {src} -> {dst}")
     return 0

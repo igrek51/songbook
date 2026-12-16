@@ -229,13 +229,13 @@ void main() {
         findsOneWidget,
       );
 
-      // Tap Artists from inside the drawer -> switches tab cleanly and shows people icon.
+      // Tap Artists from inside the drawer -> switches tab cleanly and shows person icon.
       await tester.tap(
         find.descendant(of: drawerFinder, matching: find.text('Artists')),
       );
       await tester.pumpAndSettle();
       expect(find.text('Songbook · Artists'), findsOneWidget);
-      expect(find.byIcon(Icons.people_outline), findsWidgets);
+      expect(find.byIcon(Icons.person_outline), findsWidgets);
 
       // Switch app language to Polish in Settings and verify full PL rendering.
       await tester.tap(find.byTooltip('Open navigation menu'));
@@ -363,6 +363,34 @@ void main() {
       await tester.tap(find.text('Artists'));
       await tester.pumpAndSettle();
       expect(find.text('Songbook · Artists'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'bottom NavigationBar stays above the soft keyboard on Search tab and switching tabs unfocuses keyboard',
+    (tester) async {
+      await pumpApp(tester, size: const Size(390, 844));
+      addTearDown(tester.view.resetViewInsets);
+
+      await tester.tap(find.text('Search'));
+      await tester.pumpAndSettle();
+
+      // Simulate soft keyboard occupying the bottom 300px.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+
+      final navBarRect = tester.getRect(find.byType(NavigationBar));
+      expect(navBarRect.bottom, closeTo(544.0, 1.0));
+      expect(navBarRect.top, greaterThan(0));
+
+      final searchField = tester.widget<TextField>(find.byType(TextField));
+      expect(searchField.focusNode?.hasFocus, isTrue);
+
+      // Tap Top tab right above the keyboard -> switches tab and unfocuses search field.
+      await tester.tap(find.text('Top'));
+      await tester.pumpAndSettle();
+      expect(find.text('Songbook · Top'), findsOneWidget);
+      expect(searchField.focusNode?.hasFocus, isFalse);
     },
   );
 }
