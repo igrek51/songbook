@@ -48,19 +48,7 @@ class TopSongsScreen extends ConsumerWidget {
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: songs.length,
         separatorBuilder: (_, _) => const Divider(height: 1),
-        itemBuilder: (context, index) {
-          final item = songs[index];
-          return SongListTile(
-            item: item,
-            leading: CircleAvatar(
-              radius: 16,
-              child: Text(
-                '${index + 1}',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-          );
-        },
+        itemBuilder: (context, index) => SongListTile(item: songs[index]),
       ),
     );
 
@@ -445,14 +433,8 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final group = groups[index];
-        final initial = group.name.isNotEmpty
-            ? group.name.substring(0, 1).toUpperCase()
-            : '?';
         return ListTile(
-          leading: CircleAvatar(
-            radius: 16,
-            child: Text(initial),
-          ),
+          leading: Icon(Icons.people_outline, color: colorScheme.primary),
           title: Text(group.name),
           trailing: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),

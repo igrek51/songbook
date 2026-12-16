@@ -78,7 +78,10 @@ class PlaylistsScreen extends ConsumerWidget {
                 final playlist = playlists[index];
                 return ListTile(
                   key: ValueKey('playlist-${playlist.id}'),
-                  leading: const Icon(Icons.queue_music),
+                  leading: Icon(
+                    Icons.queue_music,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                   title: Text(playlist.name),
                   subtitle: Text(_formatSongCount(s, playlist.songs.length)),
                   trailing: Row(

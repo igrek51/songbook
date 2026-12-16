@@ -104,7 +104,7 @@ const List<_DrawerEntry> _toolEntries = [
   ),
   _DrawerEntry(
     label: 'Chord Diagrams',
-    icon: Icons.grid_view_outlined,
+    icon: Icons.grid_on,
     route: AppRoutes.chordDiagrams,
   ),
   _DrawerEntry(
@@ -508,16 +508,21 @@ class SongbookDrawer extends ConsumerWidget {
 
     Widget buildSectionHeader(String title) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
         child: Text(
           title,
           style: Theme.of(context).textTheme.labelMedium?.copyWith(
             color: colorScheme.primary,
             fontWeight: FontWeight.w600,
+            fontSize: 13,
           ),
         ),
       );
     }
+
+    final itemTextStyle = Theme.of(context).textTheme.bodyLarge?.copyWith(
+      fontSize: 16,
+    );
 
     Widget buildTabTile(int index) {
       final tab = _primaryTabs[index];
@@ -525,10 +530,8 @@ class SongbookDrawer extends ConsumerWidget {
           ? currentTabIndex == index
           : location == tab.route;
       return ListTile(
-        dense: true,
-        visualDensity: const VisualDensity(vertical: -2),
-        leading: Icon(selected ? tab.selectedIcon : tab.icon, size: 22),
-        title: Text(primaryTabLabel(index)),
+        leading: Icon(selected ? tab.selectedIcon : tab.icon, size: 24),
+        title: Text(primaryTabLabel(index), style: itemTextStyle),
         selected: selected,
         onTap: () {
           Navigator.of(context).pop();
@@ -544,12 +547,16 @@ class SongbookDrawer extends ConsumerWidget {
     Widget buildTile(_DrawerEntry entry, {int badgeCount = 0}) {
       final selected = location == entry.route;
       return ListTile(
-        dense: true,
-        visualDensity: const VisualDensity(vertical: -2),
         leading: badgeCount > 0
-            ? Badge(label: Text('$badgeCount'), child: Icon(entry.icon, size: 22))
-            : Icon(entry.icon, size: 22),
-        title: Text(drawerLabel(entry.route, entry.label)),
+            ? Badge(
+                label: Text('$badgeCount'),
+                child: Icon(entry.icon, size: 24),
+              )
+            : Icon(entry.icon, size: 24),
+        title: Text(
+          drawerLabel(entry.route, entry.label),
+          style: itemTextStyle,
+        ),
         selected: selected,
         onTap: () {
           Navigator.of(context).pop();

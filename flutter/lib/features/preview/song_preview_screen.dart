@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/app_shell.dart';
 import '../../app/router.dart';
+import '../../app/theme.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/debounced_saver.dart';
@@ -701,6 +703,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
     if (resolvedItem == null) {
       return Scaffold(
+        drawer: const SongbookDrawer(),
+        drawerEdgeDragWidth: 36,
         appBar: AppBar(
           title: Text(
             widget.isCastLive ? s.drawerSongCast : s.t('Song', 'Piosenka'),
@@ -747,14 +751,21 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         : null;
 
     final isFav = library.isFavourite(item.ref);
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final appBarBg = theme.appBarTheme.backgroundColor ?? songbookAppBarBlue;
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final maxPinned = screenWidth < 420 ? 3 : 4;
+    final maxPinned = screenWidth < 340 ? 4 : (screenWidth < 520 ? 5 : 6);
 
     final pinnedActions = settings.previewTopBarActions.take(maxPinned).toList();
     final overflowActions = PreviewTopBarAction.values
         .where((a) => !pinnedActions.contains(a))
         .toList();
+
+    final titleFontSize = item.title.length > 48
+        ? 14.5
+        : (item.title.length > 28 ? 15.5 : 17.0);
+    final artistFontSize = item.artistDisplay.length > 40 ? 11.5 : 12.5;
 
     final activePlaylist = widget.playlistId == null
         ? null
@@ -789,173 +800,331 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
-        appBar: _isFullscreen
-            ? null
-            : AppBar(
-                titleSpacing: 4,
-                title: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (item.artistDisplay.isNotEmpty)
-                      Text(
-                        item.artistDisplay,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                  ],
-                ),
-                actions: [
-                  for (final action in pinnedActions)
-                    _buildTopBarActionButton(action, item, isFav),
-                  PopupMenuButton<String>(
-                    tooltip: s.t('More options', 'Więcej opcji'),
-                    onSelected: (choice) {
-                      if (choice == 'fullscreen') {
-                        setState(() => _isFullscreen = true);
-                      } else if (choice == 'info') {
-                        unawaited(showSongDetailsDialog(context, item));
-                      } else if (choice == 'playlist') {
-                        unawaited(
-                          showAddToPlaylistDialog(context, ref, item.ref),
-                        );
-                      } else if (choice == 'share') {
-                        unawaited(showShareSongDialog(context, ref, item));
-                      } else if (choice == 'edit' && item.customSong != null) {
-                        unawaited(
-                          context.push(
-                            '${AppRoutes.editor}/${Uri.encodeComponent(item.customSong!.id)}',
-                          ),
-                        );
-                      } else if (choice == 'copy' && item.publicSong != null) {
-                        unawaited(
-                          ref
-                              .read(libraryControllerProvider.notifier)
-                              .copyPublicSongToCustom(item.publicSong!)
-                              .then((_) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        s.t(
-                                          'Saved "${item.title}" to My Songs',
-                                          'Zapisano "${item.title}" w Własnych',
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }
-                              }),
-                        );
-                      } else {
-                        final parsed = PreviewTopBarAction.fromId(choice);
-                        if (parsed != null) _triggerAction(parsed, item);
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      for (final action in overflowActions)
-                        PopupMenuItem<String>(
-                          value: action.id,
-                          child: ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(_actionIcon(action, isFav)),
-                            title: Text(
-                              action == PreviewTopBarAction.favourite
-                                  ? (isFav
-                                        ? s.t(
-                                            'Remove from favourites',
-                                            'Usuń z ulubionych',
-                                          )
-                                        : s.t(
-                                            'Add to favourites',
-                                            'Dodaj do ulubionych',
-                                          ))
-                                  : previewActionLabel(action, s),
-                            ),
-                          ),
-                        ),
-                      const PopupMenuDivider(),
-                      PopupMenuItem<String>(
-                        value: 'share',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.share_outlined),
-                          title: Text(s.t('Share link', 'Udostępnij link')),
-                        ),
-                      ),
-                      PopupMenuItem<String>(
-                        value: 'playlist',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.playlist_add),
-                          title: Text(
-                            s.t('Add to playlist', 'Dodaj do playlisty'),
-                          ),
-                        ),
-                      ),
-                      if (item.customSong != null)
-                        PopupMenuItem<String>(
-                          value: 'edit',
-                          child: ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.edit_outlined),
-                            title: Text(s.t('Edit song', 'Edytuj piosenkę')),
-                          ),
-                        ),
-                      if (item.publicSong != null)
-                        PopupMenuItem<String>(
-                          value: 'copy',
-                          child: ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.copy_outlined),
-                            title: Text(
-                              s.t(
-                                'Save a personal copy',
-                                'Zapisz własną kopię',
-                              ),
-                            ),
-                          ),
-                        ),
-                      PopupMenuItem<String>(
-                        value: 'fullscreen',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.fullscreen),
-                          title: Text(s.t('Fullscreen', 'Pełny ekran')),
-                        ),
-                      ),
-                      PopupMenuItem<String>(
-                        value: 'info',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.info_outline),
-                          title: Text(
-                            s.t('Song info', 'Informacje o piosence'),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+        drawer: const SongbookDrawer(),
+        drawerEdgeDragWidth: 36,
         body: Stack(
           children: [
             Column(
               children: [
+                if (!_isFullscreen)
+                  Material(
+                    color: appBarBg,
+                    elevation: 2,
+                    child: SafeArea(
+                      bottom: false,
+                      child: IconTheme(
+                        data: const IconThemeData(color: Colors.white),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Row 1: Back button + multi-line wrapped Title & Artist only.
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  IconButton(
+                                    tooltip: MaterialLocalizations.of(
+                                      context,
+                                    ).backButtonTooltip,
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(
+                                      Icons.arrow_back,
+                                      color: Colors.white,
+                                    ),
+                                    onPressed: () {
+                                      if (Navigator.of(context).canPop()) {
+                                        Navigator.of(context).pop();
+                                      } else {
+                                        context.go(AppRoutes.top);
+                                      }
+                                    },
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          item.title,
+                                          softWrap: true,
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: titleFontSize,
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.2,
+                                          ),
+                                        ),
+                                        if (item.artistDisplay.isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 1,
+                                            ),
+                                            child: Text(
+                                              item.artistDisplay,
+                                              softWrap: true,
+                                              style: TextStyle(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.85,
+                                                ),
+                                                fontSize: artistFontSize,
+                                                height: 1.2,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: Colors.white.withValues(alpha: 0.14),
+                            ),
+                            // Row 2: Full-width toolbar below title and artist.
+                            SizedBox(
+                              height: 40,
+                              child: Row(
+                                children: [
+                                  for (final action in pinnedActions)
+                                    Expanded(
+                                      child: Center(
+                                        child: _buildTopBarActionButton(
+                                          action,
+                                          item,
+                                          isFav,
+                                        ),
+                                      ),
+                                    ),
+                                  Expanded(
+                                    child: Center(
+                                      child: PopupMenuButton<String>(
+                                        iconColor: Colors.white,
+                                        padding: EdgeInsets.zero,
+                                        tooltip: s.t(
+                                          'More options',
+                                          'Więcej opcji',
+                                        ),
+                                        onSelected: (choice) {
+                                          if (choice == 'fullscreen') {
+                                            setState(
+                                              () => _isFullscreen = true,
+                                            );
+                                          } else if (choice == 'info') {
+                                            unawaited(
+                                              showSongDetailsDialog(
+                                                context,
+                                                item,
+                                              ),
+                                            );
+                                          } else if (choice == 'playlist') {
+                                            unawaited(
+                                              showAddToPlaylistDialog(
+                                                context,
+                                                ref,
+                                                item.ref,
+                                              ),
+                                            );
+                                          } else if (choice == 'share') {
+                                            unawaited(
+                                              showShareSongDialog(
+                                                context,
+                                                ref,
+                                                item,
+                                              ),
+                                            );
+                                          } else if (choice == 'edit' &&
+                                              item.customSong != null) {
+                                            unawaited(
+                                              context.push(
+                                                '${AppRoutes.editor}/${Uri.encodeComponent(item.customSong!.id)}',
+                                              ),
+                                            );
+                                          } else if (choice == 'copy' &&
+                                              item.publicSong != null) {
+                                            unawaited(
+                                              ref
+                                                  .read(
+                                                    libraryControllerProvider
+                                                        .notifier,
+                                                  )
+                                                  .copyPublicSongToCustom(
+                                                    item.publicSong!,
+                                                  )
+                                                  .then((_) {
+                                                    if (context.mounted) {
+                                                      ScaffoldMessenger.of(
+                                                        context,
+                                                      ).showSnackBar(
+                                                        SnackBar(
+                                                          content: Text(
+                                                            s.t(
+                                                              'Saved "${item.title}" to My Songs',
+                                                              'Zapisano "${item.title}" w Własnych',
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      );
+                                                    }
+                                                  }),
+                                            );
+                                          } else {
+                                            final parsed =
+                                                PreviewTopBarAction.fromId(
+                                                  choice,
+                                                );
+                                            if (parsed != null) {
+                                              _triggerAction(parsed, item);
+                                            }
+                                          }
+                                        },
+                                        itemBuilder: (context) => [
+                                          for (final action in overflowActions)
+                                            PopupMenuItem<String>(
+                                              value: action.id,
+                                              child: ListTile(
+                                                dense: true,
+                                                contentPadding: EdgeInsets.zero,
+                                                leading: Icon(
+                                                  _actionIcon(action, isFav),
+                                                ),
+                                                title: Text(
+                                                  action ==
+                                                          PreviewTopBarAction
+                                                              .favourite
+                                                      ? (isFav
+                                                            ? s.t(
+                                                                'Remove from favourites',
+                                                                'Usuń z ulubionych',
+                                                              )
+                                                            : s.t(
+                                                                'Add to favourites',
+                                                                'Dodaj do ulubionych',
+                                                              ))
+                                                      : previewActionLabel(
+                                                          action,
+                                                          s,
+                                                        ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (overflowActions.isNotEmpty)
+                                            const PopupMenuDivider(),
+                                          PopupMenuItem<String>(
+                                            value: 'share',
+                                            child: ListTile(
+                                              dense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                              leading: const Icon(
+                                                Icons.share_outlined,
+                                              ),
+                                              title: Text(
+                                                s.t(
+                                                  'Share link',
+                                                  'Udostępnij link',
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          PopupMenuItem<String>(
+                                            value: 'playlist',
+                                            child: ListTile(
+                                              dense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                              leading: const Icon(
+                                                Icons.playlist_add,
+                                              ),
+                                              title: Text(
+                                                s.t(
+                                                  'Add to playlist',
+                                                  'Dodaj do playlisty',
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          if (item.customSong != null)
+                                            PopupMenuItem<String>(
+                                              value: 'edit',
+                                              child: ListTile(
+                                                dense: true,
+                                                contentPadding: EdgeInsets.zero,
+                                                leading: const Icon(
+                                                  Icons.edit_outlined,
+                                                ),
+                                                title: Text(
+                                                  s.t(
+                                                    'Edit song',
+                                                    'Edytuj piosenkę',
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (item.publicSong != null)
+                                            PopupMenuItem<String>(
+                                              value: 'copy',
+                                              child: ListTile(
+                                                dense: true,
+                                                contentPadding: EdgeInsets.zero,
+                                                leading: const Icon(
+                                                  Icons.copy_outlined,
+                                                ),
+                                                title: Text(
+                                                  s.t(
+                                                    'Save a personal copy',
+                                                    'Zapisz własną kopię',
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          PopupMenuItem<String>(
+                                            value: 'fullscreen',
+                                            child: ListTile(
+                                              dense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                              leading: const Icon(
+                                                Icons.fullscreen,
+                                              ),
+                                              title: Text(
+                                                s.t(
+                                                  'Fullscreen',
+                                                  'Pełny ekran',
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          PopupMenuItem<String>(
+                                            value: 'info',
+                                            child: ListTile(
+                                              dense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                              leading: const Icon(
+                                                Icons.info_outline,
+                                              ),
+                                              title: Text(
+                                                s.t(
+                                                  'Song info',
+                                                  'Informacje o piosence',
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 if (!_isFullscreen && versions.length > 1)
                   _VersionSwitcherBar(
                     versions: versions,
@@ -1193,13 +1362,18 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     bool isFav,
   ) {
     final s = AppStrings.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
+    final selectedBg = Colors.white.withValues(alpha: 0.22);
+    const activeAccent = Color(0xFFFFD54F);
 
     if (action == PreviewTopBarAction.transpose) {
       final isOpen = _activePanel == _DockedPanel.transpose;
       return IconButton(
         tooltip: s.t('Transpose', 'Transpozycja'),
         visualDensity: VisualDensity.compact,
+        style: IconButton.styleFrom(
+          foregroundColor: Colors.white,
+          backgroundColor: isOpen ? selectedBg : null,
+        ),
         isSelected: isOpen,
         icon: Badge(
           isLabelVisible: _transposition != 0,
@@ -1221,10 +1395,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           return IconButton(
             tooltip: s.t('Autoscroll', 'Autoprzewijanie'),
             visualDensity: VisualDensity.compact,
+            style: IconButton.styleFrom(
+              foregroundColor: running ? activeAccent : Colors.white,
+              backgroundColor: (isOpen || running) ? selectedBg : null,
+            ),
             isSelected: isOpen || running,
             icon: Icon(
               running ? Icons.pause_circle_filled : Icons.swap_vert,
-              color: running ? colorScheme.primary : null,
             ),
             onPressed: () => _triggerAction(action, item),
           );
@@ -1239,6 +1416,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                 : s.t('Add to favourites', 'Dodaj do ulubionych'))
           : previewActionLabel(action, s),
       visualDensity: VisualDensity.compact,
+      style: IconButton.styleFrom(
+        foregroundColor:
+            action == PreviewTopBarAction.favourite && isFav
+                ? activeAccent
+                : Colors.white,
+      ),
       icon: Icon(_actionIcon(action, isFav)),
       onPressed: () => _triggerAction(action, item),
     );
@@ -1248,7 +1431,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     return switch (action) {
       PreviewTopBarAction.transpose => Icons.tune,
       PreviewTopBarAction.autoscroll => Icons.swap_vert,
-      PreviewTopBarAction.chordDiagrams => Icons.grid_view_outlined,
+      PreviewTopBarAction.chordDiagrams => Icons.grid_on,
       PreviewTopBarAction.quickSettings => Icons.display_settings_outlined,
       PreviewTopBarAction.favourite => isFav ? Icons.star : Icons.star_outline,
       PreviewTopBarAction.randomSong => Icons.shuffle,

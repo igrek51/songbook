@@ -187,6 +187,15 @@ void main() {
       // Open drawer while signed out -> Admin entry must be hidden.
       await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
+      final drawerScroll = find.descendant(
+        of: find.byType(Drawer),
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.text('Settings'),
+        200,
+        scrollable: drawerScroll,
+      );
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Admin'), findsNothing);
 
@@ -212,6 +221,13 @@ void main() {
       await tester.pumpAndSettle();
 
       // Drawer now reveals Admin entry!
+      await tester.scrollUntilVisible(
+        find.text('Admin'),
+        200,
+        scrollable: drawerScroll,
+      );
+      await tester.ensureVisible(find.text('Admin'));
+      await tester.pumpAndSettle();
       expect(find.text('Admin'), findsOneWidget);
 
       // Open Admin Panel and verify 3 tabs render.

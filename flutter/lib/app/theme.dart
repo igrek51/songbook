@@ -6,6 +6,7 @@ import '../core/models/enums.dart';
 const Color songbookSeedColor = Color(0xFF1564C0);
 const Color songbookAppBarBlue = Color(0xFF1564C0);
 const Color songbookAppBarBlueAmoled = Color(0xFF0E3D7A);
+const Color songbookDarkBackground = Color(0xFF303030);
 
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
@@ -42,6 +43,7 @@ ThemeData buildSongbookTheme(Brightness brightness, {bool pureBlack = false}) {
     brightness: brightness,
   );
   final useAmoled = brightness == Brightness.dark && pureBlack;
+  final isStandardDark = brightness == Brightness.dark && !pureBlack;
   final colorScheme = useAmoled
       ? baseScheme.copyWith(
           surface: Colors.black,
@@ -49,12 +51,23 @@ ThemeData buildSongbookTheme(Brightness brightness, {bool pureBlack = false}) {
           surfaceContainerLow: const Color(0xFF0A0A0D),
           surfaceContainer: const Color(0xFF101218),
         )
-      : baseScheme;
+      : (isStandardDark
+            ? baseScheme.copyWith(
+                surface: songbookDarkBackground,
+                surfaceContainerLowest: const Color(0xFF242424),
+                surfaceContainerLow: const Color(0xFF2A2A2A),
+                surfaceContainer: const Color(0xFF363636),
+                surfaceContainerHigh: const Color(0xFF3E3E3E),
+                surfaceContainerHighest: const Color(0xFF4A4A4A),
+              )
+            : baseScheme);
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: colorScheme,
-    scaffoldBackgroundColor: useAmoled ? Colors.black : null,
+    scaffoldBackgroundColor: useAmoled
+        ? Colors.black
+        : (isStandardDark ? songbookDarkBackground : null),
     fontFamily: 'Roboto',
     // Clear focus ring for keyboard & Android TV D-pad navigation.
     focusColor: colorScheme.primary.withValues(alpha: 0.24),

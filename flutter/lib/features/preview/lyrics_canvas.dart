@@ -102,7 +102,8 @@ class LyricsCanvasController extends ChangeNotifier
   }
 
   double get maxScrollX {
-    return math.max(0.0, _contentMaxWidthPx + 24.0 - _viewportSize.width);
+    if (_contentMaxWidthPx <= _viewportSize.width + 1.0) return 0.0;
+    return math.max(0.0, _contentMaxWidthPx - _viewportSize.width);
   }
 
   @override
@@ -226,8 +227,8 @@ class LyricsCanvasWidget extends StatefulWidget {
 }
 
 class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
-  static const double _horizontalPadding = 14.0;
-  static const double _topPadding = 12.0;
+  static const double _horizontalPadding = 2.0;
+  static const double _topPadding = 2.0;
 
   ArrangedLyricsResult? _cachedResult;
   _ArrangeKey? _cachedKey;
@@ -236,7 +237,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
   bool _isPinching = false;
 
   ArrangedLyricsResult _ensureArranged(Size size) {
-    final usableWidth = math.max(120.0, size.width - _horizontalPadding * 2 - 8);
+    final usableWidth = math.max(120.0, size.width - _horizontalPadding * 2);
     final key = _ArrangeKey(
       rawContent: widget.rawContent,
       separateTabs: widget.separateTabs,
@@ -339,7 +340,11 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final bgColor = theme.scaffoldBackgroundColor;
+    final bgColor = isDark
+        ? (theme.scaffoldBackgroundColor == Colors.black
+              ? Colors.black
+              : const Color(0xFF141518))
+        : theme.scaffoldBackgroundColor;
     final textColor = isDark ? const Color(0xFFF5F6FA) : const Color(0xFF15171C);
     final chordColor = isDark
         ? const Color(0xFFFF6B6B)
@@ -359,18 +364,25 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
         final arranged = result.arranged;
         final lineHeight = widget.fontSize * 1.38;
 
-        var maxLineW = 0.0;
+        // Only allow horizontal scrolling when explicitly enabled in settings
+        // or when a non-wrapping guitar tab line exceeds the viewport width.
+        var maxScrollableLineW = 0.0;
         for (final line in arranged.lines) {
-          final wPx = line.maxRightX * widget.fontSize;
-          if (wPx > maxLineW) maxLineW = wPx;
+          if (widget.horizontalScroll || line.isTab) {
+            final wPx = line.maxRightX * widget.fontSize;
+            if (wPx > maxScrollableLineW) maxScrollableLineW = wPx;
+          }
         }
+        final contentMaxWidthPx = maxScrollableLineW > 0
+            ? maxScrollableLineW + _horizontalPadding * 2
+            : 0.0;
 
         widget.controller.updateLayoutMetrics(
           viewportSize: size,
           fontSize: widget.fontSize,
           lineHeightPx: lineHeight,
           totalLines: arranged.lines.length,
-          contentMaxWidthPx: maxLineW + _horizontalPadding * 2,
+          contentMaxWidthPx: contentMaxWidthPx,
         );
 
         final maxFontSize = math.max(
@@ -609,7 +621,7 @@ class _LyricsCustomPainter extends CustomPainter {
           )..layout();
           tp.paint(
             canvas,
-            Offset(size.width - tp.width - 8, y + (lineHeight - tp.height) / 2),
+            Offset(size.width - tp.width - 2, y + (lineHeight - tp.height) / 2),
           );
           continue;
         }

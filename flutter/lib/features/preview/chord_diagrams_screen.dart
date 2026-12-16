@@ -256,7 +256,7 @@ class ChordDiagramsScreen extends ConsumerWidget {
           bottom: TabBar(
             tabs: [
               Tab(
-                icon: const Icon(Icons.grid_view_outlined),
+                icon: const Icon(Icons.grid_on),
                 text: s.t('Browse', 'Przeglądaj'),
               ),
               Tab(
