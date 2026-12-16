@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -106,6 +107,21 @@ class LyricsCanvasController extends ChangeNotifier
     return math.max(0.0, _contentMaxWidthPx - _viewportSize.width);
   }
 
+  /// Maximum rubber-band overscroll distance matching v1 (`6 * lineHeight`).
+  double get maxOverscrollY => math.max(96.0, _lineHeightPx * 6.0);
+
+  double get maxOverscrollX => math.min(120.0, _viewportSize.width * 0.25);
+
+  bool get isOverscrolledY => _scrollY < -0.5 || _scrollY > maxScrollY + 0.5;
+
+  bool get isOverscrolledX => _scrollX < -0.5 || _scrollX > maxScrollX + 0.5;
+
+  VoidCallback? _onCancelAnimations;
+
+  void _attachAnimationCanceller(VoidCallback? callback) {
+    _onCancelAnimations = callback;
+  }
+
   @override
   bool get canScrollDown => _scrollY < maxScrollY - 0.5;
 
@@ -122,14 +138,19 @@ class LyricsCanvasController extends ChangeNotifier
     required double lineHeightPx,
     required int totalLines,
     required double contentMaxWidthPx,
+    bool clampScroll = true,
   }) {
     _viewportSize = viewportSize;
     _fontSize = fontSize;
     _lineHeightPx = lineHeightPx;
     _totalLines = totalLines;
     _contentMaxWidthPx = contentMaxWidthPx;
-    _scrollY = _scrollY.clamp(0.0, maxScrollY);
-    _scrollX = _scrollX.clamp(0.0, maxScrollX);
+    if (clampScroll) {
+      _scrollY = _scrollY.clamp(0.0, maxScrollY);
+      _scrollX = _scrollX.clamp(0.0, maxScrollX);
+    } else if (maxScrollX <= 0.0) {
+      _scrollX = 0.0;
+    }
   }
 
   void setEyeFocusLines(double lines) {
@@ -139,12 +160,15 @@ class LyricsCanvasController extends ChangeNotifier
   }
 
   void resetScroll() {
+    _onCancelAnimations?.call();
     _scrollY = 0;
     _scrollX = 0;
     notifyListeners();
   }
 
+  /// Clamped scroll update for mouse wheel, keyboard, and programmatic jumps.
   void scrollByPixels({double dy = 0, double dx = 0}) {
+    _onCancelAnimations?.call();
     final nextY = (_scrollY + dy).clamp(0.0, maxScrollY);
     final nextX = (_scrollX + dx).clamp(0.0, maxScrollX);
     if ((nextY - _scrollY).abs() < 1e-4 && (nextX - _scrollX).abs() < 1e-4) {
@@ -153,6 +177,97 @@ class LyricsCanvasController extends ChangeNotifier
     _scrollY = nextY;
     _scrollX = nextX;
     notifyListeners();
+  }
+
+  /// Interactive touch drag with progressive rubber-band overscroll resistance
+  /// past the top/bottom (and horizontal edges when horizontal scroll is active).
+  void applyDragDelta({double dy = 0, double dx = 0}) {
+    var nextY = _scrollY;
+    if (dy != 0) {
+      nextY = _applyRubberBandDelta(
+        current: _scrollY,
+        delta: dy,
+        minExtent: 0.0,
+        maxExtent: maxScrollY,
+        maxOverscroll: maxOverscrollY,
+      );
+    }
+
+    var nextX = _scrollX;
+    if (maxScrollX <= 0.0) {
+      nextX = 0.0;
+    } else if (dx != 0) {
+      nextX = _applyRubberBandDelta(
+        current: _scrollX,
+        delta: dx,
+        minExtent: 0.0,
+        maxExtent: maxScrollX,
+        maxOverscroll: maxOverscrollX,
+      );
+    }
+
+    if ((nextY - _scrollY).abs() < 1e-4 && (nextX - _scrollX).abs() < 1e-4) {
+      return;
+    }
+    _scrollY = nextY;
+    _scrollX = nextX;
+    notifyListeners();
+  }
+
+  /// Sets scroll position from ballistic fling / spring bounce-back simulations.
+  void setScrollFromSimulation({double? y, double? x}) {
+    final nextY = y != null
+        ? y.clamp(-maxOverscrollY, maxScrollY + maxOverscrollY)
+        : _scrollY;
+    final nextX = x != null
+        ? (maxScrollX <= 0.0
+              ? 0.0
+              : x.clamp(-maxOverscrollX, maxScrollX + maxOverscrollX))
+        : _scrollX;
+    if ((nextY - _scrollY).abs() < 1e-4 && (nextX - _scrollX).abs() < 1e-4) {
+      return;
+    }
+    _scrollY = nextY;
+    _scrollX = nextX;
+    notifyListeners();
+  }
+
+  static double _applyRubberBandDelta({
+    required double current,
+    required double delta,
+    required double minExtent,
+    required double maxExtent,
+    required double maxOverscroll,
+  }) {
+    if (maxOverscroll <= 0) {
+      return (current + delta).clamp(minExtent, maxExtent);
+    }
+    if (current < minExtent && delta < 0) {
+      final exceeds = minExtent - current;
+      final resistance = (1.0 - exceeds / maxOverscroll).clamp(0.0, 1.0);
+      return (current + delta * resistance).clamp(
+        minExtent - maxOverscroll,
+        maxExtent + maxOverscroll,
+      );
+    }
+    if (current > maxExtent && delta > 0) {
+      final exceeds = current - maxExtent;
+      final resistance = (1.0 - exceeds / maxOverscroll).clamp(0.0, 1.0);
+      return (current + delta * resistance).clamp(
+        minExtent - maxOverscroll,
+        maxExtent + maxOverscroll,
+      );
+    }
+    final raw = current + delta;
+    if (raw < minExtent && delta < 0) {
+      final over = minExtent - raw;
+      return minExtent - math.min(maxOverscroll, over * 0.55);
+    }
+    if (raw > maxExtent && delta > 0) {
+      final over = raw - maxExtent;
+      return maxExtent + math.min(maxOverscroll, over * 0.55);
+    }
+    return raw;
   }
 
   @override
@@ -226,15 +341,149 @@ class LyricsCanvasWidget extends StatefulWidget {
   State<LyricsCanvasWidget> createState() => _LyricsCanvasWidgetState();
 }
 
-class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
+class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
+    with TickerProviderStateMixin {
   static const double _horizontalPadding = 2.0;
   static const double _topPadding = 2.0;
+  static const double _minFlingVelocity = 45.0;
+  static final SpringDescription _bounceSpring =
+      SpringDescription.withDampingRatio(
+        mass: 0.5,
+        stiffness: 180.0,
+        ratio: 1.02,
+      );
+
+  late final AnimationController _verticalScrollAnim;
+  late final AnimationController _horizontalScrollAnim;
 
   ArrangedLyricsResult? _cachedResult;
   _ArrangeKey? _cachedKey;
   double _scaleStartFontSize = 20.0;
   Offset _lastFocalPoint = Offset.zero;
   bool _isPinching = false;
+  bool _isDragging = false;
+  bool _caughtFlingOnDown = false;
+  double _lastAnimY = 0.0;
+
+  bool get _isInteractingOrAnimating =>
+      _isDragging ||
+      _verticalScrollAnim.isAnimating ||
+      _horizontalScrollAnim.isAnimating;
+
+  @override
+  void initState() {
+    super.initState();
+    _verticalScrollAnim = AnimationController.unbounded(vsync: this)
+      ..addListener(_onVerticalAnimTick);
+    _horizontalScrollAnim = AnimationController.unbounded(vsync: this)
+      ..addListener(_onHorizontalAnimTick);
+    widget.controller._attachAnimationCanceller(_stopScrollAnimations);
+  }
+
+  @override
+  void didUpdateWidget(covariant LyricsCanvasWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller._attachAnimationCanceller(null);
+      widget.controller._attachAnimationCanceller(_stopScrollAnimations);
+    }
+    if (oldWidget.rawContent != widget.rawContent ||
+        oldWidget.separateTabs != widget.separateTabs) {
+      _stopScrollAnimations();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller._attachAnimationCanceller(null);
+    _verticalScrollAnim.dispose();
+    _horizontalScrollAnim.dispose();
+    super.dispose();
+  }
+
+  bool _stopScrollAnimations() {
+    var stoppedMoving = false;
+    if (_verticalScrollAnim.isAnimating) {
+      if (_verticalScrollAnim.velocity.abs() > 80.0) {
+        stoppedMoving = true;
+      }
+      _verticalScrollAnim.stop();
+    }
+    if (_horizontalScrollAnim.isAnimating) {
+      if (_horizontalScrollAnim.velocity.abs() > 80.0) {
+        stoppedMoving = true;
+      }
+      _horizontalScrollAnim.stop();
+    }
+    return stoppedMoving;
+  }
+
+  void _onVerticalAnimTick() {
+    final nextY = _verticalScrollAnim.value;
+    final deltaY = nextY - _lastAnimY;
+    _lastAnimY = nextY;
+    widget.controller.setScrollFromSimulation(y: nextY);
+    final lineHeight = widget.controller.lineHeightPx;
+    if (deltaY.abs() > 0.5 &&
+        lineHeight > 0 &&
+        nextY >= 0 &&
+        nextY <= widget.controller.maxScrollY) {
+      widget.onManualScrollLines?.call(deltaY / lineHeight);
+    }
+  }
+
+  void _onHorizontalAnimTick() {
+    widget.controller.setScrollFromSimulation(x: _horizontalScrollAnim.value);
+  }
+
+  void _startBallisticOrBounce({
+    required double scrollVelocityY,
+    required double scrollVelocityX,
+  }) {
+    final ctrl = widget.controller;
+    final needVertical =
+        ctrl.isOverscrolledY ||
+        (scrollVelocityY.abs() >= _minFlingVelocity && ctrl.maxScrollY > 0);
+    if (needVertical) {
+      // If user flung while already overscrolled in the same direction, let
+      // the spring pull smoothly back without launching far off-screen.
+      var effectiveVy = scrollVelocityY;
+      if ((ctrl.scrollY < 0 && effectiveVy < 0) ||
+          (ctrl.scrollY > ctrl.maxScrollY && effectiveVy > 0)) {
+        effectiveVy *= 0.25;
+      }
+      _lastAnimY = ctrl.scrollY;
+      final sim = BouncingScrollSimulation(
+        position: ctrl.scrollY,
+        velocity: effectiveVy,
+        leadingExtent: 0.0,
+        trailingExtent: ctrl.maxScrollY,
+        spring: _bounceSpring,
+      );
+      unawaited(_verticalScrollAnim.animateWith(sim));
+    } else if (ctrl.scrollY < 0 || ctrl.scrollY > ctrl.maxScrollY) {
+      ctrl.scrollByPixels();
+    }
+
+    final needHorizontal =
+        ctrl.maxScrollX > 0 &&
+        (ctrl.isOverscrolledX || scrollVelocityX.abs() >= _minFlingVelocity);
+    if (needHorizontal) {
+      var effectiveVx = scrollVelocityX;
+      if ((ctrl.scrollX < 0 && effectiveVx < 0) ||
+          (ctrl.scrollX > ctrl.maxScrollX && effectiveVx > 0)) {
+        effectiveVx *= 0.25;
+      }
+      final simX = BouncingScrollSimulation(
+        position: ctrl.scrollX,
+        velocity: effectiveVx,
+        leadingExtent: 0.0,
+        trailingExtent: ctrl.maxScrollX,
+        spring: _bounceSpring,
+      );
+      unawaited(_horizontalScrollAnim.animateWith(simX));
+    }
+  }
 
   ArrangedLyricsResult _ensureArranged(Size size) {
     final usableWidth = math.max(120.0, size.width - _horizontalPadding * 2);
@@ -383,6 +632,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
           lineHeightPx: lineHeight,
           totalLines: arranged.lines.length,
           contentMaxWidthPx: contentMaxWidthPx,
+          clampScroll: !_isInteractingOrAnimating,
         );
 
         final maxFontSize = math.max(
@@ -391,8 +641,12 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
         );
 
         return Listener(
+          onPointerDown: (_) {
+            _caughtFlingOnDown = _stopScrollAnimations();
+          },
           onPointerSignal: (event) {
             if (event is PointerScrollEvent) {
+              _stopScrollAnimations();
               final dy = event.scrollDelta.dy;
               final dx = event.scrollDelta.dx;
               widget.controller.scrollByPixels(dy: dy, dx: dx);
@@ -403,7 +657,12 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
             onTapUp: (details) {
+              if (_caughtFlingOnDown) {
+                _caughtFlingOnDown = false;
+                return;
+              }
               final tappedChord = _hitTestChord(
                 details.localPosition,
                 arranged,
@@ -416,14 +675,18 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
             },
             onDoubleTap: widget.onCanvasDoubleTap,
             onScaleStart: (details) {
+              _stopScrollAnimations();
+              _caughtFlingOnDown = false;
               _scaleStartFontSize = widget.fontSize;
               _lastFocalPoint = details.localFocalPoint;
               _isPinching = details.pointerCount >= 2;
+              _isDragging = !_isPinching;
             },
             onScaleUpdate: (details) {
               if (details.pointerCount >= 2 ||
                   (_isPinching && (details.scale - 1.0).abs() > 0.01)) {
                 _isPinching = true;
+                _isDragging = false;
                 final nextSize = (_scaleStartFontSize * details.scale).clamp(
                   10.0,
                   maxFontSize,
@@ -434,26 +697,52 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget> {
                 return;
               }
 
+              _isDragging = true;
               final delta = details.localFocalPoint - _lastFocalPoint;
               _lastFocalPoint = details.localFocalPoint;
               final scrollDy = -delta.dy;
               final scrollDx = widget.controller.maxScrollX > 0 ? -delta.dx : 0.0;
-              widget.controller.scrollByPixels(dy: scrollDy, dx: scrollDx);
+              widget.controller.applyDragDelta(dy: scrollDy, dx: scrollDx);
               if (scrollDy.abs() > 0.5 && lineHeight > 0) {
                 widget.onManualScrollLines?.call(scrollDy / lineHeight);
               }
             },
             onScaleEnd: (details) {
-              if (!_isPinching &&
-                  widget.controller.maxScrollX <= 1.0 &&
-                  widget.onHorizontalFling != null) {
-                final vx = details.velocity.pixelsPerSecond.dx;
-                final vy = details.velocity.pixelsPerSecond.dy;
-                if (vx.abs() > 550 && vx.abs() > vy.abs() * 1.8) {
-                  widget.onHorizontalFling!(vx < 0 ? 1 : -1);
-                }
-              }
+              _isDragging = false;
+              final wasPinching = _isPinching;
               _isPinching = false;
+
+              if (wasPinching) {
+                if (widget.controller.isOverscrolledY ||
+                    widget.controller.isOverscrolledX) {
+                  _startBallisticOrBounce(
+                    scrollVelocityY: 0,
+                    scrollVelocityX: 0,
+                  );
+                }
+                return;
+              }
+
+              final vx = details.velocity.pixelsPerSecond.dx;
+              final vy = details.velocity.pixelsPerSecond.dy;
+              if (widget.controller.maxScrollX <= 1.0 &&
+                  widget.onHorizontalFling != null &&
+                  vx.abs() > 550 &&
+                  vx.abs() > vy.abs() * 1.8) {
+                if (widget.controller.isOverscrolledY) {
+                  _startBallisticOrBounce(
+                    scrollVelocityY: 0,
+                    scrollVelocityX: 0,
+                  );
+                }
+                widget.onHorizontalFling!(vx < 0 ? 1 : -1);
+                return;
+              }
+
+              _startBallisticOrBounce(
+                scrollVelocityY: -vy,
+                scrollVelocityX: widget.controller.maxScrollX > 0 ? -vx : 0.0,
+              );
             },
             child: ClipRect(
               child: CustomPaint(
@@ -643,20 +932,33 @@ class _LyricsCustomPainter extends CustomPainter {
       }
     }
 
-    // 3. Sleek scrollbars
+    // 3. Sleek scrollbars (clamped to viewport even during rubber-band overscroll)
     const barThickness = 4.0;
     final barPaint = Paint()..color = scrollColor;
     final maxScrollY = controller.maxScrollY;
     if (maxScrollY > 0) {
+      final clampedY = scrollY.clamp(0.0, maxScrollY);
+      final overscrollY = scrollY < 0
+          ? -scrollY
+          : (scrollY > maxScrollY ? scrollY - maxScrollY : 0.0);
       final range = maxScrollY + size.height;
-      final topFrac = scrollY / range;
-      final botFrac = (scrollY + size.height) / range;
+      final baseThumbHeight = math.max(
+        24.0,
+        (size.height / range) * size.height,
+      );
+      final shrink = (overscrollY * 0.4).clamp(0.0, baseThumbHeight * 0.5);
+      final thumbHeight = math.max(16.0, baseThumbHeight - shrink);
+      final topY = scrollY < 0
+          ? 0.0
+          : (scrollY > maxScrollY
+                ? size.height - thumbHeight
+                : (clampedY / maxScrollY) * (size.height - thumbHeight));
       final barRect = RRect.fromRectAndRadius(
         Rect.fromLTRB(
           size.width - barThickness - 2,
-          topFrac * size.height,
+          topY,
           size.width - 2,
-          math.max(topFrac * size.height + 24, botFrac * size.height),
+          topY + thumbHeight,
         ),
         const Radius.circular(2),
       );
@@ -665,14 +967,15 @@ class _LyricsCustomPainter extends CustomPainter {
 
     final maxScrollX = controller.maxScrollX;
     if (maxScrollX > 0) {
+      final clampedX = scrollX.clamp(0.0, maxScrollX);
       final rangeX = maxScrollX + size.width;
-      final leftFrac = scrollX / rangeX;
-      final rightFrac = (scrollX + size.width) / rangeX;
+      final thumbWidth = math.max(24.0, (size.width / rangeX) * size.width);
+      final leftX = (clampedX / maxScrollX) * (size.width - thumbWidth);
       final barRect = RRect.fromRectAndRadius(
         Rect.fromLTRB(
-          leftFrac * size.width,
+          leftX,
           size.height - barThickness - 2,
-          math.max(leftFrac * size.width + 24, rightFrac * size.width),
+          leftX + thumbWidth,
           size.height - 2,
         ),
         const Radius.circular(2),

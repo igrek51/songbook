@@ -105,6 +105,27 @@ Future<SongbookDatabase> _pumpPreviewApp(
           ),
         ],
       ),
+      Song(
+        id: 'uuid-tall',
+        legacyId: 44,
+        title: 'Long Ballad',
+        rank: 3.0,
+        artists: const [Artist(id: 'art-pf', name: 'Pink Floyd')],
+        defaultVersionId: 'ver-tall-1',
+        versions: [
+          SongVersion(
+            id: 'ver-tall-1',
+            songId: 'uuid-tall',
+            versionNumber: 1,
+            isDefault: true,
+            language: 'en',
+            content: [
+              for (var i = 1; i <= 60; i++) '[C]Verse line number $i [G]with chords',
+            ].join('\n'),
+            metadata: const {'chords_notation': 3},
+          ),
+        ],
+      ),
     ],
     artists: const [
       Artist(id: 'art-pf', name: 'Pink Floyd'),
@@ -274,6 +295,59 @@ void main() {
         find.descendant(of: find.byType(Drawer), matching: find.text('Songs')),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'Lyrics canvas supports inertial fling deceleration and rubber-band overscroll bounce-back at top and bottom',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-tall',
+        size: const Size(390, 844),
+      );
+
+      final canvasFinder = find.byType(LyricsCanvasWidget);
+      final controller =
+          tester.widget<LyricsCanvasWidget>(canvasFinder).controller;
+      expect(controller.maxScrollY, greaterThan(500));
+      expect(controller.scrollY, 0.0);
+
+      // 1. Top overscroll: hold & drag down past 0 -> scrollY goes negative, then bounces back to 0 on release.
+      final topGesture = await tester.startGesture(const Offset(200, 300));
+      for (var i = 0; i < 5; i++) {
+        await topGesture.moveBy(const Offset(0, 30));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(controller.scrollY, lessThan(-20.0));
+      await topGesture.up();
+      await tester.pumpAndSettle();
+      expect(controller.scrollY, closeTo(0.0, 0.5));
+
+      // 2. Inertial fling: quick swipe up continues gliding after pointer release.
+      await tester.fling(canvasFinder, const Offset(0, -180), 1800);
+      await tester.pump();
+      final immediatelyAfterRelease = controller.scrollY;
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(controller.scrollY, greaterThan(immediatelyAfterRelease + 40));
+      await tester.pumpAndSettle();
+      final settledAfterFling = controller.scrollY;
+      expect(settledAfterFling, greaterThan(immediatelyAfterRelease + 120));
+
+      // 3. Bottom overscroll: jump to bottom, drag up past maxScrollY -> overscrolls, then bounces back.
+      controller.scrollByPixels(dy: controller.maxScrollY);
+      await tester.pump();
+      expect(controller.scrollY, closeTo(controller.maxScrollY, 0.5));
+
+      final bottomGesture = await tester.startGesture(const Offset(200, 500));
+      for (var i = 0; i < 5; i++) {
+        await bottomGesture.moveBy(const Offset(0, -30));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(controller.scrollY, greaterThan(controller.maxScrollY + 20.0));
+      await bottomGesture.up();
+      await tester.pumpAndSettle();
+      expect(controller.scrollY, closeTo(controller.maxScrollY, 0.5));
     },
   );
 }
