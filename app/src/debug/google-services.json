@@ -9,7 +9,7 @@
       "client_info": {
         "mobilesdk_app_id": "1:59875120927:android:3d88d74a4f045bab2a422a",
         "android_client_info": {
-          "package_name": "igrek.songbook"
+          "package_name": "igrek.songbook.v1"
         }
       },
       "oauth_client": [

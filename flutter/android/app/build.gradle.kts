@@ -8,9 +8,12 @@ plugins {
 }
 
 val keystoreProperties = Properties()
-val keystorePropertiesFile = rootProject.file("key.properties")
-val hasReleaseSigning = keystorePropertiesFile.isFile
-if (hasReleaseSigning) {
+val keystorePropertiesFile = listOf(
+    rootProject.file("key.properties"),
+    rootProject.file("../../.keystore.properties"),
+).firstOrNull { it.isFile }
+val hasReleaseSigning = keystorePropertiesFile != null
+if (keystorePropertiesFile != null) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
 
@@ -25,7 +28,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.igrek.songbook"
+        applicationId = "igrek.songbook"
         minSdk = flutter.minSdkVersion
         targetSdk = 36
         versionCode = flutter.versionCode
@@ -37,7 +40,13 @@ android {
             create("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                val rawStoreFile = keystoreProperties.getProperty("storeFile")
+                val candidates = listOf(
+                    file(rawStoreFile),
+                    rootProject.file("../../app/$rawStoreFile"),
+                    rootProject.file("../../$rawStoreFile"),
+                )
+                storeFile = candidates.firstOrNull { it.isFile } ?: file(rawStoreFile)
                 storePassword = keystoreProperties.getProperty("storePassword")
             }
         }

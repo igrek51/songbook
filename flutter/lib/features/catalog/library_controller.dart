@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/theme.dart';
 import '../../core/api/api_providers.dart';
 import '../../core/api/catalog_sync_service.dart';
+import '../../core/logging/app_log_buffer.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/debounced_saver.dart';
 import '../../core/storage/migration/legacy_v1_auto_migrator.dart';
@@ -225,12 +226,36 @@ class LibraryController extends Notifier<LibraryState> {
       } catch (_) {
         // Seed asset may be omitted in minimal test environments.
       }
+      var migratedLegacyV1 = false;
       try {
-        await ref.read(legacyV1AutoMigratorProvider).migrateIfNeeded();
-      } catch (_) {
-        // Never block app startup if legacy directory is unreadable.
+        final report =
+            await ref.read(legacyV1AutoMigratorProvider).migrateIfNeeded();
+        if (report != null) {
+          migratedLegacyV1 = true;
+          AppLogBuffer.instance.log(
+            'LegacyV1AutoMigrator: migrated ${report.customSongsCount} custom songs, '
+            '${report.favouritesCount} favourites, '
+            '${report.playlistsCount} playlists, '
+            '${report.historyCount} history, '
+            '${report.tweaksCount} tweaks, '
+            'deviceId=${report.migratedDeviceId}',
+          );
+        }
+      } catch (e) {
+        AppLogBuffer.instance.log(
+          'LegacyV1AutoMigrator: startup v1 migration skipped/failed: $e',
+          level: 'WARN',
+        );
       }
-      await _applyFirstRunLocaleDefaults();
+      if (migratedLegacyV1) {
+        try {
+          await ref
+              .read(secureKvStoreProvider)
+              .write('songbook.first_run_locale_notation_v1', '1');
+        } catch (_) {}
+      } else {
+        await _applyFirstRunLocaleDefaults();
+      }
       await reloadFromStore();
       if (ref.read(autoBackgroundSyncEnabledProvider)) {
         unawaited(syncCatalog(silent: true));

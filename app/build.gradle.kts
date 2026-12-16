@@ -28,7 +28,7 @@ android {
     namespace = "igrek.songbook"
     compileSdk = 36
     defaultConfig {
-        applicationId = "igrek.songbook"
+        applicationId = "igrek.songbook.v1"
         minSdk = 21 // Android 5.0 Lollipop
         targetSdk = 36 // Android 16
         versionCode = getVersionCode()
