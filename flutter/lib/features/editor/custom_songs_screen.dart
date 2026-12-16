@@ -63,7 +63,9 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
       return;
     }
     if (!mounted) return;
-    final driveSignedIn = await ref.read(driveBackupClientProvider).isSignedIn();
+    final driveClient = ref.read(driveBackupClientProvider);
+    await driveClient.resolveConfiguration();
+    final driveSignedIn = await driveClient.isSignedIn();
     if (mounted && driveSignedIn != _driveSignedIn) {
       setState(() => _driveSignedIn = driveSignedIn);
     }

@@ -76,9 +76,9 @@ Architecture, stack, and confirmed design decisions live in [AGENTS.md](../../AG
 - [x] **10.5 Slack daily digest webhook & built-in scheduler:** Configured `SLACK_DIGEST_WEBHOOK_URL` and `SLACK_DIGEST_TIME` in `songbook-api`'s built-in scheduler, deployed to production, and verified live delivery (`HTTP 200`).
 
 ## 11. Final Verification, Store Release & Decommissioning
-- [ ] **11.1 Deploy latest bulk ZIP & multi-select update:**
-  - Run `make fl-web-deploy` to publish the bulk ZIP export/import & multi-select update to `https://songbook.igrek.dev/app/`.
-  - Rebuild and install the updated release APK on Android test device (`make fl-apk-release` + `adb install -r`).
+- [x] **11.1 Deploy latest updates (bulk ZIP, multi-select, v1 icon, blue top bar, Polish i18n, Web OAuth redirect):**
+  - Published updated Web PWA bundle to `https://songbook.igrek.dev/app/` (`make fl-web-deploy`).
+  - Built and installed updated release-signed `igrek.songbook` APK onto Android test device.
 - [ ] **11.2 Live end-to-end smoke testing (Android, Web PWA & Linux):**
   - Open upgraded `igrek.songbook` on Android test device and confirm automatic v1 -> v2 startup migration (verify songs, favourites, playlists, preferences, and `logs` via Secret command).
   - Smoke-test Google Drive sign-in, debounced auto-sync, **Sync now**, folder move/rename resilience, and Live Drive `.txt` editing across `https://songbook.igrek.dev/app/`, Android, and Linux desktop (`make fl-linux-run`).

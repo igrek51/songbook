@@ -52,9 +52,14 @@ class _SongbookAppState extends ConsumerState<SongbookApp> {
 
   Future<void> _completeDriveOAuthCallback(Uri uri) async {
     try {
-      await ref
+      final ok = await ref
           .read(driveBackupClientProvider)
           .completeAuthorizationCallback(uri);
+      if (ok) {
+        await ref
+            .read(libraryControllerProvider.notifier)
+            .syncWithDriveNow(forcePull: true);
+      }
     } catch (_) {}
   }
 

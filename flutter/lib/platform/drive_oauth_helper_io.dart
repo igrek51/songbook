@@ -6,6 +6,8 @@ import 'platform_bridge_interface.dart';
 
 Uri? consumeWebOAuthCallbackUri() => null;
 
+bool redirectWebToOAuth(String url) => false;
+
 /// Fixed loopback port registered in Google Cloud Web OAuth Client
 /// (`http://127.0.0.1:8765/oauth/callback`).
 const int kLinuxLoopbackOAuthPort = 8765;

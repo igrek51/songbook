@@ -17,6 +17,15 @@ Uri? consumeWebOAuthCallbackUri() {
   }
 }
 
+bool redirectWebToOAuth(String url) {
+  try {
+    web.window.location.assign(url);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<bool?> tryLoopbackDriveSignIn({
   required DriveBackupClient driveClient,
   required PlatformBridge bridge,

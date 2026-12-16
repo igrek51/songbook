@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import shutil
 import sys
 from pathlib import Path
@@ -41,6 +42,34 @@ def main() -> int:
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
+
+    # Stamp a content-based build hash onto entrypoint JS references so CDN /
+    # browser caches never serve stale main.dart.js after a deploy.
+    main_js = dst / "main.dart.js"
+    if main_js.is_file():
+        build_hash = hashlib.sha256(main_js.read_bytes()).hexdigest()[:10]
+        index_html = dst / "index.html"
+        if index_html.is_file():
+            html = index_html.read_text(encoding="utf-8")
+            html = html.replace(
+                'src="flutter_bootstrap.js"',
+                f'src="flutter_bootstrap.js?v={build_hash}"',
+            )
+            html = html.replace(
+                'href="favicon.png"',
+                f'href="favicon.png?v={build_hash}"',
+            )
+            index_html.write_text(html, encoding="utf-8")
+
+        bootstrap_js = dst / "flutter_bootstrap.js"
+        if bootstrap_js.is_file():
+            boot = bootstrap_js.read_text(encoding="utf-8")
+            boot = boot.replace(
+                '"mainJsPath":"main.dart.js"',
+                f'"mainJsPath":"main.dart.js?v={build_hash}"',
+            )
+            bootstrap_js.write_text(boot, encoding="utf-8")
+        print(f"Stamped PWA cache-bust version v={build_hash}")
 
     count = sum(1 for p in dst.rglob("*") if p.is_file())
     print(f"Synced {count} PWA files from {src} -> {dst}")

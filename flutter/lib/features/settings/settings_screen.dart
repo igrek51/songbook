@@ -1013,19 +1013,18 @@ class _BackupAccountSettingsBodyState
     final driveClient = ref.read(driveBackupClientProvider);
     await driveClient.resolveConfiguration();
     final driveSignedIn = await driveClient.isSignedIn();
-    var nickname = '';
-    try {
-      final me = await ref.read(accountServiceProvider).getMe();
-      nickname = me.displayName;
-    } catch (_) {
-      // Offline — keep empty.
-    }
     if (!mounted) return;
     setState(() {
       _redactedDeviceId = DeviceIdentityService.redactSecret(deviceId);
-      _nickname = nickname;
       _driveSignedIn = driveSignedIn;
     });
+    try {
+      final me = await ref.read(accountServiceProvider).getMe();
+      if (!mounted) return;
+      setState(() => _nickname = me.displayName);
+    } catch (_) {
+      // Offline — keep empty.
+    }
   }
 
   Future<void> _editNickname() async {
@@ -1544,6 +1543,9 @@ class _BackupAccountSettingsBodyState
       final authUri = await driveClient.beginAuthorization(
         redirectUri: webLocalRedirect,
       );
+      if (kIsWeb && redirectWebToOAuth(authUri.toString())) {
+        return;
+      }
       final opened = await bridge.openExternalUrl(authUri.toString());
       if (!opened) {
         await Clipboard.setData(ClipboardData(text: authUri.toString()));
@@ -1638,6 +1640,102 @@ class _BackupAccountSettingsBodyState
           title: Text(s.t('Anonymous device ID', 'Anonimowe ID urządzenia')),
           subtitle: Text(_redactedDeviceId),
         ),
+        if (driveClient.isConfigured) ...[
+          const Divider(),
+          _SectionLabel(
+            s.t('Google Drive (Songbook/ folder)', 'Dysk Google (folder Songbook/)'),
+          ),
+          if (!_driveSignedIn)
+            ListTile(
+              leading: const Icon(Icons.add_to_drive),
+              title: Text(s.t('Sign in with Google', 'Zaloguj przez Google')),
+              subtitle: Text(
+                s.t(
+                  'Store backups directly in your visible Songbook/ Drive folder',
+                  'Zapisuj kopie bezpośrednio w widocznym folderze Songbook/ na Dysku Google',
+                ),
+              ),
+              trailing: FilledButton(
+                onPressed: _busy ? null : _signInWithGoogleDrive,
+                child: Text(s.t('Sign in', 'Zaloguj')),
+              ),
+            )
+          else ...[
+            SwitchListTile(
+              title: Text(
+                s.t(
+                  'Automatic Google Drive sync & backup',
+                  'Automatyczna synchronizacja z Dyskiem Google',
+                ),
+              ),
+              subtitle: Text(
+                s.t(
+                  'Auto-syncs custom songs, playlists, and favourites after edits · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                  'Automatycznie synchronizuje własne piosenki, playlisty i ulubione po zmianach · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                ),
+              ),
+              value: settings.syncBackupAutomatically,
+              onChanged: (v) => unawaited(
+                ref
+                    .read(libraryControllerProvider.notifier)
+                    .updateSettings(
+                      settings.copyWith(syncBackupAutomatically: v),
+                    ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.sync),
+              title: Text(
+                s.t(
+                  'Sync with Google Drive now',
+                  'Synchronizuj z Dyskiem Google teraz',
+                ),
+              ),
+              subtitle: Text(
+                s.t(
+                  'Two-way per-song merge with Songbook/songbook-backup-v2.json · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                  'Dwukierunkowe łączenie piosenek z Songbook/songbook-backup-v2.json · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                ),
+              ),
+              onTap: _busy ? null : _backupToDrive,
+            ),
+            ListTile(
+              leading: const Icon(Icons.cloud_download_outlined),
+              title: Text(
+                s.t(
+                  'Restore & merge from Google Drive',
+                  'Przywróć i połącz z Dysku Google',
+                ),
+              ),
+              onTap: _busy ? null : _restoreFromDrive,
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_document),
+              title: Text(
+                s.t(
+                  'Browse & edit Drive songs',
+                  'Przeglądaj i edytuj piosenki z Dysku',
+                ),
+              ),
+              subtitle: Text(
+                s.t(
+                  'Open .txt / .cho files from Songbook/ and save in-place',
+                  'Otwieraj pliki .txt / .cho z Songbook/ i zapisuj bezpośrednio na Dysku',
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => unawaited(showDriveSongsSheet(context, ref)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: Text(s.t('Disconnect Google Drive', 'Odłącz Dysk Google')),
+              onTap: () async {
+                await driveClient.signOut();
+                if (mounted) setState(() => _driveSignedIn = false);
+              },
+            ),
+          ],
+        ],
         const Divider(),
         _SectionLabel(s.t('Cross-Device Editing', 'Edycja między urządzeniami')),
         ListTile(
@@ -1767,94 +1865,6 @@ class _BackupAccountSettingsBodyState
                 s.t('Restore & merge from folder', 'Przywróć i połącz z folderu'),
               ),
               onTap: _restoreFromLocalFolder,
-            ),
-          ],
-        ],
-        if (driveClient.isConfigured) ...[
-          const Divider(),
-          _SectionLabel(s.t('Google Drive (Songbook/ folder)', 'Dysk Google (folder Songbook/)')),
-          if (!_driveSignedIn)
-            ListTile(
-              leading: const Icon(Icons.add_to_drive),
-              title: Text(s.t('Sign in with Google', 'Zaloguj przez Google')),
-              subtitle: Text(
-                s.t(
-                  'Store backups directly in your visible Songbook/ Drive folder',
-                  'Zapisuj kopie bezpośrednio w widocznym folderze Songbook/ na Dysku Google',
-                ),
-              ),
-              trailing: FilledButton(
-                onPressed: _busy ? null : _signInWithGoogleDrive,
-                child: Text(s.t('Sign in', 'Zaloguj')),
-              ),
-            )
-          else ...[
-            SwitchListTile(
-              title: Text(
-                s.t(
-                  'Automatic Google Drive sync & backup',
-                  'Automatyczna synchronizacja z Dyskiem Google',
-                ),
-              ),
-              subtitle: Text(
-                s.t(
-                  'Auto-syncs custom songs, playlists, and favourites after edits · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
-                  'Automatycznie synchronizuje własne piosenki, playlisty i ulubione po zmianach · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
-                ),
-              ),
-              value: settings.syncBackupAutomatically,
-              onChanged: (v) => unawaited(
-                ref
-                    .read(libraryControllerProvider.notifier)
-                    .updateSettings(
-                      settings.copyWith(syncBackupAutomatically: v),
-                    ),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.sync),
-              title: Text(
-                s.t('Sync with Google Drive now', 'Synchronizuj z Dyskiem Google teraz'),
-              ),
-              subtitle: Text(
-                s.t(
-                  'Two-way per-song merge with Songbook/songbook-backup-v2.json · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
-                  'Dwukierunkowe łączenie piosenek z Songbook/songbook-backup-v2.json · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
-                ),
-              ),
-              onTap: _busy ? null : _backupToDrive,
-            ),
-            ListTile(
-              leading: const Icon(Icons.cloud_download_outlined),
-              title: Text(
-                s.t(
-                  'Restore & merge from Google Drive',
-                  'Przywróć i połącz z Dysku Google',
-                ),
-              ),
-              onTap: _busy ? null : _restoreFromDrive,
-            ),
-            ListTile(
-              leading: const Icon(Icons.edit_document),
-              title: Text(
-                s.t('Browse & edit Drive songs', 'Przeglądaj i edytuj piosenki z Dysku'),
-              ),
-              subtitle: Text(
-                s.t(
-                  'Open .txt / .cho files from Songbook/ and save in-place',
-                  'Otwieraj pliki .txt / .cho z Songbook/ i zapisuj bezpośrednio na Dysku',
-                ),
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => unawaited(showDriveSongsSheet(context, ref)),
-            ),
-            ListTile(
-              leading: const Icon(Icons.logout),
-              title: Text(s.t('Disconnect Google Drive', 'Odłącz Dysk Google')),
-              onTap: () async {
-                await driveClient.signOut();
-                if (mounted) setState(() => _driveSignedIn = false);
-              },
             ),
           ],
         ],

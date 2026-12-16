@@ -4,6 +4,9 @@ import 'platform_bridge_interface.dart';
 /// Reads and clears a pending OAuth `?code=...` callback URI on Web, or `null`.
 Uri? consumeWebOAuthCallbackUri() => null;
 
+/// Redirects the current browser tab to [url] on Web (returns `false` on native).
+bool redirectWebToOAuth(String url) => false;
+
 /// Runs a desktop loopback OAuth flow if supported on this platform.
 /// Returns `true` if signed in via loopback, `null` if platform should use
 /// standard browser redirect flow.
