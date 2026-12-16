@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/enums.dart';
+import '../../l10n/app_strings.dart';
 import '../preview/lyrics_canvas.dart';
 
 /// Interactive chord formatting guide using "Every Breath You Take" to explain
@@ -41,21 +42,32 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Chord Format Guide')),
+      appBar: AppBar(
+        title: Text(
+          s.t('Chord Format Guide', 'Poradnik formatowania chwytów'),
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'How Songbook Formats Chords',
+            s.t(
+              'How Songbook Formats Chords',
+              'Jak Songbook formatuje chwyty',
+            ),
             style: theme.textTheme.headlineSmall,
           ),
           const SizedBox(height: 8),
           Text(
-            'Songbook places chords inline inside square brackets right before the syllable where the chord changes. That lets the app transpose chords, wrap long lines cleanly, and switch between Chords Above, Inline, Right-Aligned, or Lyrics Only on any screen size.',
+            s.t(
+              'Songbook places chords inline inside square brackets right before the syllable where the chord changes. That lets the app transpose chords, wrap long lines cleanly, and switch between Chords Above, Inline, Right-Aligned, or Lyrics Only on any screen size.',
+              'Songbook umieszcza chwyty w tekście w nawiasach kwadratowych, bezpośrednio przed sylabą zmiany akordu. Dzięki temu aplikacja może transponować chwyty, estetycznie zawijać długie wersy i przełączać układ (nad tekstem, w tekście, po prawej lub sam tekst) na każdym ekranie.',
+            ),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),
@@ -74,7 +86,10 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Avoid: Separate chord lines (breaks on phones)',
+                          s.t(
+                            'Avoid: Separate chord lines (breaks on phones)',
+                            'Unikaj: osobnych linii z chwytami (rozjeżdżają się na telefonach)',
+                          ),
                           style: theme.textTheme.titleSmall?.copyWith(
                             color: colorScheme.error,
                           ),
@@ -97,7 +112,10 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Space-aligned chords above lyrics drift off the words when text wraps, zooms, or uses a different font. Proposals submitted in this format are rejected.',
+                    s.t(
+                      'Space-aligned chords above lyrics drift off the words when text wraps, zooms, or uses a different font. Proposals submitted in this format are rejected.',
+                      'Chwyty wyrównywane spacjami nad tekstem przesuwają się względem słów przy zawijaniu wierszy, powiększaniu lub zmianie czcionki. Propozycje w tym formacie są odrzucane.',
+                    ),
                     style: theme.textTheme.bodySmall,
                   ),
                 ],
@@ -121,7 +139,10 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Recommended: Inline [chord] syntax ("Every Breath You Take")',
+                          s.t(
+                            'Recommended: Inline [chord] syntax ("Every Breath You Take")',
+                            'Zalecane: składnia [chwyt] w tekście ("Every Breath You Take")',
+                          ),
                           style: theme.textTheme.titleSmall?.copyWith(
                             color: colorScheme.primary,
                           ),
@@ -147,27 +168,30 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Text('Live Preview', style: theme.textTheme.titleMedium),
+          Text(
+            s.t('Live Preview', 'Podgląd na żywo'),
+            style: theme.textTheme.titleMedium,
+          ),
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
             children: [
               ChoiceChip(
-                label: const Text('Chords above'),
+                label: Text(s.t('Chords above', 'Chwyty nad tekstem')),
                 selected: _previewStyle == ChordsDisplayStyle.chordsAbove,
                 onSelected: (_) => setState(
                   () => _previewStyle = ChordsDisplayStyle.chordsAbove,
                 ),
               ),
               ChoiceChip(
-                label: const Text('Inline'),
+                label: Text(s.t('Inline', 'W tekście')),
                 selected: _previewStyle == ChordsDisplayStyle.chordsInline,
                 onSelected: (_) => setState(
                   () => _previewStyle = ChordsDisplayStyle.chordsInline,
                 ),
               ),
               ChoiceChip(
-                label: const Text('Aligned right'),
+                label: Text(s.t('Aligned right', 'Po prawej')),
                 selected: _previewStyle == ChordsDisplayStyle.chordsAlignedRight,
                 onSelected: (_) => setState(
                   () => _previewStyle = ChordsDisplayStyle.chordsAlignedRight,
@@ -198,23 +222,34 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Text('Quick Checklist', style: theme.textTheme.titleMedium),
+          Text(
+            s.t('Quick Checklist', 'Szybka lista zasad'),
+            style: theme.textTheme.titleMedium,
+          ),
           const SizedBox(height: 6),
-          const _RuleBullet(
-            text:
-                'Place [G] directly before the word or syllable: "Every [C]bond you break".',
+          _RuleBullet(
+            text: s.t(
+              'Place [G] directly before the word or syllable: "Every [C]bond you break".',
+              'Wstawiaj [G] bezpośrednio przed słowem lub sylabą: "Every [C]bond you break".',
+            ),
           ),
-          const _RuleBullet(
-            text:
-                'Group consecutive chords into one bracket block: "[Em C G D]" instead of "[Em] [C] [G] [D]".',
+          _RuleBullet(
+            text: s.t(
+              'Group consecutive chords into one bracket block: "[Em C G D]" instead of "[Em] [C] [G] [D]".',
+              'Łącz kolejne chwyty w jeden nawias: "[Em C G D]" zamiast "[Em] [C] [G] [D]".',
+            ),
           ),
-          const _RuleBullet(
-            text:
-                'Wrap guitar tabs inside {section:tab} ... {/section} so string alignment stays monospace.',
+          _RuleBullet(
+            text: s.t(
+              'Wrap guitar tabs inside {section:tab} ... {/section} so string alignment stays monospace.',
+              'Otaczaj tabulatury znacznikami {section:tab} ... {/section}, aby zachować równe odstępy czcionką o stałej szerokości.',
+            ),
           ),
-          const _RuleBullet(
-            text:
-                'Pasted a chords-above song? Use the "Detect & Inline" tool in the editor to convert it in one tap.',
+          _RuleBullet(
+            text: s.t(
+              'Pasted a chords-above song? Use the "Detect & Inline" tool in the editor to convert it in one tap.',
+              'Wklejono piosenkę z chwytami nad tekstem? Użyj narzędzia "Wykryj i wstaw" w edytorze, aby przekonwertować ją jednym stuknięciem.',
+            ),
           ),
         ],
       ),

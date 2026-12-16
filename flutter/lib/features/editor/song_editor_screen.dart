@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../../l10n/app_strings.dart';
 import '../account/account_screens.dart';
 import '../catalog/library_controller.dart';
 import '../preview/lyrics_canvas.dart';
@@ -16,6 +17,40 @@ import '../preview/preview_panels.dart';
 import '../settings/backup_service.dart';
 import 'cross_track_service.dart';
 import 'gemini_api_client.dart';
+
+String _localizedNotationLabel(AppStrings s, ChordsNotation notation) {
+  final pl = switch (notation) {
+    ChordsNotation.english => 'Angielska (B)',
+    ChordsNotation.german => 'Niemiecka (H)',
+    ChordsNotation.germanIs => 'Niemiecka (-is)',
+    ChordsNotation.dutch => 'Holenderska',
+    ChordsNotation.solfege => 'Solmizacyjna (Do-Re)',
+    ChordsNotation.japanese => 'Japońska',
+  };
+  return s.t(chordsNotationLabel(notation), pl);
+}
+
+String _plChords(int count) {
+  final mod10 = count % 10;
+  final mod100 = count % 100;
+  if (count == 1) return '1 chwyt';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return '$count chwyty';
+  }
+  return '$count chwytów';
+}
+
+String _plSemitones(int step) {
+  final abs = step.abs();
+  final prefix = step > 0 ? '+$step' : '$step';
+  final mod10 = abs % 10;
+  final mod100 = abs % 100;
+  if (abs == 1) return '$prefix półton';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return '$prefix półtony';
+  }
+  return '$prefix półtonów';
+}
 
 /// Modal bottom sheet showing rolling local version history snapshots for a
 /// custom song with line-by-line diff preview and one-tap restore.
@@ -45,14 +80,18 @@ class _VersionHistorySheet extends ConsumerStatefulWidget {
 class _VersionHistorySheetState extends ConsumerState<_VersionHistorySheet> {
   int _selectedIdx = 0;
 
-  String _formatTimestamp(int ms) {
-    if (ms <= 0) return 'Earlier version';
+  String _formatTimestamp(AppStrings s, int ms) {
+    if (ms <= 0) return s.t('Earlier version', 'Wcześniejsza wersja');
     final dt = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
     return '${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}';
   }
 
-  List<(String, int)> _computeSimpleDiff(String oldText, String newText) {
+  List<(String, int)> _computeSimpleDiff(
+    AppStrings s,
+    String oldText,
+    String newText,
+  ) {
     final oldLines = oldText.split('\n');
     final newLines = newText.split('\n');
     final oldSet = oldLines.toSet();
@@ -69,13 +108,17 @@ class _VersionHistorySheetState extends ConsumerState<_VersionHistorySheet> {
       }
     }
     if (rows.isEmpty) {
-      rows.add(('(No lyric line differences)', 0));
+      rows.add((
+        s.t('(No lyric line differences)', '(Brak różnic w tekście)'),
+        0,
+      ));
     }
     return rows;
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final history = widget.song.versionHistory;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -87,10 +130,16 @@ class _VersionHistorySheetState extends ConsumerState<_VersionHistorySheet> {
             ? Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('Version History', style: theme.textTheme.titleLarge),
+                  Text(
+                    s.t('Version History', 'Historia wersji'),
+                    style: theme.textTheme.titleLarge,
+                  ),
                   const SizedBox(height: 12),
                   Text(
-                    'No previous versions yet. Every time you save edits, Songbook keeps up to 10 snapshots automatically.',
+                    s.t(
+                      'No previous versions yet. Every time you save edits, Songbook keeps up to 10 snapshots automatically.',
+                      'Brak wcześniejszych wersji. Przy każdym zapisie Songbook automatycznie zachowuje do 10 kopii.',
+                    ),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
@@ -103,7 +152,10 @@ class _VersionHistorySheetState extends ConsumerState<_VersionHistorySheet> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('Version History', style: theme.textTheme.titleLarge),
+                    Text(
+                      s.t('Version History', 'Historia wersji'),
+                      style: theme.textTheme.titleLarge,
+                    ),
                     const SizedBox(height: 10),
                     SizedBox(
                       height: 44,
@@ -112,7 +164,9 @@ class _VersionHistorySheetState extends ConsumerState<_VersionHistorySheet> {
                         itemCount: history.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 8),
                         itemBuilder: (context, idx) => ChoiceChip(
-                          label: Text(_formatTimestamp(history[idx].savedAtMs)),
+                          label: Text(
+                            _formatTimestamp(s, history[idx].savedAtMs),
+                          ),
                           selected: idx == _selectedIdx,
                           onSelected: (_) => setState(() => _selectedIdx = idx),
                         ),
@@ -126,6 +180,7 @@ class _VersionHistorySheetState extends ConsumerState<_VersionHistorySheet> {
                           history.length - 1,
                         )];
                         final diff = _computeSimpleDiff(
+                          s,
                           snap.content,
                           widget.song.content,
                         );
@@ -133,7 +188,10 @@ class _VersionHistorySheetState extends ConsumerState<_VersionHistorySheet> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              'Changes since this snapshot',
+                              s.t(
+                                'Changes since this snapshot',
+                                'Zmiany od tej wersji',
+                              ),
                               style: theme.textTheme.labelMedium?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
                               ),
@@ -183,14 +241,24 @@ class _VersionHistorySheetState extends ConsumerState<_VersionHistorySheet> {
                                 if (context.mounted) {
                                   Navigator.of(context).pop();
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Previous version restored'),
+                                    SnackBar(
+                                      content: Text(
+                                        s.t(
+                                          'Previous version restored',
+                                          'Przywrócono wcześniejszą wersję',
+                                        ),
+                                      ),
                                     ),
                                   );
                                 }
                               },
                               icon: const Icon(Icons.restore),
-                              label: const Text('Restore this version'),
+                              label: Text(
+                                s.t(
+                                  'Restore this version',
+                                  'Przywróć tę wersję',
+                                ),
+                              ),
                             ),
                           ],
                         );
@@ -464,10 +532,15 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   }
 
   Future<bool> _saveSong({bool popOnSuccess = true}) async {
+    final s = AppStrings.of(context);
     final title = _titleController.text.trim();
     if (title.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a song title.')),
+        SnackBar(
+          content: Text(
+            s.t('Please enter a song title.', 'Podaj tytuł piosenki.'),
+          ),
+        ),
       );
       return false;
     }
@@ -542,7 +615,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Saved "${widget.driveFileName ?? song.title}" to Google Drive',
+              s.t(
+                'Saved "${widget.driveFileName ?? song.title}" to Google Drive',
+                'Zapisano "${widget.driveFileName ?? song.title}" na Dysku Google',
+              ),
             ),
           ),
         );
@@ -553,7 +629,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to save to Google Drive: $e')),
+            SnackBar(
+              content: Text(
+                s.t(
+                  'Failed to save to Google Drive: $e',
+                  'Nie udało się zapisać na Dysku Google: $e',
+                ),
+              ),
+            ),
           );
         }
         return false;
@@ -578,7 +661,11 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       );
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Saved "${saved.title}"')),
+      SnackBar(
+        content: Text(
+          s.t('Saved "${saved.title}"', 'Zapisano "${saved.title}"'),
+        ),
+      ),
     );
     if (popOnSuccess && context.canPop()) {
       context.pop();
@@ -587,28 +674,32 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   }
 
   Future<void> _handleBackWithUnsavedChanges() async {
+    final s = AppStrings.of(context);
     final action = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Unsaved changes'),
-        content: const Text(
-          'You have unsaved edits in this song. Save before leaving?',
+        title: Text(s.t('Unsaved changes', 'Niezapisane zmiany')),
+        content: Text(
+          s.t(
+            'You have unsaved edits in this song. Save before leaving?',
+            'Masz niezapisane zmiany w tej piosence. Zapisać przed wyjściem?',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop('keep'),
-            child: const Text('Keep editing'),
+            child: Text(s.t('Keep editing', 'Edytuj dalej')),
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop('discard'),
             child: Text(
-              'Discard',
+              s.t('Discard', 'Odrzuć'),
               style: TextStyle(color: Theme.of(dialogContext).colorScheme.error),
             ),
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop('save'),
-            child: const Text('Save'),
+            child: Text(s.saveLabel),
           ),
         ],
       ),
@@ -625,6 +716,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   }
 
   Future<void> _showChordToolsSheet() async {
+    final s = AppStrings.of(context);
     final t = _transformer();
     await showModalBottomSheet<void>(
       context: context,
@@ -640,15 +732,20 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
             children: [
               Text(
-                'Chord Editor Tools',
+                s.t('Chord Editor Tools', 'Narzędzia edytora chwytów'),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
               _ToolTile(
                 icon: Icons.auto_fix_high,
-                title: 'Detect & move chords inline',
-                subtitle:
-                    'Find unmarked chords above lyrics and merge them inline',
+                title: s.t(
+                  'Detect & move chords inline',
+                  'Wykryj i wstaw chwyty w tekst',
+                ),
+                subtitle: s.t(
+                  'Find unmarked chords above lyrics and merge them inline',
+                  'Znajdź nieoznaczone chwyty nad tekstem i przenieś je do tekstu',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyTextTransform(t.detectAndMoveChordsAboveToInline);
@@ -656,21 +753,37 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.find_in_page_outlined,
-                title: 'Detect & mark chords',
-                subtitle: 'Wrap recognized unmarked chords in [brackets]',
+                title: s.t('Detect & mark chords', 'Wykryj i oznacz chwyty'),
+                subtitle: s.t(
+                  'Wrap recognized unmarked chords in [brackets]',
+                  'Oznacz rozpoznane chwyty nawiasami [ ]',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   final (next, count) = t.detectChords(_lyricsController.text);
                   _applyTextTransform((_) => next);
                   ScaffoldMessenger.of(this.context).showSnackBar(
-                    SnackBar(content: Text('Marked $count chord(s)')),
+                    SnackBar(
+                      content: Text(
+                        s.t(
+                          'Marked $count chord(s)',
+                          'Oznaczono ${_plChords(count)}',
+                        ),
+                      ),
+                    ),
                   );
                 },
               ),
               _ToolTile(
                 icon: Icons.vertical_align_center,
-                title: 'Move chords above -> inline',
-                subtitle: 'Merge marked [chord] lines into the lyric line below',
+                title: s.t(
+                  'Move chords above -> inline',
+                  'Przenieś chwyty z góry -> w tekst',
+                ),
+                subtitle: s.t(
+                  'Merge marked [chord] lines into the lyric line below',
+                  'Scal linie z oznaczonymi [chwytami] z linią tekstu poniżej',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyTextTransform(t.moveChordsAboveToInline);
@@ -678,8 +791,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.format_align_right,
-                title: 'Move chords above -> right',
-                subtitle: 'Append marked [chord] lines to the end of lyric lines',
+                title: s.t(
+                  'Move chords above -> right',
+                  'Przenieś chwyty z góry -> na prawo',
+                ),
+                subtitle: s.t(
+                  'Append marked [chord] lines to the end of lyric lines',
+                  'Dopisz oznaczone [chwyty] na końcu linii tekstu',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyTextTransform(t.moveChordsAboveToRight);
@@ -687,8 +806,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.space_bar,
-                title: 'Align misplaced mid-word chords',
-                subtitle: 'Move misplaced chords like i[Am]nvalid to [Am]invalid',
+                title: s.t(
+                  'Align misplaced mid-word chords',
+                  'Wyrównaj chwyty w środku słów',
+                ),
+                subtitle: s.t(
+                  'Move misplaced chords like i[Am]nvalid to [Am]invalid',
+                  'Przesuń źle wstawione chwyty, np. s[Am]łowo na [Am]słowo',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyTextTransform(t.alignMisplacedChords);
@@ -696,9 +821,11 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.cleaning_services_outlined,
-                title: 'Reformat & trim',
-                subtitle:
-                    'Clean spaces, merge adjacent brackets, preserve tab blocks',
+                title: s.t('Reformat & trim', 'Przeformatuj i wyczyść'),
+                subtitle: s.t(
+                  'Clean spaces, merge adjacent brackets, preserve tab blocks',
+                  'Usuń zbędne spacje, połącz sąsiednie nawiasy, zachowaj tabulatury',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyTextTransform(
@@ -708,8 +835,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.tune,
-                title: 'Transpose chords permanently (+1 / -1)',
-                subtitle: 'Rewrite all bracketed chords up or down a semitone',
+                title: s.t(
+                  'Transpose chords permanently (+1 / -1)',
+                  'Transponuj chwyty na stałe (+1 / -1)',
+                ),
+                subtitle: s.t(
+                  'Rewrite all bracketed chords up or down a semitone',
+                  'Przepisz wszystkie chwyty w nawiasach wyżej lub niżej o półtony',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   unawaited(_showPermanentTransposeDialog());
@@ -717,8 +850,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.translate,
-                title: 'Convert from another notation',
-                subtitle: 'Convert German/Solfege/Dutch chords into current notation',
+                title: s.t(
+                  'Convert from another notation',
+                  'Konwertuj z innej notacji',
+                ),
+                subtitle: s.t(
+                  'Convert German/Solfege/Dutch chords into current notation',
+                  'Zamień chwyty z notacji niemieckiej/solmizacyjnej/holenderskiej na bieżącą',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   unawaited(_showConvertNotationDialog());
@@ -726,8 +865,11 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.tag,
-                title: 'Convert -is to #',
-                subtitle: 'Replace Fis/Cis suffixes with F#/C# inside brackets',
+                title: s.t('Convert -is to #', 'Zamień -is na #'),
+                subtitle: s.t(
+                  'Replace Fis/Cis suffixes with F#/C# inside brackets',
+                  'Zamień końcówki Fis/Cis na F#/C# wewnątrz nawiasów',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyTextTransform(t.chordsFisToSharp);
@@ -735,8 +877,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.compress,
-                title: 'Remove double blank lines',
-                subtitle: 'Collapse extra blank lines between verses',
+                title: s.t(
+                  'Remove double blank lines',
+                  'Usuń podwójne puste linie',
+                ),
+                subtitle: s.t(
+                  'Collapse extra blank lines between verses',
+                  'Zredukuj nadmiarowe puste linie między zwrotkami',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyTextTransform(t.removeDoubleEmptyLines);
@@ -744,8 +892,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.code_off,
-                title: 'Unmark chords (remove [ ])',
-                subtitle: 'Remove bracket symbols while keeping chord text',
+                title: s.t(
+                  'Unmark chords (remove [ ])',
+                  'Odznacz chwyty (usuń [ ])',
+                ),
+                subtitle: s.t(
+                  'Remove bracket symbols while keeping chord text',
+                  'Usuń nawiasy kwadratowe, zachowując nazwy chwytów',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyTextTransform(t.unmarkChords);
@@ -753,8 +907,11 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.delete_sweep_outlined,
-                title: 'Remove all chords',
-                subtitle: 'Strip all [chord] brackets and their contents',
+                title: s.t('Remove all chords', 'Usuń wszystkie chwyty'),
+                subtitle: s.t(
+                  'Strip all [chord] brackets and their contents',
+                  'Usuń wszystkie nawiasy [chwyt] wraz z zawartością',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyTextTransform(t.removeBracketsContent);
@@ -762,8 +919,11 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.content_copy,
-                title: 'Duplicate current line',
-                subtitle: 'Repeat the selected lines or current line below',
+                title: s.t('Duplicate current line', 'Duplikuj bieżącą linię'),
+                subtitle: s.t(
+                  'Repeat the selected lines or current line below',
+                  'Powiel zaznaczone linie lub bieżącą linię poniżej',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyBuffer(t.duplicateSelection(_currentBuffer()));
@@ -771,8 +931,11 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               _ToolTile(
                 icon: Icons.select_all,
-                title: 'Select current line',
-                subtitle: 'Expand selection to cover full line(s)',
+                title: s.t('Select current line', 'Zaznacz bieżącą linię'),
+                subtitle: s.t(
+                  'Expand selection to cover full line(s)',
+                  'Rozszerz zaznaczenie na pełne linie',
+                ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   _applyBuffer(
@@ -789,16 +952,24 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   }
 
   Future<void> _showPermanentTransposeDialog() async {
+    final s = AppStrings.of(context);
     final semitones = await showDialog<int>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
-        title: const Text('Transpose chords permanently'),
+        title: Text(
+          s.t('Transpose chords permanently', 'Transponuj chwyty na stałe'),
+        ),
         children: [
           for (final step in const [-5, -2, -1, 1, 2, 5])
             SimpleDialogOption(
               onPressed: () => Navigator.of(dialogContext).pop(step),
               child: Text(
-                step > 0 ? '+$step semitone${step == 1 ? '' : 's'}' : '$step semitone${step == -1 ? '' : 's'}',
+                s.t(
+                  step > 0
+                      ? '+$step semitone${step == 1 ? '' : 's'}'
+                      : '$step semitone${step == -1 ? '' : 's'}',
+                  _plSemitones(step),
+                ),
               ),
             ),
         ],
@@ -809,15 +980,18 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   }
 
   Future<void> _showConvertNotationDialog() async {
+    final s = AppStrings.of(context);
     final source = await showDialog<ChordsNotation>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
-        title: const Text('Convert chords from notation'),
+        title: Text(
+          s.t('Convert chords from notation', 'Konwertuj chwyty z notacji'),
+        ),
         children: [
           for (final n in ChordsNotation.values)
             SimpleDialogOption(
               onPressed: () => Navigator.of(dialogContext).pop(n),
-              child: Text(chordsNotationLabel(n)),
+              child: Text(_localizedNotationLabel(s, n)),
             ),
         ],
       ),
@@ -892,6 +1066,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     _initFromLibrary(library);
 
@@ -919,7 +1094,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Editing on Google Drive: ${widget.driveFileName ?? widget.driveFileId}',
+                      s.t(
+                        'Editing on Google Drive: ${widget.driveFileName ?? widget.driveFileId}',
+                        'Edycja na Dysku Google: ${widget.driveFileName ?? widget.driveFileId}',
+                      ),
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: colorScheme.onSecondaryContainer,
                       ),
@@ -939,9 +1117,9 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 flex: 3,
                 child: TextField(
                   controller: _titleController,
-                  decoration: const InputDecoration(
-                    labelText: 'Title',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: s.t('Title', 'Tytuł'),
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
@@ -963,9 +1141,9 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                     return TextField(
                       controller: ctrl,
                       focusNode: focusNode,
-                      decoration: const InputDecoration(
-                        labelText: 'Artist',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: s.t('Artist', 'Artysta'),
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     );
@@ -1008,7 +1186,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
           tilePadding: const EdgeInsets.symmetric(horizontal: 14),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
           title: Text(
-            'Metadata (Key, Tempo, Strumming, Folder)',
+            s.t(
+              'Metadata (Key, Tempo, Strumming, Folder)',
+              'Metadane (Tonacja, Tempo, Bicie, Folder)',
+            ),
             style: Theme.of(context).textTheme.labelLarge,
           ),
           children: [
@@ -1021,16 +1202,16 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   child: DropdownButtonFormField<ChordsNotation>(
                     initialValue: _notation,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Notation',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: s.t('Notation', 'Notacja'),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                     items: [
                       for (final n in ChordsNotation.values)
                         DropdownMenuItem(
                           value: n,
-                          child: Text(chordsNotationLabel(n)),
+                          child: Text(_localizedNotationLabel(s, n)),
                         ),
                     ],
                     onChanged: (v) {
@@ -1049,15 +1230,15 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   child: DropdownButtonFormField<String?>(
                     initialValue: folders.contains(_folder) ? _folder : null,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Folder',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: s.t('Folder', 'Folder'),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                     items: [
-                      const DropdownMenuItem<String?>(
+                      DropdownMenuItem<String?>(
                         value: null,
-                        child: Text('Unfiled'),
+                        child: Text(s.t('Unfiled', 'Bez folderu')),
                       ),
                       for (final f in folders)
                         DropdownMenuItem<String?>(value: f, child: Text(f)),
@@ -1072,9 +1253,9 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   width: 90,
                   child: TextField(
                     controller: _keyController,
-                    decoration: const InputDecoration(
-                      labelText: 'Key',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: s.t('Key', 'Tonacja'),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -1084,9 +1265,9 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   child: TextField(
                     controller: _tempoController,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'BPM',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: s.t('BPM', 'BPM'),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -1095,10 +1276,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   width: 85,
                   child: TextField(
                     controller: _metreController,
-                    decoration: const InputDecoration(
-                      labelText: 'Metre',
+                    decoration: InputDecoration(
+                      labelText: s.t('Metre', 'Metrum'),
                       hintText: '4/4',
-                      border: OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -1108,9 +1289,9 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   child: TextField(
                     controller: _capoController,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Capo',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: s.t('Capo', 'Kapodaster'),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -1119,10 +1300,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   width: 90,
                   child: TextField(
                     controller: _languageController,
-                    decoration: const InputDecoration(
-                      labelText: 'Lang',
-                      hintText: 'en',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: s.t('Lang', 'Język'),
+                      hintText: s.t('en', 'pl'),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -1131,10 +1312,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   width: 190,
                   child: TextField(
                     controller: _strummingController,
-                    decoration: const InputDecoration(
-                      labelText: 'Strumming',
+                    decoration: InputDecoration(
+                      labelText: s.t('Strumming', 'Bicie'),
                       hintText: 'D - DU - UDU',
-                      border: OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -1143,9 +1324,9 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   width: 220,
                   child: TextField(
                     controller: _commentController,
-                    decoration: const InputDecoration(
-                      labelText: 'Notes / comment',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: s.t('Notes / comment', 'Notatki / komentarz'),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -1165,19 +1346,22 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               children: [
                 ActionChip(
                   label: const Text('[ ]'),
-                  tooltip: 'Wrap selection or insert chord brackets',
+                  tooltip: s.t(
+                    'Wrap selection or insert chord brackets',
+                    'Owiń zaznaczenie lub wstaw nawiasy chwytu',
+                  ),
                   onPressed: () =>
                       _applyBuffer(_transformer().wrapChord(_currentBuffer())),
                 ),
                 const SizedBox(width: 6),
                 IconButton(
-                  tooltip: 'Undo',
+                  tooltip: s.t('Undo', 'Cofnij'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.undo, size: 20),
                   onPressed: _undoHistory.canUndo ? _undo : null,
                 ),
                 IconButton(
-                  tooltip: 'Redo',
+                  tooltip: s.t('Redo', 'Ponów'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.redo, size: 20),
                   onPressed: _undoHistory.canRedo ? _redo : null,
@@ -1185,7 +1369,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 const SizedBox(width: 4),
                 ActionChip(
                   avatar: const Icon(Icons.auto_fix_high, size: 16),
-                  label: const Text('Detect & Inline'),
+                  label: Text(s.t('Detect & Inline', 'Wykryj i wstaw')),
                   onPressed: () => _applyTextTransform(
                     _transformer().detectAndMoveChordsAboveToInline,
                   ),
@@ -1193,7 +1377,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 const SizedBox(width: 6),
                 ActionChip(
                   avatar: const Icon(Icons.table_rows_outlined, size: 16),
-                  label: const Text('+ Tab'),
+                  label: Text(s.t('+ Tab', '+ Tab')),
                   onPressed: () => _applyBuffer(
                     _transformer().insertTabSection(_currentBuffer()),
                   ),
@@ -1201,26 +1385,29 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 const SizedBox(width: 6),
                 ActionChip(
                   avatar: const Icon(Icons.handyman_outlined, size: 16),
-                  label: const Text('Tools'),
+                  label: Text(s.t('Tools', 'Narzędzia')),
                   onPressed: () => unawaited(_showChordToolsSheet()),
                 ),
                 const SizedBox(width: 6),
                 ActionChip(
                   label: const Text('['),
-                  tooltip: 'Insert opening or closing chord bracket',
+                  tooltip: s.t(
+                    'Insert opening or closing chord bracket',
+                    'Wstaw otwierający lub zamykający nawias chwytu',
+                  ),
                   onPressed: () => _applyBuffer(
                     _transformer().addChordSplitter(_currentBuffer()),
                   ),
                 ),
                 const SizedBox(width: 4),
                 IconButton(
-                  tooltip: 'Cursor left',
+                  tooltip: s.t('Cursor left', 'Kursor w lewo'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.chevron_left, size: 20),
                   onPressed: () => _moveCursor(-1),
                 ),
                 IconButton(
-                  tooltip: 'Cursor right',
+                  tooltip: s.t('Cursor right', 'Kursor w prawo'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.chevron_right, size: 20),
                   onPressed: () => _moveCursor(1),
@@ -1228,7 +1415,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 const SizedBox(width: 6),
                 ActionChip(
                   avatar: const Icon(Icons.auto_awesome, size: 16),
-                  label: const Text('AI Helper'),
+                  label: Text(s.t('AI Helper', 'Asystent AI')),
                   onPressed: () => unawaited(_showAiHelperSheet()),
                 ),
               ],
@@ -1261,7 +1448,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                         (text) => t.reformatAndTrim(t.reformatAndTrim(text)),
                       );
                     },
-                    child: const Text('Fix'),
+                    child: Text(s.t('Fix', 'Napraw')),
                   ),
                 ],
               ),
@@ -1281,9 +1468,11 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 fontSize: 15,
                 height: 1.4,
               ),
-              decoration: const InputDecoration(
-                hintText:
-                    'Write lyrics with inline chords, e.g.:\n[G]Every breath you take\n[Em]Every move you make',
+              decoration: InputDecoration(
+                hintText: s.t(
+                  'Write lyrics with inline chords, e.g.:\n[G]Every breath you take\n[Em]Every move you make',
+                  'Wpisz tekst z chwytami w nawiasach, np.:\n[G]Every breath you take\n[Em]Every move you make',
+                ),
                 border: InputBorder.none,
               ),
             ),
@@ -1324,13 +1513,19 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
           appBar: AppBar(
             title: Text(
               _editingSong == null
-                  ? (_isDirty ? 'New Song *' : 'New Song')
-                  : (_isDirty ? 'Edit Song *' : 'Edit Song'),
+                  ? (_isDirty
+                        ? s.t('New Song *', 'Nowa piosenka *')
+                        : s.t('New Song', 'Nowa piosenka'))
+                  : (_isDirty
+                        ? s.t('Edit Song *', 'Edytuj piosenkę *')
+                        : s.t('Edit Song', 'Edytuj piosenkę')),
             ),
         actions: [
           if (!isSplitDesktop)
             IconButton(
-              tooltip: _showMobilePreview ? 'Back to editor' : 'Live preview',
+              tooltip: _showMobilePreview
+                  ? s.t('Back to editor', 'Powrót do edytora')
+                  : s.t('Live preview', 'Podgląd na żywo'),
               icon: Icon(
                 _showMobilePreview ? Icons.edit_outlined : Icons.visibility_outlined,
               ),
@@ -1339,20 +1534,23 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
             ),
           if (_editingSong != null)
             IconButton(
-              tooltip: 'Propose to catalog',
+              tooltip: s.t('Propose to catalog', 'Zaproponuj do katalogu'),
               icon: const Icon(Icons.publish_outlined),
               onPressed: () =>
                   unawaited(showProposeSongDialog(context, ref, _editingSong!)),
             ),
           if (_editingSong != null)
             IconButton(
-              tooltip: 'Version history',
+              tooltip: s.t('Version history', 'Historia wersji'),
               icon: const Icon(Icons.history),
               onPressed: () =>
                   unawaited(showVersionHistorySheet(context, ref, _editingSong!)),
             ),
           IconButton(
-            tooltip: 'Chord format guide',
+            tooltip: s.t(
+              'Chord format guide',
+              'Poradnik formatowania chwytów',
+            ),
             icon: const Icon(Icons.school_outlined),
             onPressed: () => unawaited(context.push(AppRoutes.editorTutorial)),
           ),
@@ -1360,7 +1558,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
             padding: const EdgeInsets.only(right: 8),
             child: FilledButton(
               onPressed: () => unawaited(_saveSong()),
-              child: const Text('Save'),
+              child: Text(s.saveLabel),
             ),
           ),
         ],
@@ -1462,11 +1660,16 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
         forceSharpNotes: widget.forceSharps,
       );
       if (!mounted) return;
+      final s = AppStrings.of(context);
       widget.onApplyFormatted(result.formatted);
       setState(() {
         _callingGemini = false;
         _statusMessage =
-            result.validationWarning ?? 'Formatted and applied cleanly.';
+            result.validationWarning ??
+            s.t(
+              'Formatted and applied cleanly.',
+              'Sformatowano i zastosowano.',
+            );
       });
     } catch (e) {
       if (!mounted) return;
@@ -1486,6 +1689,7 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final prompt = AiChordHelper.buildPrompt(
       title: widget.title,
       artist: widget.artist,
@@ -1506,12 +1710,25 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('AI Chord Helper', style: theme.textTheme.titleLarge),
+                Text(
+                  s.t('AI Chord Helper', 'Asystent chwytów AI'),
+                  style: theme.textTheme.titleLarge,
+                ),
                 const SizedBox(height: 6),
-                const TabBar(
+                TabBar(
                   tabs: [
-                    Tab(text: 'Smart Prompt (Free)'),
-                    Tab(text: 'Gemini API (BYOK)'),
+                    Tab(
+                      text: s.t(
+                        'Smart Prompt (Free)',
+                        'Gotowy prompt (darmowy)',
+                      ),
+                    ),
+                    Tab(
+                      text: s.t(
+                        'Gemini API (BYOK)',
+                        'API Gemini (własny klucz)',
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -1522,7 +1739,10 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                       ListView(
                         children: [
                           Text(
-                            'Copy this ready-made prompt into Gemini, ChatGPT, or Claude, then paste the formatted output below.',
+                            s.t(
+                              'Copy this ready-made prompt into Gemini, ChatGPT, or Claude, then paste the formatted output below.',
+                              'Skopiuj gotowy prompt do Gemini, ChatGPT lub Claude, a następnie wklej sformatowany wynik poniżej.',
+                            ),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colorScheme.onSurfaceVariant,
                             ),
@@ -1534,19 +1754,30 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                                 Clipboard.setData(ClipboardData(text: prompt)),
                               );
                               setState(
-                                () => _statusMessage = 'Prompt copied to clipboard.',
+                                () => _statusMessage = s.t(
+                                  'Prompt copied to clipboard.',
+                                  'Skopiowano prompt do schowka.',
+                                ),
                               );
                             },
                             icon: const Icon(Icons.copy, size: 18),
-                            label: const Text('Copy formatting prompt'),
+                            label: Text(
+                              s.t(
+                                'Copy formatting prompt',
+                                'Kopiuj prompt formatujący',
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 12),
                           TextField(
                             controller: _pasteResultController,
                             maxLines: 6,
-                            decoration: const InputDecoration(
-                              labelText: 'Paste AI result here',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: s.t(
+                                'Paste AI result here',
+                                'Wklej tutaj wynik z AI',
+                              ),
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                           const SizedBox(height: 10),
@@ -1563,7 +1794,9 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                               Navigator.of(context).pop();
                             },
                             icon: const Icon(Icons.check),
-                            label: const Text('Apply & validate'),
+                            label: Text(
+                              s.t('Apply & validate', 'Zastosuj i sprawdź'),
+                            ),
                           ),
                         ],
                       ),
@@ -1571,7 +1804,10 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                       ListView(
                         children: [
                           Text(
-                            'Use your own free Google AI Studio API key. Stored only on this device and sent directly to Google Gemini, never to Songbook servers.',
+                            s.t(
+                              'Use your own free Google AI Studio API key. Stored only on this device and sent directly to Google Gemini, never to Songbook servers.',
+                              'Użyj własnego darmowego klucza API Google AI Studio. Jest zapisywany wyłącznie na tym urządzeniu i wysyłany bezpośrednio do Google Gemini, nigdy na serwery Songbook.',
+                            ),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colorScheme.onSurfaceVariant,
                             ),
@@ -1580,9 +1816,12 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                           TextField(
                             controller: _apiKeyController,
                             obscureText: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Google AI Studio API key',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: s.t(
+                                'Google AI Studio API key',
+                                'Klucz API Google AI Studio',
+                              ),
+                              border: const OutlineInputBorder(),
                               isDense: true,
                             ),
                           ),
@@ -1600,8 +1839,14 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                                 : const Icon(Icons.auto_awesome),
                             label: Text(
                               _callingGemini
-                                  ? 'Formatting with Gemini...'
-                                  : 'Format with Gemini',
+                                  ? s.t(
+                                      'Formatting with Gemini...',
+                                      'Formatowanie w Gemini...',
+                                    )
+                                  : s.t(
+                                      'Format with Gemini',
+                                      'Formatuj z Gemini',
+                                    ),
                             ),
                           ),
                         ],

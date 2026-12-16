@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
@@ -23,10 +24,11 @@ Future<void> showShareSongDialog(
   WidgetRef ref,
   SongListItem item,
 ) async {
+  final s = AppStrings.of(context);
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => _CreateShareDialog(
-      title: 'Share "${item.title}"',
+      title: s.t('Share "${item.title}"', 'Udostępnij "${item.title}"'),
       createShare: () {
         final service = ref.read(shareServiceProvider);
         if (item.customSong != null) {
@@ -44,11 +46,12 @@ Future<void> showSharePlaylistDialog(
   WidgetRef ref,
   Playlist playlist,
 ) async {
+  final s = AppStrings.of(context);
   final library = ref.read(libraryControllerProvider);
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => _CreateShareDialog(
-      title: 'Share "${playlist.name}"',
+      title: s.t('Share "${playlist.name}"', 'Udostępnij "${playlist.name}"'),
       createShare: () => ref.read(shareServiceProvider).sharePlaylist(
             playlist,
             publicSongs: library.publicSongs,
@@ -105,6 +108,7 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -117,7 +121,10 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
             )
           : _error != null
               ? Text(
-                  'Could not create share link: $_error',
+                  s.t(
+                    'Could not create share link: $_error',
+                    'Nie udało się utworzyć linku: $_error',
+                  ),
                   style: TextStyle(color: colorScheme.error),
                 )
               : Column(
@@ -125,7 +132,10 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Anyone with this link can open and save a copy. Links expire automatically after 30 days.',
+                      s.t(
+                        'Anyone with this link can open and save a copy. Links expire automatically after 30 days.',
+                        'Każdy z tym linkiem może otworzyć i zapisać kopię. Linki wygasają automatycznie po 30 dniach.',
+                      ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),
@@ -150,10 +160,10 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
                 ),
       actions: [
         if (_error != null)
-          TextButton(onPressed: _run, child: const Text('Retry')),
+          TextButton(onPressed: _run, child: Text(s.retryLabel)),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(s.closeLabel),
         ),
         if (_created != null) ...[
           OutlinedButton.icon(
@@ -161,11 +171,13 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
               unawaited(Clipboard.setData(ClipboardData(text: _created!.url)));
               Navigator.of(context).pop();
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Share link copied')),
+                SnackBar(
+                  content: Text(s.t('Share link copied', 'Skopiowano link')),
+                ),
               );
             },
             icon: const Icon(Icons.copy, size: 18),
-            label: const Text('Copy link'),
+            label: Text(s.t('Copy link', 'Kopiuj link')),
           ),
           FilledButton.icon(
             onPressed: () async {
@@ -180,18 +192,34 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
                 Navigator.of(context).pop();
                 if (!shared) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Share link copied')),
+                    SnackBar(
+                      content: Text(
+                        s.t('Share link copied', 'Skopiowano link'),
+                      ),
+                    ),
                   );
                 }
               }
             },
             icon: const Icon(Icons.share, size: 18),
-            label: const Text('Share'),
+            label: Text(s.shareLabel),
           ),
         ],
       ],
     );
   }
+}
+
+enum _ShareError { missingCode, invalidOrExpired }
+
+String _polishSongsCount(int count) {
+  final mod100 = count % 100;
+  final mod10 = count % 10;
+  if (count == 1) return '1 piosenka';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return '$count piosenki';
+  }
+  return '$count piosenek';
 }
 
 /// Full-screen preview for an incoming `/s/:shortId` share OR legacy `/song?d=`
@@ -216,7 +244,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
   final LyricsCanvasController _canvasController = LyricsCanvasController();
 
   bool _loading = true;
-  String? _error;
+  _ShareError? _error;
   ShareResolution? _resolution;
   SharedSongData? _previewingPlaylistSong;
   bool _saved = false;
@@ -255,7 +283,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
 
       if (widget.shortId == null || widget.shortId!.trim().isEmpty) {
         setState(() {
-          _error = 'Missing share link code.';
+          _error = _ShareError.missingCode;
           _loading = false;
         });
         return;
@@ -272,13 +300,14 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'This share link is invalid or has expired.';
+        _error = _ShareError.invalidOrExpired;
         _loading = false;
       });
     }
   }
 
   Future<void> _saveSharedSong(SharedSongData song) async {
+    final s = AppStrings.of(context);
     final custom = song.toCustomSong(id: _uuid.v4().replaceAll('-', ''));
     await ref
         .read(libraryControllerProvider.notifier)
@@ -286,11 +315,19 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
     if (!mounted) return;
     setState(() => _saved = true);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Saved "${song.title}" to My Songs')),
+      SnackBar(
+        content: Text(
+          s.t(
+            'Saved "${song.title}" to My Songs',
+            'Zapisano "${song.title}" we Własnych',
+          ),
+        ),
+      ),
     );
   }
 
   Future<void> _saveSharedPlaylist(ResolvedSharedPlaylist playlist) async {
+    final s = AppStrings.of(context);
     final notifier = ref.read(libraryControllerProvider.notifier);
     final refs = <SongRef>[];
     var savedCustomCount = 0;
@@ -317,18 +354,28 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Saved playlist "${playlist.name}" (${refs.length} songs'
-          '${savedCustomCount > 0 ? ', $savedCustomCount added to My Songs' : ''})',
+          s.t(
+            'Saved playlist "${playlist.name}" (${refs.length} songs'
+                '${savedCustomCount > 0 ? ', $savedCustomCount added to My Songs' : ''})',
+            'Zapisano playlistę "${playlist.name}" (${_polishSongsCount(refs.length)}'
+                '${savedCustomCount > 0 ? ', $savedCustomCount dodano do Własnych' : ''})',
+          ),
         ),
       ),
     );
   }
 
-  String _formatExpiry(DateTime? expiresAt) {
-    if (expiresAt == null) return 'Shared by link';
+  String _formatExpiry(AppStrings s, DateTime? expiresAt) {
+    if (expiresAt == null) {
+      return s.t('Shared by link', 'Udostępniono linkiem');
+    }
     final local = expiresAt.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
-    return 'Shared by link · expires ${local.year}-${two(local.month)}-${two(local.day)}';
+    final dateStr = '${local.year}-${two(local.month)}-${two(local.day)}';
+    return s.t(
+      'Shared by link · expires $dateStr',
+      'Udostępniono linkiem · wygasa $dateStr',
+    );
   }
 
   @override
@@ -339,29 +386,47 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final settings = ref.watch(
-      libraryControllerProvider.select((s) => s.settings),
+      libraryControllerProvider.select((st) => st.settings),
     );
     final colorScheme = Theme.of(context).colorScheme;
 
     final homeLeading = context.canPop()
         ? null
         : IconButton(
-            tooltip: 'Back to Songbook',
+            tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
             icon: const Icon(Icons.home_outlined),
             onPressed: () => context.go(AppRoutes.top),
           );
 
     if (_loading) {
       return Scaffold(
-        appBar: AppBar(leading: homeLeading, title: const Text('Shared Link')),
+        appBar: AppBar(
+          leading: homeLeading,
+          title: Text(s.t('Shared Link', 'Udostępniony link')),
+        ),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
 
     if (_error != null || _resolution == null) {
+      final errorText = switch (_error) {
+        _ShareError.missingCode => s.t(
+          'Missing share link code.',
+          'Brak kodu linku udostępniania.',
+        ),
+        _ShareError.invalidOrExpired => s.t(
+          'This share link is invalid or has expired.',
+          'Ten link udostępniania jest nieprawidłowy lub wygasł.',
+        ),
+        null => s.t('Share unavailable', 'Udostępnienie niedostępne'),
+      };
       return Scaffold(
-        appBar: AppBar(leading: homeLeading, title: const Text('Shared Link')),
+        appBar: AppBar(
+          leading: homeLeading,
+          title: Text(s.t('Shared Link', 'Udostępniony link')),
+        ),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -371,14 +436,14 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                 Icon(Icons.link_off, size: 48, color: colorScheme.outline),
                 const SizedBox(height: 12),
                 Text(
-                  _error ?? 'Share unavailable',
+                  errorText,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 12),
                 FilledButton.tonal(
                   onPressed: _load,
-                  child: const Text('Try again'),
+                  child: Text(s.t('Try again', 'Spróbuj ponownie')),
                 ),
               ],
             ),
@@ -405,7 +470,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
         appBar: AppBar(
           leading: _previewingPlaylistSong != null
               ? IconButton(
-                  tooltip: 'Back to playlist',
+                  tooltip: s.t('Back to playlist', 'Wróć do playlisty'),
                   icon: const Icon(Icons.arrow_back),
                   onPressed: () =>
                       setState(() => _previewingPlaylistSong = null),
@@ -442,14 +507,18 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        _formatExpiry(activeSong.expiresAt),
+                        _formatExpiry(s, activeSong.expiresAt),
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
                     ),
                     FilledButton.icon(
                       onPressed: () => unawaited(_saveSharedSong(activeSong)),
                       icon: Icon(_saved ? Icons.check : Icons.save_alt, size: 18),
-                      label: Text(_saved ? 'Saved' : 'Save to My Songs'),
+                      label: Text(
+                        _saved
+                            ? s.t('Saved', 'Zapisano')
+                            : s.t('Save to My Songs', 'Zapisz we Własnych'),
+                      ),
                     ),
                   ],
                 ),
@@ -492,14 +561,18 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      _formatExpiry(playlist.expiresAt),
+                      _formatExpiry(s, playlist.expiresAt),
                       style: Theme.of(context).textTheme.labelMedium,
                     ),
                   ),
                   FilledButton.icon(
                     onPressed: () => unawaited(_saveSharedPlaylist(playlist)),
                     icon: Icon(_saved ? Icons.check : Icons.playlist_add, size: 18),
-                    label: Text(_saved ? 'Saved' : 'Save Playlist'),
+                    label: Text(
+                      _saved
+                          ? s.t('Saved', 'Zapisano')
+                          : s.t('Save Playlist', 'Zapisz playlistę'),
+                    ),
                   ),
                 ],
               ),
@@ -512,13 +585,20 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
               itemBuilder: (context, index) {
                 final entry = playlist.entries[index];
                 if (entry.unavailable || entry.song == null) {
-                  return const ListTile(
-                    leading: Icon(Icons.broken_image_outlined),
-                    title: Text('Unavailable song'),
-                    subtitle: Text('Expired or removed by owner'),
+                  return ListTile(
+                    leading: const Icon(Icons.broken_image_outlined),
+                    title: Text(
+                      s.t('Unavailable song', 'Niedostępna piosenka'),
+                    ),
+                    subtitle: Text(
+                      s.t(
+                        'Expired or removed by owner',
+                        'Wygasła lub została usunięta przez autora',
+                      ),
+                    ),
                   );
                 }
-                final s = entry.song!;
+                final song = entry.song!;
                 return ListTile(
                   leading: Icon(
                     entry.type == 'catalog'
@@ -526,16 +606,16 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                         : Icons.edit_note,
                     color: colorScheme.primary,
                   ),
-                  title: Text(s.title),
-                  subtitle: s.artistDisplay.isNotEmpty
-                      ? Text(s.artistDisplay)
+                  title: Text(song.title),
+                  subtitle: song.artistDisplay.isNotEmpty
+                      ? Text(song.artistDisplay)
                       : null,
                   trailing: IconButton(
-                    tooltip: 'Save to My Songs',
+                    tooltip: s.t('Save to My Songs', 'Zapisz we Własnych'),
                     icon: const Icon(Icons.save_alt),
-                    onPressed: () => unawaited(_saveSharedSong(s)),
+                    onPressed: () => unawaited(_saveSharedSong(song)),
                   ),
-                  onTap: () => setState(() => _previewingPlaylistSong = s),
+                  onTap: () => setState(() => _previewingPlaylistSong = song),
                 );
               },
             ),

@@ -5,15 +5,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/chords/chords.dart';
 import '../../core/models/enums.dart';
+import '../../l10n/app_strings.dart';
 import '../catalog/library_controller.dart';
 import 'chord_diagram_painters.dart';
 
-String instrumentLabel(ChordsInstrument instrument) {
+String instrumentLabel(ChordsInstrument instrument, [AppStrings? strings]) {
+  final s = strings ?? const AppStrings(Locale('en'));
   return switch (instrument) {
-    ChordsInstrument.guitar => 'Guitar',
-    ChordsInstrument.ukulele => 'Ukulele',
-    ChordsInstrument.mandolin => 'Mandolin',
-    ChordsInstrument.piano => 'Piano',
+    ChordsInstrument.guitar => s.t('Guitar', 'Gitara'),
+    ChordsInstrument.ukulele => s.t('Ukulele', 'Ukulele'),
+    ChordsInstrument.mandolin => s.t('Mandolin', 'Mandolina'),
+    ChordsInstrument.piano => s.t('Piano', 'Pianino'),
   };
 }
 
@@ -69,6 +71,7 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final settings = library.settings;
     final chords = <String>[
@@ -90,7 +93,7 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Chord Diagrams',
+                      s.drawerChordDiagrams,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
@@ -99,8 +102,14 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                       tooltip:
                           settings.chordDiagramStyle ==
                               ChordDiagramStyle.vertical
-                          ? 'Switch to horizontal fretboard'
-                          : 'Switch to vertical fretboard',
+                          ? s.t(
+                              'Switch to horizontal fretboard',
+                              'Przełącz na poziomy gryf',
+                            )
+                          : s.t(
+                              'Switch to vertical fretboard',
+                              'Przełącz na pionowy gryf',
+                            ),
                       icon: Icon(
                         settings.chordDiagramStyle == ChordDiagramStyle.vertical
                             ? Icons.stay_current_landscape_outlined
@@ -132,7 +141,7 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
-                          label: Text(instrumentLabel(inst)),
+                          label: Text(instrumentLabel(inst, s)),
                           selected: settings.chordsInstrument == inst,
                           onSelected: (_) => unawaited(
                             ref
@@ -175,7 +184,10 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Text(
-                    'No chords were recognized in this song.',
+                    s.t(
+                      'No chords were recognized in this song.',
+                      'Nie rozpoznano chwytów w tej piosence.',
+                    ),
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -198,22 +210,29 @@ class ChordDiagramsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final settings = ref.watch(
-      libraryControllerProvider.select((s) => s.settings),
+      libraryControllerProvider.select((st) => st.settings),
     );
 
     return DefaultTabController(
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Chord Diagrams'),
+          title: Text(s.drawerChordDiagrams),
           actions: [
             if (settings.chordsInstrument != ChordsInstrument.piano)
               IconButton(
                 tooltip:
                     settings.chordDiagramStyle == ChordDiagramStyle.vertical
-                    ? 'Switch to horizontal fretboard'
-                    : 'Switch to vertical fretboard',
+                    ? s.t(
+                        'Switch to horizontal fretboard',
+                        'Przełącz na poziomy gryf',
+                      )
+                    : s.t(
+                        'Switch to vertical fretboard',
+                        'Przełącz na pionowy gryf',
+                      ),
                 icon: Icon(
                   settings.chordDiagramStyle == ChordDiagramStyle.vertical
                       ? Icons.stay_current_landscape_outlined
@@ -234,10 +253,16 @@ class ChordDiagramsScreen extends ConsumerWidget {
                 },
               ),
           ],
-          bottom: const TabBar(
+          bottom: TabBar(
             tabs: [
-              Tab(icon: Icon(Icons.grid_view_outlined), text: 'Browse'),
-              Tab(icon: Icon(Icons.touch_app_outlined), text: 'Detector'),
+              Tab(
+                icon: const Icon(Icons.grid_view_outlined),
+                text: s.t('Browse', 'Przeglądaj'),
+              ),
+              Tab(
+                icon: const Icon(Icons.touch_app_outlined),
+                text: s.t('Detector', 'Wykrywacz'),
+              ),
             ],
           ),
         ),
@@ -278,8 +303,9 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final settings = ref.watch(
-      libraryControllerProvider.select((s) => s.settings),
+      libraryControllerProvider.select((st) => st.settings),
     );
     final instrument = settings.chordsInstrument;
     final notation = settings.chordsNotation;
@@ -329,7 +355,7 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
-                      label: Text(instrumentLabel(inst)),
+                      label: Text(instrumentLabel(inst, s)),
                       selected: instrument == inst,
                       onSelected: (_) {
                         setState(() => _selectedEnglishChord = null);
@@ -378,11 +404,14 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
           child: TextField(
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search, size: 20),
-              hintText: 'Filter variants (e.g. maj7, sus4, add9)...',
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search, size: 20),
+              hintText: s.t(
+                'Filter variants (e.g. maj7, sus4, add9)...',
+                'Filtruj warianty (np. maj7, sus4, add9)...',
+              ),
               isDense: true,
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
             ),
             onChanged: (v) => setState(() => _filterQuery = v),
           ),
@@ -409,10 +438,15 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
                   ),
                 ),
               if (filtered.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
+                Padding(
+                  padding: const EdgeInsets.all(24),
                   child: Center(
-                    child: Text('No chord variants match that filter.'),
+                    child: Text(
+                      s.t(
+                        'No chord variants match that filter.',
+                        'Brak wariantów chwytów pasujących do filtra.',
+                      ),
+                    ),
                   ),
                 )
               else
@@ -492,8 +526,9 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final settings = ref.watch(
-      libraryControllerProvider.select((s) => s.settings),
+      libraryControllerProvider.select((st) => st.settings),
     );
     final spec = InstrumentSpec.forInstrument(_instrument)!;
     final matches = ChordDetector.detect(
@@ -519,19 +554,19 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
               spacing: 8,
               children: [
                 ChoiceChip(
-                  label: const Text('Guitar'),
+                  label: Text(instrumentLabel(ChordsInstrument.guitar, s)),
                   selected: _instrument == ChordsInstrument.guitar,
                   onSelected: (_) =>
                       _switchInstrument(ChordsInstrument.guitar),
                 ),
                 ChoiceChip(
-                  label: const Text('Ukulele'),
+                  label: Text(instrumentLabel(ChordsInstrument.ukulele, s)),
                   selected: _instrument == ChordsInstrument.ukulele,
                   onSelected: (_) =>
                       _switchInstrument(ChordsInstrument.ukulele),
                 ),
                 ChoiceChip(
-                  label: const Text('Mandolin'),
+                  label: Text(instrumentLabel(ChordsInstrument.mandolin, s)),
                   selected: _instrument == ChordsInstrument.mandolin,
                   onSelected: (_) =>
                       _switchInstrument(ChordsInstrument.mandolin),
@@ -541,7 +576,7 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
             TextButton.icon(
               onPressed: _clearAll,
               icon: const Icon(Icons.clear_all, size: 18),
-              label: const Text('Clear'),
+              label: Text(s.clearLabel),
             ),
           ],
         ),
@@ -553,7 +588,12 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  matches.isEmpty ? 'Tap frets below to detect a chord' : 'Detected chords',
+                  matches.isEmpty
+                      ? s.t(
+                          'Tap frets below to detect a chord',
+                          'Dotknij progi poniżej, aby wykryć chwyt',
+                        )
+                      : s.t('Detected chords', 'Wykryte chwyty'),
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -561,7 +601,10 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
                 const SizedBox(height: 8),
                 if (matches.isEmpty)
                   Text(
-                    'Mark at least 2 strings on the fretboard.',
+                    s.t(
+                      'Mark at least 2 strings on the fretboard.',
+                      'Zaznacz co najmniej 2 struny na gryfie.',
+                    ),
                     style: Theme.of(context).textTheme.bodyMedium,
                   )
                 else ...[
@@ -593,7 +636,10 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Notes: ${matches.first.soundingNotes.join(' · ')}',
+                    s.t(
+                      'Notes: ${matches.first.soundingNotes.join(' · ')}',
+                      'Dźwięki: ${matches.first.soundingNotes.join(' · ')}',
+                    ),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -608,21 +654,24 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'Frets $_startFret-${_startFret + _visibleFrets - 1}',
+              s.t(
+                'Frets $_startFret-${_startFret + _visibleFrets - 1}',
+                'Progi $_startFret-${_startFret + _visibleFrets - 1}',
+              ),
               style: Theme.of(context).textTheme.labelLarge,
             ),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  tooltip: 'Lower frets',
+                  tooltip: s.t('Lower frets', 'Niższe progi'),
                   icon: const Icon(Icons.chevron_left),
                   onPressed: _startFret > 1
                       ? () => setState(() => _startFret = (_startFret - 1).clamp(1, 12))
                       : null,
                 ),
                 IconButton(
-                  tooltip: 'Higher frets',
+                  tooltip: s.t('Higher frets', 'Wyższe progi'),
                   icon: const Icon(Icons.chevron_right),
                   onPressed: _startFret < 12
                       ? () => setState(() => _startFret = (_startFret + 1).clamp(1, 12))
@@ -637,32 +686,32 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
         Row(
           children: [
             const SizedBox(width: 34),
-            for (var s = 0; s < spec.stringCount; s++)
+            for (var str = 0; str < spec.stringCount; str++)
               Expanded(
                 child: InkWell(
-                  key: ValueKey<String>('detector_string_open_$s'),
+                  key: ValueKey<String>('detector_string_open_$str'),
                   borderRadius: BorderRadius.circular(8),
-                  onTap: () => _toggleOpenMuted(s),
+                  onTap: () => _toggleOpenMuted(str),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Column(
                       children: [
                         Text(
-                          _frets[s] < 0
+                          _frets[str] < 0
                               ? '×'
-                              : (_frets[s] == 0 ? '○' : '${_frets[s]}'),
+                              : (_frets[str] == 0 ? '○' : '${_frets[str]}'),
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
-                            color: _frets[s] < 0
+                            color: _frets[str] < 0
                                 ? colorScheme.outline
-                                : (_frets[s] > 0
+                                : (_frets[str] > 0
                                       ? dotColor
                                       : colorScheme.onSurface),
                           ),
                         ),
                         Text(
-                          spec.stringLabels[s],
+                          spec.stringLabels[str],
                           style: Theme.of(context).textTheme.labelSmall,
                         ),
                       ],
@@ -702,11 +751,11 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
                         ),
                       ),
                     ),
-                    for (var s = 0; s < spec.stringCount; s++)
+                    for (var str = 0; str < spec.stringCount; str++)
                       Expanded(
                         child: InkWell(
-                          key: ValueKey<String>('detector_cell_${s}_$fretNum'),
-                          onTap: () => _toggleFret(s, fretNum),
+                          key: ValueKey<String>('detector_cell_${str}_$fretNum'),
+                          onTap: () => _toggleFret(str, fretNum),
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
@@ -714,7 +763,7 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
                                 width: 1.8,
                                 color: colorScheme.outlineVariant,
                               ),
-                              if (_frets[s] == fretNum)
+                              if (_frets[str] == fretNum)
                                 Container(
                                   width: 26,
                                   height: 26,

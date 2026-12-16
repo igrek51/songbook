@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../../l10n/app_strings.dart';
 import '../catalog/library_controller.dart';
 import 'account_models.dart';
 import 'account_service.dart';
@@ -158,6 +159,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
             initialChildSize: 0.75,
             maxChildSize: 0.94,
             builder: (context, scrollCtrl) {
+              final s = AppStrings.of(context);
               final theme = Theme.of(context);
               final colorScheme = theme.colorScheme;
               return ListView(
@@ -194,13 +196,21 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                           proposal.language!.isNotEmpty)
                         Chip(
                           label: Text(
-                            'Lang: ${proposal.language!.toUpperCase()}',
+                            s.t(
+                              'Lang: ${proposal.language!.toUpperCase()}',
+                              'Język: ${proposal.language!.toUpperCase()}',
+                            ),
                           ),
                           visualDensity: VisualDensity.compact,
                         ),
                       if (proposal.key != null && proposal.key!.isNotEmpty)
                         Chip(
-                          label: Text('Key: ${proposal.key}'),
+                          label: Text(
+                            s.t(
+                              'Key: ${proposal.key}',
+                              'Tonacja: ${proposal.key}',
+                            ),
+                          ),
                           visualDensity: VisualDensity.compact,
                         ),
                       if (proposal.createdAt != null)
@@ -223,7 +233,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Reviewer note',
+                              s.t('Reviewer note', 'Komentarz recenzenta'),
                               style: theme.textTheme.labelMedium?.copyWith(
                                 color: colorScheme.onSecondaryContainer,
                                 fontWeight: FontWeight.w600,
@@ -239,7 +249,10 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                   const SizedBox(height: 14),
                   if (originalContent != null) ...[
                     Text(
-                      'Changes compared to "${original!.title}"',
+                      s.t(
+                        'Changes compared to "${original!.title}"',
+                        'Zmiany względem "${original.title}"',
+                      ),
                       style: theme.textTheme.titleSmall,
                     ),
                     const SizedBox(height: 8),
@@ -250,7 +263,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                     ),
                   ] else ...[
                     Text(
-                      'Submitted content',
+                      s.t('Submitted content', 'Przesłana treść'),
                       style: theme.textTheme.titleSmall,
                     ),
                     const SizedBox(height: 8),
@@ -283,20 +296,21 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
   Widget build(BuildContext context) {
     // Ensure public catalog songs are loaded for proposal diff comparisons.
     ref.watch(libraryControllerProvider);
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         leading: context.canPop()
             ? null
             : IconButton(
-                tooltip: 'Back to Songbook',
+                tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
                 icon: const Icon(Icons.home_outlined),
                 onPressed: () => context.go(AppRoutes.top),
               ),
-        title: const Text('Feedback & Proposals'),
+        title: Text(s.t('Feedback & Proposals', 'Kontakt i propozycje')),
         actions: [
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: s.t('Refresh', 'Odśwież'),
             icon: const Icon(Icons.refresh),
             onPressed: () {
               unawaited(_loadInbox());
@@ -311,7 +325,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Inbox'),
+                  Text(s.t('Inbox', 'Wiadomości')),
                   if (_unreadTotal > 0) ...[
                     const SizedBox(width: 6),
                     Badge(label: Text('$_unreadTotal')),
@@ -319,7 +333,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                 ],
               ),
             ),
-            const Tab(text: 'My Proposals'),
+            Tab(text: s.t('My Proposals', 'Moje propozycje')),
           ],
         ),
       ),
@@ -333,12 +347,13 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openNewThreadDialog,
         icon: const Icon(Icons.edit_outlined),
-        label: const Text('New message'),
+        label: Text(s.t('New message', 'Nowa wiadomość')),
       ),
     );
   }
 
   Widget _buildInboxTab(ColorScheme colorScheme) {
+    final s = AppStrings.of(context);
     if (_loadingInbox) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -356,7 +371,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
               ),
               const SizedBox(height: 12),
               Text(
-                'Could not load inbox',
+                s.t('Could not load inbox', 'Nie udało się wczytać wiadomości'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 6),
@@ -371,7 +386,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
               FilledButton.icon(
                 onPressed: _loadInbox,
                 icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
+                label: Text(s.retryLabel),
               ),
             ],
           ),
@@ -395,7 +410,10 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'No email needed. Replies arrive right here and inactive threads are automatically deleted after 90 days.',
+                    s.t(
+                      'No email needed. Replies arrive right here and inactive threads are automatically deleted after 90 days.',
+                      'Bez podawania e-maila. Odpowiedzi pojawiają się tutaj, a nieaktywne wątki są automatycznie usuwane po 90 dniach.',
+                    ),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -421,12 +439,15 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'No conversations yet',
+                          s.t('No conversations yet', 'Brak rozmów'),
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Report a bug, request a missing song, or send general feedback. You can read replies right here.',
+                          s.t(
+                            'Report a bug, request a missing song, or send general feedback. You can read replies right here.',
+                            'Zgłoś błąd, poproś o brakującą piosenkę lub wyślij opinię. Odpowiedzi przeczytasz tutaj.',
+                          ),
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(color: colorScheme.onSurfaceVariant),
@@ -456,7 +477,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                       ),
                       title: Text(
                         thread.subject.isEmpty
-                            ? _categoryLabel(thread.category)
+                            ? _categoryLabel(s, thread.category)
                             : thread.subject,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -467,7 +488,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                       subtitle: Text(
                         thread.lastMessagePreview?.isNotEmpty == true
                             ? thread.lastMessagePreview!
-                            : '${_categoryLabel(thread.category)} · ${thread.status}',
+                            : '${_categoryLabel(s, thread.category)} · ${_threadStatusLabel(s, thread.status)}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -484,7 +505,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                           ),
                           if (thread.isClosed)
                             Text(
-                              'Closed',
+                              s.t('Closed', 'Zamknięty'),
                               style: Theme.of(context).textTheme.labelSmall
                                   ?.copyWith(color: colorScheme.outline),
                             ),
@@ -500,6 +521,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
   }
 
   Widget _buildProposalsTab(ColorScheme colorScheme) {
+    final s = AppStrings.of(context);
     if (_loadingProposals) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -517,7 +539,10 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
               ),
               const SizedBox(height: 12),
               Text(
-                'Could not load proposals',
+                s.t(
+                  'Could not load proposals',
+                  'Nie udało się wczytać propozycji',
+                ),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 6),
@@ -532,7 +557,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
               FilledButton.icon(
                 onPressed: _loadProposals,
                 icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
+                label: Text(s.retryLabel),
               ),
             ],
           ),
@@ -554,12 +579,15 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
               ),
               const SizedBox(height: 12),
               Text(
-                'No song proposals yet',
+                s.t('No song proposals yet', 'Brak propozycji piosenek'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 6),
               Text(
-                'Open any song in My Songs and choose "Propose to catalog" to submit a new song or an improvement.',
+                s.t(
+                  'Open any song in My Songs and choose "Propose to catalog" to submit a new song or an improvement.',
+                  'Otwórz dowolną piosenkę we Własnych i wybierz "Zaproponuj do katalogu", aby wysłać nową piosenkę lub poprawkę.',
+                ),
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: colorScheme.onSurfaceVariant,
@@ -588,9 +616,10 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
           subtitle: Text(
             [
               if (p.artist.isNotEmpty) p.artist,
-              if (p.originalSongId != null) 'Update to catalog song',
+              if (p.originalSongId != null)
+                s.t('Update to catalog song', 'Poprawka piosenki z katalogu'),
               if (p.reviewerNote != null && p.reviewerNote!.isNotEmpty)
-                'Note: ${p.reviewerNote}',
+                s.t('Note: ${p.reviewerNote}', 'Uwaga: ${p.reviewerNote}'),
             ].join(' · '),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -603,11 +632,19 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
   }
 }
 
-String _categoryLabel(String category) {
+String _categoryLabel(AppStrings s, String category) {
   return switch (category.toLowerCase()) {
-    'missing_song' => 'Missing song',
-    'bug' => 'Bug report',
-    _ => 'Feedback',
+    'missing_song' => s.t('Missing song', 'Brakująca piosenka'),
+    'bug' => s.t('Bug report', 'Zgłoszenie błędu'),
+    _ => s.t('Feedback', 'Opinia'),
+  };
+}
+
+String _threadStatusLabel(AppStrings s, String status) {
+  return switch (status.toLowerCase()) {
+    'open' => s.t(status, 'otwarty'),
+    'closed' => s.t(status, 'zamknięty'),
+    _ => status,
   };
 }
 
@@ -618,19 +655,24 @@ class _ProposalStatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final lower = status.toLowerCase();
     final (label, bg, fg) = switch (lower) {
       'approved' => (
-        'Approved',
+        s.t('Approved', 'Zaakceptowana'),
         Colors.green.withValues(alpha: 0.2),
         Theme.of(context).brightness == Brightness.dark
             ? Colors.lightGreenAccent.shade100
             : Colors.green.shade900,
       ),
-      'rejected' => ('Rejected', colorScheme.errorContainer, colorScheme.error),
+      'rejected' => (
+        s.t('Rejected', 'Odrzucona'),
+        colorScheme.errorContainer,
+        colorScheme.error,
+      ),
       _ => (
-        'Pending',
+        s.t('Pending', 'Oczekująca'),
         colorScheme.secondaryContainer,
         colorScheme.onSecondaryContainer,
       ),
@@ -676,9 +718,10 @@ class _NewFeedbackThreadDialogState
   }
 
   Future<void> _submit() async {
+    final s = AppStrings.of(context);
     final message = _messageCtrl.text.trim();
     if (message.isEmpty) {
-      setState(() => _error = 'Please enter a message.');
+      setState(() => _error = s.t('Please enter a message.', 'Wpisz wiadomość.'));
       return;
     }
     setState(() {
@@ -687,7 +730,7 @@ class _NewFeedbackThreadDialogState
     });
     try {
       final subject = _subjectCtrl.text.trim().isEmpty
-          ? _categoryLabel(_category)
+          ? _categoryLabel(s, _category)
           : _subjectCtrl.text.trim();
       final created = await ref
           .read(accountServiceProvider)
@@ -709,8 +752,9 @@ class _NewFeedbackThreadDialogState
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     return AlertDialog(
-      title: const Text('Send feedback'),
+      title: Text(s.t('Send feedback', 'Wyślij wiadomość')),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -724,7 +768,7 @@ class _NewFeedbackThreadDialogState
                 children: [
                   for (final cat in const ['feedback', 'missing_song', 'bug'])
                     ChoiceChip(
-                      label: Text(_categoryLabel(cat)),
+                      label: Text(_categoryLabel(s, cat)),
                       selected: _category == cat,
                       onSelected: _sending
                           ? null
@@ -736,9 +780,9 @@ class _NewFeedbackThreadDialogState
               TextField(
                 controller: _subjectCtrl,
                 enabled: !_sending,
-                decoration: const InputDecoration(
-                  labelText: 'Subject (optional)',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: s.t('Subject (optional)', 'Temat (opcjonalnie)'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -748,10 +792,13 @@ class _NewFeedbackThreadDialogState
                 enabled: !_sending,
                 maxLines: 5,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Message',
-                  hintText: 'Share details, song requests, or steps to reproduce...',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: s.t('Message', 'Wiadomość'),
+                  hintText: s.t(
+                    'Share details, song requests, or steps to reproduce...',
+                    'Opisz szczegóły, prośbę o piosenkę lub kroki odtworzenia błędu...',
+                  ),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               if (_error != null) ...[
@@ -768,7 +815,7 @@ class _NewFeedbackThreadDialogState
       actions: [
         TextButton(
           onPressed: _sending ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(s.cancelLabel),
         ),
         FilledButton(
           onPressed: _sending ? null : _submit,
@@ -778,7 +825,7 @@ class _NewFeedbackThreadDialogState
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Send'),
+              : Text(s.t('Send', 'Wyślij')),
         ),
       ],
     );
@@ -847,6 +894,7 @@ class _FeedbackThreadDetailScreenState
   }
 
   Future<void> _sendReply() async {
+    final s = AppStrings.of(context);
     final text = _replyCtrl.text.trim();
     if (text.isEmpty || _sending) return;
     setState(() => _sending = true);
@@ -859,7 +907,11 @@ class _FeedbackThreadDetailScreenState
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Reply failed: $e')),
+          SnackBar(
+            content: Text(
+              s.t('Reply failed: $e', 'Nie udało się wysłać odpowiedzi: $e'),
+            ),
+          ),
         );
       }
     } finally {
@@ -868,21 +920,25 @@ class _FeedbackThreadDetailScreenState
   }
 
   Future<void> _deleteThread() async {
+    final s = AppStrings.of(context);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete conversation?'),
-        content: const Text(
-          'This removes the entire feedback thread from the server.',
+        title: Text(s.t('Delete conversation?', 'Usunąć rozmowę?')),
+        content: Text(
+          s.t(
+            'This removes the entire feedback thread from the server.',
+            'To usunie cały wątek z serwera.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
+            child: Text(s.cancelLabel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Delete'),
+            child: Text(s.deleteLabel),
           ),
         ],
       ),
@@ -896,7 +952,11 @@ class _FeedbackThreadDetailScreenState
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Delete failed: $e')),
+          SnackBar(
+            content: Text(
+              s.t('Delete failed: $e', 'Nie udało się usunąć: $e'),
+            ),
+          ),
         );
       }
     }
@@ -904,23 +964,24 @@ class _FeedbackThreadDetailScreenState
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final thread = _thread;
     final title = thread?.subject.isNotEmpty == true
         ? thread!.subject
-        : (widget.initialSubject ?? 'Conversation');
+        : (widget.initialSubject ?? s.t('Conversation', 'Rozmowa'));
 
     return Scaffold(
       appBar: AppBar(
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: s.t('Refresh', 'Odśwież'),
             icon: const Icon(Icons.refresh),
             onPressed: _loadThread,
           ),
           IconButton(
-            tooltip: 'Delete thread',
+            tooltip: s.t('Delete thread', 'Usuń wątek'),
             icon: const Icon(Icons.delete_outline),
             onPressed: _deleteThread,
           ),
@@ -965,8 +1026,11 @@ class _FeedbackThreadDetailScreenState
                                 isAdmin
                                     ? (msg.authorName.isNotEmpty
                                           ? '${msg.authorName} (Admin)'
-                                          : 'Songbook Admin')
-                                    : 'You',
+                                          : s.t(
+                                              'Songbook Admin',
+                                              'Admin Śpiewnika',
+                                            ))
+                                    : s.t('You', 'Ty'),
                                 style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(fontWeight: FontWeight.w600),
                               ),
@@ -1003,16 +1067,19 @@ class _FeedbackThreadDetailScreenState
                                 controller: _replyCtrl,
                                 minLines: 1,
                                 maxLines: 4,
-                                decoration: const InputDecoration(
-                                  hintText: 'Write a reply...',
-                                  border: OutlineInputBorder(),
+                                decoration: InputDecoration(
+                                  hintText: s.t(
+                                    'Write a reply...',
+                                    'Napisz odpowiedź...',
+                                  ),
+                                  border: const OutlineInputBorder(),
                                   isDense: true,
                                 ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             IconButton.filled(
-                              tooltip: 'Send reply',
+                              tooltip: s.t('Send reply', 'Wyślij odpowiedź'),
                               onPressed: _sending ? null : _sendReply,
                               icon: _sending
                                   ? const SizedBox(
@@ -1035,7 +1102,10 @@ class _FeedbackThreadDetailScreenState
                     padding: const EdgeInsets.all(12),
                     color: colorScheme.surfaceContainerLow,
                     child: Text(
-                      'This thread is closed. Start a new message if you need more help.',
+                      s.t(
+                        'This thread is closed. Start a new message if you need more help.',
+                        'Ten wątek jest zamknięty. Rozpocznij nową wiadomość, jeśli potrzebujesz dalszej pomocy.',
+                      ),
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
@@ -1055,6 +1125,7 @@ Future<void> showProposeSongDialog(
   WidgetRef ref,
   CustomSong song,
 ) async {
+  final s = AppStrings.of(context);
   final submitted = await showDialog<SongProposal>(
     context: context,
     builder: (dialogContext) => _ProposeSongDialog(song: song),
@@ -1062,9 +1133,14 @@ Future<void> showProposeSongDialog(
   if (submitted == null || !context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
-      content: Text('Submitted "${submitted.title}" for review'),
+      content: Text(
+        s.t(
+          'Submitted "${submitted.title}" for review',
+          'Wysłano "${submitted.title}" do weryfikacji',
+        ),
+      ),
       action: SnackBarAction(
-        label: 'View',
+        label: s.t('View', 'Zobacz'),
         onPressed: () => unawaited(context.push(AppRoutes.feedback)),
       ),
     ),
@@ -1125,13 +1201,21 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
   }
 
   Future<void> _submit() async {
+    final s = AppStrings.of(context);
     final title = _titleCtrl.text.trim();
     if (title.isEmpty) {
-      setState(() => _error = 'Please enter a song title.');
+      setState(
+        () => _error = s.t('Please enter a song title.', 'Podaj tytuł piosenki.'),
+      );
       return;
     }
     if (widget.song.content.trim().isEmpty) {
-      setState(() => _error = 'Song lyrics cannot be empty.');
+      setState(
+        () => _error = s.t(
+          'Song lyrics cannot be empty.',
+          'Tekst piosenki nie może być pusty.',
+        ),
+      );
       return;
     }
     setState(() {
@@ -1171,17 +1255,20 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final library = ref.watch(libraryControllerProvider);
     final original = widget.song.originalSongId == null
         ? null
         : library.publicSongs
-              .where((s) => s.id == widget.song.originalSongId)
+              .where((song) => song.id == widget.song.originalSongId)
               .firstOrNull;
 
     return AlertDialog(
       title: Text(
-        original != null ? 'Propose Song Improvement' : 'Propose to Catalog',
+        original != null
+            ? s.t('Propose Song Improvement', 'Zaproponuj poprawkę piosenki')
+            : s.t('Propose to Catalog', 'Zaproponuj do katalogu'),
       ),
       content: SizedBox(
         width: 460,
@@ -1223,7 +1310,12 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
                             Navigator.of(context).pop();
                             unawaited(context.push(AppRoutes.editorTutorial));
                           },
-                          child: const Text('Open Chord Format Guide'),
+                          child: Text(
+                            s.t(
+                              'Open Chord Format Guide',
+                              'Otwórz poradnik formatowania',
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -1233,7 +1325,10 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
               ],
               if (original != null) ...[
                 Text(
-                  'Improvement to "${original.title}" (${original.artistsDisplay})',
+                  s.t(
+                    'Improvement to "${original.title}" (${original.artistsDisplay})',
+                    'Poprawka do "${original.title}" (${original.artistsDisplay})',
+                  ),
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: colorScheme.primary,
                   ),
@@ -1250,9 +1345,9 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
               TextField(
                 controller: _titleCtrl,
                 enabled: !_submitting,
-                decoration: const InputDecoration(
-                  labelText: 'Title',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: s.t('Title', 'Tytuł'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -1260,9 +1355,9 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
               TextField(
                 controller: _artistCtrl,
                 enabled: !_submitting,
-                decoration: const InputDecoration(
-                  labelText: 'Artist',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: s.t('Artist', 'Artysta'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -1273,10 +1368,10 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
                     child: TextField(
                       controller: _languageCtrl,
                       enabled: !_submitting,
-                      decoration: const InputDecoration(
-                        labelText: 'Language (auto)',
-                        hintText: 'en, pl, de...',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: s.t('Language (auto)', 'Język (auto)'),
+                        hintText: s.t('en, pl, de...', 'pl, en, de...'),
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -1286,9 +1381,9 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
                     child: TextField(
                       controller: _keyCtrl,
                       enabled: !_submitting,
-                      decoration: const InputDecoration(
-                        labelText: 'Key (optional)',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: s.t('Key (optional)', 'Tonacja (opcjonalnie)'),
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -1300,10 +1395,16 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
                 controller: _noteCtrl,
                 enabled: !_submitting,
                 maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Note for reviewer (optional)',
-                  hintText: 'What did you fix or add?',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: s.t(
+                    'Note for reviewer (optional)',
+                    'Komentarz dla recenzenta (opcjonalnie)',
+                  ),
+                  hintText: s.t(
+                    'What did you fix or add?',
+                    'Co zostało poprawione lub dodane?',
+                  ),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -1321,7 +1422,7 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
       actions: [
         TextButton(
           onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(s.cancelLabel),
         ),
         FilledButton.icon(
           onPressed: _submitting ? null : _submit,
@@ -1332,7 +1433,7 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.publish_outlined, size: 18),
-          label: const Text('Submit proposal'),
+          label: Text(s.t('Submit proposal', 'Wyślij propozycję')),
         ),
       ],
     );

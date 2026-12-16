@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
+import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
 import 'cast_controller.dart';
@@ -111,6 +112,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
     });
 
     final cast = ref.watch(castControllerProvider);
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -119,7 +121,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
         leading: context.canPop()
             ? null
             : IconButton(
-                tooltip: 'Back to Songbook',
+                tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
                 icon: const Icon(Icons.home_outlined),
                 onPressed: () => context.go(AppRoutes.top),
               ),
@@ -132,7 +134,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
               onPressed: () =>
                   unawaited(ref.read(castControllerProvider.notifier).leaveRoom()),
               icon: const Icon(Icons.logout, size: 18),
-              label: const Text('Leave'),
+              label: Text(s.t('Leave', 'Opuść')),
             ),
         ],
       ),
@@ -148,16 +150,20 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
+    final s = AppStrings.of(context);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          'Play together in real time',
+          s.t('Play together in real time', 'Grajcie razem na żywo'),
           style: theme.textTheme.headlineSmall,
         ),
         const SizedBox(height: 6),
         Text(
-          'Share your current song, transposition, scrolling, and playlist queue with friends over WebSockets.',
+          s.t(
+            'Share your current song, transposition, scrolling, and playlist queue with friends over WebSockets.',
+            'Udostępniaj znajomym bieżącą piosenkę, transpozycję, przewijanie i kolejkę playlisty na żywo.',
+          ),
           style: theme.textTheme.bodyMedium?.copyWith(
             color: colorScheme.onSurfaceVariant,
           ),
@@ -165,10 +171,10 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
         const SizedBox(height: 16),
         TextField(
           controller: _nameController,
-          decoration: const InputDecoration(
-            labelText: 'Your display name in room',
-            prefixIcon: Icon(Icons.person_outline),
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            labelText: s.t('Your display name in room', 'Twoja nazwa w pokoju'),
+            prefixIcon: const Icon(Icons.person_outline),
+            border: const OutlineInputBorder(),
             isDense: true,
           ),
           onChanged: (v) =>
@@ -178,7 +184,10 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Text(
-              'Joining room #${widget.roomCode}...',
+              s.t(
+                'Joining room #${widget.roomCode}...',
+                'Dołączanie do pokoju #${widget.roomCode}...',
+              ),
               style: theme.textTheme.labelMedium?.copyWith(
                 color: colorScheme.primary,
               ),
@@ -208,7 +217,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Start a Cast room',
+                        s.t('Start a Cast room', 'Utwórz pokój SongCast'),
                         style: theme.textTheme.titleMedium,
                       ),
                     ),
@@ -216,7 +225,10 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Create a 6-digit room code as Presenter and share songs or a full playlist queue.',
+                  s.t(
+                    'Create a 6-digit room code as Presenter and share songs or a full playlist queue.',
+                    'Utwórz 6-cyfrowy kod pokoju jako Prezenter i udostępniaj piosenki lub całą playlistę.',
+                  ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -237,7 +249,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.play_arrow),
-                  label: const Text('Start presenting'),
+                  label: Text(s.t('Start presenting', 'Rozpocznij prezentację')),
                 ),
               ],
             ),
@@ -257,7 +269,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Join by 6-digit code',
+                        s.t('Join by 6-digit code', 'Dołącz przez 6-cyfrowy kod'),
                         style: theme.textTheme.titleMedium,
                       ),
                     ),
@@ -265,7 +277,10 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Follow along with your own preferred chord display style, font size, and instrument.',
+                  s.t(
+                    'Follow along with your own preferred chord display style, font size, and instrument.',
+                    'Śledź występ z własnym stylem chwytów, rozmiarem czcionki i instrumentem.',
+                  ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -277,10 +292,10 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                       child: TextField(
                         controller: _codeController,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Room code',
-                          hintText: 'e.g. 809102',
-                          border: OutlineInputBorder(),
+                        decoration: InputDecoration(
+                          labelText: s.t('Room code', 'Kod pokoju'),
+                          hintText: s.t('e.g. 809102', 'np. 809102'),
+                          border: const OutlineInputBorder(),
                           isDense: true,
                         ),
                         onSubmitted: (_) => unawaited(
@@ -305,7 +320,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                                     memberName: _nameController.text,
                                   ),
                             ),
-                      child: const Text('Join'),
+                      child: Text(s.t('Join', 'Dołącz')),
                     ),
                   ],
                 ),
@@ -323,7 +338,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                       .rejoinPreviousRoom(),
                 ),
           icon: const Icon(Icons.restore, size: 18),
-          label: const Text('Restore previous room'),
+          label: Text(s.t('Restore previous room', 'Przywróć poprzedni pokój')),
         ),
       ],
     );
@@ -334,15 +349,20 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
     CastUiState cast,
     CastMember member,
   ) {
+    final s = AppStrings.of(context);
     final isMe = member.publicMemberId == cast.publicMemberId;
-    final label =
-        '${member.name}${isMe ? ' (you)' : ''}${member.isOwner ? ' · Presenter' : ''}';
+    final youSuffix = isMe ? s.t(' (you)', ' (ty)') : '';
+    final roleSuffix = member.isOwner ? s.t(' · Presenter', ' · Prezenter') : '';
+    final label = '${member.name}$youSuffix$roleSuffix';
     if (cast.isPresenter && !member.isOwner) {
       return InputChip(
         avatar: const Icon(Icons.person_outline, size: 16),
         label: Text(label),
         deleteIcon: const Icon(Icons.upgrade, size: 16),
-        deleteButtonTooltipMessage: 'Promote to Presenter',
+        deleteButtonTooltipMessage: s.t(
+          'Promote to Presenter',
+          'Przekaż rolę Prezentera',
+        ),
         onDeleted: () => unawaited(
           ref
               .read(castControllerProvider.notifier)
@@ -361,20 +381,38 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
     );
   }
 
+  String _polishMembersConnected(int count) {
+    final mod100 = count % 100;
+    final mod10 = count % 10;
+    if (count == 1) return '1 osoba połączona';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+      return '$count osoby połączone';
+    }
+    return '$count osób połączonych';
+  }
+
   Widget _buildActiveRoom(
     BuildContext context,
     CastUiState cast,
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
+    final s = AppStrings.of(context);
     final session = cast.session;
     final song = session?.song;
     final playlist = session?.playlist;
+    final memberCount = session?.members.length ?? 1;
+    final roleLabel = cast.isPresenter
+        ? s.t('Presenter', 'Prezenter')
+        : s.t('Spectator', 'Widz');
     final statusLabel = switch (cast.status) {
-      CastConnectionStatus.connected => 'Live',
-      CastConnectionStatus.connecting => 'Connecting...',
-      CastConnectionStatus.reconnecting => 'Reconnecting...',
-      CastConnectionStatus.disconnected => 'Disconnected',
+      CastConnectionStatus.connected => s.t('Live', 'Na żywo'),
+      CastConnectionStatus.connecting => s.t('Connecting...', 'Łączenie...'),
+      CastConnectionStatus.reconnecting => s.t(
+        'Reconnecting...',
+        'Ponowne łączenie...',
+      ),
+      CastConnectionStatus.disconnected => s.t('Disconnected', 'Rozłączono'),
     };
 
     return ListView(
@@ -394,7 +432,10 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Room #${cast.shortId} · ${cast.isPresenter ? 'Presenter' : 'Spectator'}',
+                        s.t(
+                          'Room #${cast.shortId} · $roleLabel',
+                          'Pokój #${cast.shortId} · $roleLabel',
+                        ),
                         style: theme.textTheme.titleMedium,
                       ),
                     ),
@@ -406,7 +447,10 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${session?.members.length ?? 1} member${(session?.members.length ?? 1) == 1 ? '' : 's'} connected',
+                  s.t(
+                    '$memberCount member${memberCount == 1 ? '' : 's'} connected',
+                    _polishMembersConnected(memberCount),
+                  ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -433,7 +477,10 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                             .read(platformBridgeProvider)
                             .shareText(
                               text: cast.shareRoomUrl,
-                              subject: 'Join SongCast #${cast.shortId}',
+                              subject: s.t(
+                                'Join SongCast #${cast.shortId}',
+                                'Dołącz do SongCast #${cast.shortId}',
+                              ),
                             );
                         if (!shared) {
                           await Clipboard.setData(
@@ -441,13 +488,20 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                           );
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Room link copied')),
+                              SnackBar(
+                                content: Text(
+                                  s.t(
+                                    'Room link copied',
+                                    'Skopiowano link do pokoju',
+                                  ),
+                                ),
+                              ),
                             );
                           }
                         }
                       },
                       icon: const Icon(Icons.share, size: 18),
-                      label: const Text('Share room'),
+                      label: Text(s.t('Share room', 'Udostępnij pokój')),
                     ),
                     OutlinedButton.icon(
                       onPressed: () {
@@ -457,11 +511,18 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                           ),
                         );
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Room link copied')),
+                          SnackBar(
+                            content: Text(
+                              s.t(
+                                'Room link copied',
+                                'Skopiowano link do pokoju',
+                              ),
+                            ),
+                          ),
                         );
                       },
                       icon: const Icon(Icons.link, size: 18),
-                      label: const Text('Copy link'),
+                      label: Text(s.t('Copy link', 'Kopiuj link')),
                     ),
                     OutlinedButton.icon(
                       onPressed: () {
@@ -471,14 +532,21 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                           ),
                         );
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Room code copied')),
+                          SnackBar(
+                            content: Text(
+                              s.t(
+                                'Room code copied',
+                                'Skopiowano kod pokoju',
+                              ),
+                            ),
+                          ),
                         );
                       },
                       icon: const Icon(Icons.copy, size: 18),
-                      label: const Text('Copy code'),
+                      label: Text(s.t('Copy code', 'Kopiuj kod')),
                     ),
                     IconButton(
-                      tooltip: 'Refresh room state',
+                      tooltip: s.t('Refresh room state', 'Odśwież stan pokoju'),
                       icon: const Icon(Icons.refresh),
                       onPressed: () => unawaited(
                         ref
@@ -500,13 +568,22 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Now Playing', style: theme.textTheme.labelLarge),
+                Text(
+                  s.t('Now Playing', 'Teraz odtwarzane'),
+                  style: theme.textTheme.labelLarge,
+                ),
                 const SizedBox(height: 8),
                 if (song == null)
                   Text(
                     cast.isPresenter
-                        ? 'Open any song from your catalog or attach a playlist below to start presenting.'
-                        : 'Waiting for the presenter to select a song...',
+                        ? s.t(
+                            'Open any song from your catalog or attach a playlist below to start presenting.',
+                            'Otwórz dowolną piosenkę z katalogu lub podepnij playlistę poniżej, aby zacząć prezentację.',
+                          )
+                        : s.t(
+                            'Waiting for the presenter to select a song...',
+                            'Oczekiwanie na wybór piosenki przez prezentera...',
+                          ),
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -523,7 +600,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                       onPressed: () => unawaited(
                         context.push('${AppRoutes.song}/cast/live'),
                       ),
-                      child: const Text('Open'),
+                      child: Text(s.openLabel),
                     ),
                   ),
               ],
@@ -543,8 +620,11 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                     Expanded(
                       child: Text(
                         playlist != null
-                            ? 'Playlist Queue · ${playlist.name}'
-                            : 'Playlist Queue',
+                            ? s.t(
+                                'Playlist Queue · ${playlist.name}',
+                                'Kolejka playlisty · ${playlist.name}',
+                              )
+                            : s.t('Playlist Queue', 'Kolejka playlisty'),
                         style: theme.textTheme.titleSmall,
                       ),
                     ),
@@ -554,8 +634,10 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                       icon: const Icon(Icons.queue_music, size: 18),
                       label: Text(
                         cast.isPresenter
-                            ? (playlist == null ? 'Attach playlist' : 'Manage')
-                            : 'View & save',
+                            ? (playlist == null
+                                  ? s.t('Attach playlist', 'Podepnij playlistę')
+                                  : s.t('Manage', 'Zarządzaj'))
+                            : s.t('View & save', 'Zobacz i zapisz'),
                       ),
                     ),
                   ],
@@ -563,7 +645,10 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                 if (playlist != null && playlist.songs.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
-                    'Track ${playlist.currentIndex + 1} of ${playlist.songs.length}',
+                    s.t(
+                      'Track ${playlist.currentIndex + 1} of ${playlist.songs.length}',
+                      'Utwór ${playlist.currentIndex + 1} z ${playlist.songs.length}',
+                    ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -582,7 +667,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                                   )
                                 : null,
                             icon: const Icon(Icons.skip_previous, size: 18),
-                            label: const Text('Previous'),
+                            label: Text(s.t('Previous', 'Poprzedni')),
                           ),
                           const SizedBox(width: 8),
                           FilledButton.tonalIcon(
@@ -594,7 +679,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                                   )
                                 : null,
                             icon: const Icon(Icons.skip_next, size: 18),
-                            label: const Text('Next'),
+                            label: Text(s.t('Next', 'Następny')),
                           ),
                         ],
                       ),
@@ -602,8 +687,14 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                 ] else
                   Text(
                     cast.isPresenter
-                        ? 'Share a playlist so everyone sees the full setlist.'
-                        : 'No playlist shared in this room yet.',
+                        ? s.t(
+                            'Share a playlist so everyone sees the full setlist.',
+                            'Udostępnij playlistę, aby wszyscy widzieli całą listę utworów.',
+                          )
+                        : s.t(
+                            'No playlist shared in this room yet.',
+                            'W tym pokoju nie udostępniono jeszcze playlisty.',
+                          ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -620,11 +711,14 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Room Chat', style: theme.textTheme.titleSmall),
+                Text(
+                  s.t('Room Chat', 'Czat pokoju'),
+                  style: theme.textTheme.titleSmall,
+                ),
                 const SizedBox(height: 8),
                 if (session == null || session.chatMessages.isEmpty)
                   Text(
-                    'No messages yet.',
+                    s.t('No messages yet.', 'Brak wiadomości.'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -653,9 +747,12 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                     Expanded(
                       child: TextField(
                         controller: _chatController,
-                        decoration: const InputDecoration(
-                          hintText: 'Send a message to the room...',
-                          border: OutlineInputBorder(),
+                        decoration: InputDecoration(
+                          hintText: s.t(
+                            'Send a message to the room...',
+                            'Napisz wiadomość w pokoju...',
+                          ),
+                          border: const OutlineInputBorder(),
                           isDense: true,
                         ),
                         onSubmitted: (_) => _sendChat(),
@@ -663,7 +760,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                     ),
                     const SizedBox(width: 8),
                     IconButton.filledTonal(
-                      tooltip: 'Send message',
+                      tooltip: s.t('Send message', 'Wyślij wiadomość'),
                       icon: const Icon(Icons.send),
                       onPressed: _sendChat,
                     ),

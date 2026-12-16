@@ -69,14 +69,21 @@ class AppStrings {
 
   String _t(String en, String pl) => isPolish ? pl : en;
 
+  /// Inline English/Polish helper for screen-specific labels and messages.
+  String t(String en, String pl) => isPolish ? pl : en;
+
   // App & Navigation
-  String get appTitle => _t('Songbook', 'Śpiewnik');
+  String get appTitle => 'Songbook';
   String get appSubtitle => _t('Lyrics & Chords', 'Teksty i chwyty');
   String get tabTop => _t('Top', 'Top');
   String get tabSearch => _t('Search', 'Szukaj');
   String get tabArtists => _t('Artists', 'Artyści');
   String get tabLatest => _t('Latest', 'Najnowsze');
   String get tabMySongs => _t('My Songs', 'Własne');
+
+  String get drawerSectionSongs => _t('Songs', 'Piosenki');
+  String get drawerSectionLibrary => _t('Library', 'Biblioteka');
+  String get drawerSectionTools => _t('Tools', 'Narzędzia');
 
   String get drawerPlaylists => _t('Playlists', 'Playlisty');
   String get drawerFavourites => _t('Favourites', 'Ulubione');
@@ -86,6 +93,25 @@ class AppStrings {
   String get drawerFeedback => _t('Feedback', 'Kontakt i propozycje');
   String get drawerSettings => _t('Settings', 'Ustawienia');
   String get drawerAdmin => _t('Admin', 'Panel admina');
+
+  // Common actions
+  String get cancelLabel => _t('Cancel', 'Anuluj');
+  String get saveLabel => _t('Save', 'Zapisz');
+  String get deleteLabel => _t('Delete', 'Usuń');
+  String get closeLabel => _t('Close', 'Zamknij');
+  String get okLabel => _t('OK', 'OK');
+  String get editLabel => _t('Edit', 'Edytuj');
+  String get addLabel => _t('Add', 'Dodaj');
+  String get shareLabel => _t('Share', 'Udostępnij');
+  String get copyLabel => _t('Copy', 'Kopiuj');
+  String get retryLabel => _t('Retry', 'Ponów');
+  String get resetLabel => _t('Reset', 'Resetuj');
+  String get applyLabel => _t('Apply', 'Zastosuj');
+  String get doneLabel => _t('Done', 'Gotowe');
+  String get createLabel => _t('Create', 'Utwórz');
+  String get renameLabel => _t('Rename', 'Zmień nazwę');
+  String get clearLabel => _t('Clear', 'Wyczyść');
+  String get syncNowLabel => _t('Sync now', 'Synchronizuj');
 
   String get tooltipFilterLanguages =>
       _t('Filter languages', 'Filtruj języki piosenek');

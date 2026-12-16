@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
+import 'package:songbook/app/theme.dart';
 import 'package:songbook/core/api/api_providers.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
 import 'package:songbook/core/models/models.dart';
@@ -178,4 +179,91 @@ void main() {
 
     expect(find.text('Songbook · Top'), findsOneWidget);
   });
+
+  testWidgets(
+    'blue AppBar accent, drawer Songs tabs navigation, and Polish localization',
+    (tester) async {
+      await pumpApp(tester);
+
+      // Verify v1-inspired blue top bar theme.
+      final theme = Theme.of(tester.element(find.text('Songbook · Top')));
+      expect(theme.appBarTheme.backgroundColor, songbookAppBarBlue);
+      expect(theme.appBarTheme.foregroundColor, Colors.white);
+
+      // Open drawer and verify Songs section lists all 5 primary tabs.
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+
+      final drawerFinder = find.byType(Drawer);
+      expect(
+        find.descendant(of: drawerFinder, matching: find.text('Songs')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: drawerFinder, matching: find.text('Top')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: drawerFinder, matching: find.text('Artists')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: drawerFinder, matching: find.text('My Songs')),
+        findsOneWidget,
+      );
+
+      // Tap Artists from inside the drawer -> switches tab cleanly.
+      await tester.tap(
+        find.descendant(of: drawerFinder, matching: find.text('Artists')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Songbook · Artists'), findsOneWidget);
+
+      // Switch app language to Polish in Settings and verify full PL rendering.
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: drawerFinder, matching: find.text('Settings')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Display & Reading'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('System default'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Polski').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Wygląd i czytanie'), findsOneWidget);
+      expect(find.text('Język aplikacji'), findsOneWidget);
+      expect(find.text('Czcionka tekstu'), findsOneWidget);
+
+      // Return to main shell and verify Polish tabs + Polish drawer sections.
+      await tester.tap(find.byTooltip('Wstecz'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ustawienia'), findsOneWidget);
+      await tester.tap(find.byTooltip('Wstecz'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Songbook · Artyści'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.menu));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: drawerFinder, matching: find.text('Piosenki')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: drawerFinder, matching: find.text('Biblioteka')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: drawerFinder, matching: find.text('Narzędzia')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: drawerFinder, matching: find.text('Własne')),
+        findsOneWidget,
+      );
+    },
+  );
 }

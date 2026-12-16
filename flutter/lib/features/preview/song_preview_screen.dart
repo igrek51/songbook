@@ -10,6 +10,7 @@ import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/debounced_saver.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../cast/cast_controller.dart';
 import '../cast/cast_preview_bar.dart';
@@ -124,7 +125,10 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         if (mounted && !_autostartTriggered) {
           _autostartTriggered = true;
           _autoscrollController.start();
-          _showHudMessage('Autoscroll started');
+          final s = AppStrings.of(context);
+          _showHudMessage(
+            s.t('Autoscroll started', 'Autoprzewijanie uruchomione'),
+          );
         }
       });
     }
@@ -185,9 +189,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   }
 
   void _toggleAutoscrollWithHud() {
+    final s = AppStrings.of(context);
     final wasRunning = _autoscrollController.isRunning;
     _autoscrollController.toggle();
-    _showHudMessage(wasRunning ? 'Autoscroll paused' : 'Autoscroll started');
+    _showHudMessage(
+      wasRunning
+          ? s.t('Autoscroll paused', 'Autoprzewijanie wstrzymane')
+          : s.t('Autoscroll started', 'Autoprzewijanie uruchomione'),
+    );
   }
 
   void _attachPlatformHardware(AppSettings settings) {
@@ -227,20 +236,27 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   void _handlePlatformEvent(PlatformEvent event) {
     if (!mounted) return;
+    final s = AppStrings.of(context);
     final settings = ref.read(libraryControllerProvider).settings;
     switch (event.type) {
       case PlatformEventType.volumeUp:
         if (settings.autoscrollSpeedVolumeKeys) {
           _autoscrollController.onVolumeUp();
           _showHudMessage(
-            'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+            s.t(
+              'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+              'Prędkość: ${_autoscrollController.speed.toStringAsFixed(2)}',
+            ),
           );
         }
       case PlatformEventType.volumeDown:
         if (settings.autoscrollSpeedVolumeKeys) {
           _autoscrollController.onVolumeDown();
           _showHudMessage(
-            'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+            s.t(
+              'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+              'Prędkość: ${_autoscrollController.speed.toStringAsFixed(2)}',
+            ),
           );
         }
       case PlatformEventType.mediaPlayPause:
@@ -400,10 +416,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final normalized = next % 12;
     setState(() => _transposition = normalized);
     if (showHud) {
+      final s = AppStrings.of(context);
       final label = normalized == 0
           ? '0'
           : (normalized > 0 ? '+$normalized' : '$normalized');
-      _showHudMessage('Transpose: $label');
+      _showHudMessage(s.t('Transpose: $label', 'Transpozycja: $label'));
     }
     final settings = ref.read(libraryControllerProvider).settings;
     if (!widget.isCastLive && settings.restoreTransposition) {
@@ -497,9 +514,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     }
     if (key == LogicalKeyboardKey.arrowDown) {
       if (_autoscrollController.isRunning) {
+        final s = AppStrings.of(context);
         _autoscrollController.onVolumeUp();
         _showHudMessage(
-          'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+          s.t(
+            'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+            'Prędkość: ${_autoscrollController.speed.toStringAsFixed(2)}',
+          ),
         );
       } else {
         _canvasController.scrollByPixels(
@@ -510,9 +531,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     }
     if (key == LogicalKeyboardKey.arrowUp) {
       if (_autoscrollController.isRunning) {
+        final s = AppStrings.of(context);
         _autoscrollController.onVolumeDown();
         _showHudMessage(
-          'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+          s.t(
+            'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+            'Prędkość: ${_autoscrollController.speed.toStringAsFixed(2)}',
+          ),
         );
       } else {
         _canvasController.scrollByPixels(
@@ -595,6 +620,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final cast = ref.watch(castControllerProvider);
     final settings = library.settings;
@@ -675,12 +701,22 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
     if (resolvedItem == null) {
       return Scaffold(
-        appBar: AppBar(title: Text(widget.isCastLive ? 'SongCast' : 'Song')),
+        appBar: AppBar(
+          title: Text(
+            widget.isCastLive ? s.drawerSongCast : s.t('Song', 'Piosenka'),
+          ),
+        ),
         body: Center(
           child: Text(
             widget.isCastLive
-                ? 'Waiting for the presenter to select a song...'
-                : 'Song not found in local catalog.',
+                ? s.t(
+                    'Waiting for the presenter to select a song...',
+                    'Oczekiwanie na wybór piosenki przez prowadzącego...',
+                  )
+                : s.t(
+                    'Song not found in local catalog.',
+                    'Nie znaleziono piosenki w lokalnym katalogu.',
+                  ),
           ),
         ),
       );
@@ -780,7 +816,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                   for (final action in pinnedActions)
                     _buildTopBarActionButton(action, item, isFav),
                   PopupMenuButton<String>(
-                    tooltip: 'More options',
+                    tooltip: s.t('More options', 'Więcej opcji'),
                     onSelected: (choice) {
                       if (choice == 'fullscreen') {
                         setState(() => _isFullscreen = true);
@@ -808,7 +844,10 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                       content: Text(
-                                        'Saved "${item.title}" to My Songs',
+                                        s.t(
+                                          'Saved "${item.title}" to My Songs',
+                                          'Zapisano "${item.title}" w Własnych',
+                                        ),
                                       ),
                                     ),
                                   );
@@ -831,67 +870,82 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                             title: Text(
                               action == PreviewTopBarAction.favourite
                                   ? (isFav
-                                        ? 'Remove from favourites'
-                                        : 'Add to favourites')
-                                  : previewActionLabel(action),
+                                        ? s.t(
+                                            'Remove from favourites',
+                                            'Usuń z ulubionych',
+                                          )
+                                        : s.t(
+                                            'Add to favourites',
+                                            'Dodaj do ulubionych',
+                                          ))
+                                  : previewActionLabel(action, s),
                             ),
                           ),
                         ),
                       const PopupMenuDivider(),
-                      const PopupMenuItem<String>(
+                      PopupMenuItem<String>(
                         value: 'share',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.share_outlined),
-                          title: Text('Share link'),
+                          leading: const Icon(Icons.share_outlined),
+                          title: Text(s.t('Share link', 'Udostępnij link')),
                         ),
                       ),
-                      const PopupMenuItem<String>(
+                      PopupMenuItem<String>(
                         value: 'playlist',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.playlist_add),
-                          title: Text('Add to playlist'),
+                          leading: const Icon(Icons.playlist_add),
+                          title: Text(
+                            s.t('Add to playlist', 'Dodaj do playlisty'),
+                          ),
                         ),
                       ),
                       if (item.customSong != null)
-                        const PopupMenuItem<String>(
+                        PopupMenuItem<String>(
                           value: 'edit',
                           child: ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.edit_outlined),
-                            title: Text('Edit song'),
+                            leading: const Icon(Icons.edit_outlined),
+                            title: Text(s.t('Edit song', 'Edytuj piosenkę')),
                           ),
                         ),
                       if (item.publicSong != null)
-                        const PopupMenuItem<String>(
+                        PopupMenuItem<String>(
                           value: 'copy',
                           child: ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.copy_outlined),
-                            title: Text('Save a personal copy'),
+                            leading: const Icon(Icons.copy_outlined),
+                            title: Text(
+                              s.t(
+                                'Save a personal copy',
+                                'Zapisz własną kopię',
+                              ),
+                            ),
                           ),
                         ),
-                      const PopupMenuItem<String>(
+                      PopupMenuItem<String>(
                         value: 'fullscreen',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.fullscreen),
-                          title: Text('Fullscreen'),
+                          leading: const Icon(Icons.fullscreen),
+                          title: Text(s.t('Fullscreen', 'Pełny ekran')),
                         ),
                       ),
-                      const PopupMenuItem<String>(
+                      PopupMenuItem<String>(
                         value: 'info',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.info_outline),
-                          title: Text('Song info'),
+                          leading: const Icon(Icons.info_outline),
+                          title: Text(
+                            s.t('Song info', 'Informacje o piosence'),
+                          ),
                         ),
                       ),
                     ],
@@ -1020,7 +1074,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                     Icons.slideshow_outlined,
                                     size: 16,
                                   ),
-                                  label: const Text('Slides view'),
+                                  label: Text(
+                                    s.t('Slides view', 'Widok slajdów'),
+                                  ),
                                   onPressed: () => setState(
                                     () => _spectatorShowFullLyrics = false,
                                   ),
@@ -1119,7 +1175,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                 right: 12,
                 child: SafeArea(
                   child: IconButton.filledTonal(
-                    tooltip: 'Exit fullscreen',
+                    tooltip: s.t('Exit fullscreen', 'Wyjdź z pełnego ekranu'),
                     icon: const Icon(Icons.fullscreen_exit),
                     onPressed: () => setState(() => _isFullscreen = false),
                   ),
@@ -1136,12 +1192,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     SongListItem item,
     bool isFav,
   ) {
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
 
     if (action == PreviewTopBarAction.transpose) {
       final isOpen = _activePanel == _DockedPanel.transpose;
       return IconButton(
-        tooltip: 'Transpose',
+        tooltip: s.t('Transpose', 'Transpozycja'),
         visualDensity: VisualDensity.compact,
         isSelected: isOpen,
         icon: Badge(
@@ -1162,7 +1219,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           final running = _autoscrollController.isRunning;
           final isOpen = _activePanel == _DockedPanel.autoscroll;
           return IconButton(
-            tooltip: 'Autoscroll',
+            tooltip: s.t('Autoscroll', 'Autoprzewijanie'),
             visualDensity: VisualDensity.compact,
             isSelected: isOpen || running,
             icon: Icon(
@@ -1177,8 +1234,10 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
     return IconButton(
       tooltip: action == PreviewTopBarAction.favourite
-          ? (isFav ? 'Remove from favourites' : 'Add to favourites')
-          : previewActionLabel(action),
+          ? (isFav
+                ? s.t('Remove from favourites', 'Usuń z ulubionych')
+                : s.t('Add to favourites', 'Dodaj do ulubionych'))
+          : previewActionLabel(action, s),
       visualDensity: VisualDensity.compact,
       icon: Icon(_actionIcon(action, isFav)),
       onPressed: () => _triggerAction(action, item),
@@ -1213,6 +1272,7 @@ class _SpectatorSlideView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final slideSize = (baseFontSize * 1.35).clamp(22.0, 44.0);
@@ -1244,7 +1304,7 @@ class _SpectatorSlideView extends StatelessWidget {
           right: 8,
           child: ActionChip(
             avatar: const Icon(Icons.article_outlined, size: 16),
-            label: const Text('Full lyrics'),
+            label: Text(s.t('Full lyrics', 'Pełny tekst')),
             onPressed: onSwitchToFullLyrics,
           ),
         ),
@@ -1314,6 +1374,7 @@ class _PlaylistNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     return Material(
       color: colorScheme.surfaceContainerHigh,
@@ -1325,7 +1386,10 @@ class _PlaylistNavBar extends StatelessWidget {
           child: Row(
             children: [
               IconButton(
-                tooltip: 'Previous song in playlist',
+                tooltip: s.t(
+                  'Previous song in playlist',
+                  'Poprzednia piosenka na playliście',
+                ),
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.skip_previous),
                 onPressed: onPrevious,
@@ -1342,7 +1406,10 @@ class _PlaylistNavBar extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'Next song in playlist',
+                tooltip: s.t(
+                  'Next song in playlist',
+                  'Następna piosenka na playliście',
+                ),
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.skip_next),
                 onPressed: onNext,

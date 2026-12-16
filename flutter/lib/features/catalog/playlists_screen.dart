@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/models.dart';
+import '../../l10n/app_strings.dart';
 import '../shares/share_screens.dart';
 import 'catalog_search_engine.dart';
 import 'library_controller.dart';
@@ -14,15 +15,16 @@ class PlaylistsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final playlists = ref.watch(libraryControllerProvider).playlists;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Playlists')),
+      appBar: AppBar(title: Text(s.drawerPlaylists)),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           final name = await showPlaylistNameDialog(
             context,
-            title: 'New playlist',
+            title: s.t('New playlist', 'Nowa playlista'),
           );
           if (name != null && name.trim().isNotEmpty) {
             await ref
@@ -31,7 +33,7 @@ class PlaylistsScreen extends ConsumerWidget {
           }
         },
         icon: const Icon(Icons.add),
-        label: const Text('New playlist'),
+        label: Text(s.t('New playlist', 'Nowa playlista')),
       ),
       body: playlists.isEmpty
           ? Center(
@@ -47,12 +49,15 @@ class PlaylistsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'No playlists yet',
+                      s.t('No playlists yet', 'Brak playlist'),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Group songs for rehearsals, gigs, or campfire sessions.',
+                      s.t(
+                        'Group songs for rehearsals, gigs, or campfire sessions.',
+                        'Grupuj piosenki na próby, koncerty lub ogniska.',
+                      ),
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -75,9 +80,7 @@ class PlaylistsScreen extends ConsumerWidget {
                   key: ValueKey('playlist-${playlist.id}'),
                   leading: const Icon(Icons.queue_music),
                   title: Text(playlist.name),
-                  subtitle: Text(
-                    '${playlist.songs.length} song${playlist.songs.length == 1 ? '' : 's'}',
-                  ),
+                  subtitle: Text(_formatSongCount(s, playlist.songs.length)),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -86,7 +89,10 @@ class PlaylistsScreen extends ConsumerWidget {
                           if (action == 'rename') {
                             final nextName = await showPlaylistNameDialog(
                               context,
-                              title: 'Rename playlist',
+                              title: s.t(
+                                'Rename playlist',
+                                'Zmień nazwę playlisty',
+                              ),
                               initialValue: playlist.name,
                             );
                             if (nextName != null &&
@@ -101,9 +107,15 @@ class PlaylistsScreen extends ConsumerWidget {
                                 .deletePlaylist(playlist.id);
                           }
                         },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'rename', child: Text('Rename')),
-                          PopupMenuItem(value: 'delete', child: Text('Delete')),
+                        itemBuilder: (_) => [
+                          PopupMenuItem<String>(
+                            value: 'rename',
+                            child: Text(s.renameLabel),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'delete',
+                            child: Text(s.deleteLabel),
+                          ),
                         ],
                       ),
                       ReorderableDragStartListener(
@@ -135,6 +147,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final playlist = library.playlists
         .where((p) => p.id == playlistId)
@@ -142,8 +155,10 @@ class PlaylistDetailScreen extends ConsumerWidget {
 
     if (playlist == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Playlist')),
-        body: const Center(child: Text('Playlist not found.')),
+        appBar: AppBar(title: Text(s.t('Playlist', 'Playlista'))),
+        body: Center(
+          child: Text(s.t('Playlist not found.', 'Nie znaleziono playlisty.')),
+        ),
       );
     }
 
@@ -153,13 +168,13 @@ class PlaylistDetailScreen extends ConsumerWidget {
         actions: [
           if (playlist.songs.isNotEmpty)
             IconButton(
-              tooltip: 'Share playlist',
+              tooltip: s.t('Share playlist', 'Udostępnij playlistę'),
               icon: const Icon(Icons.share_outlined),
               onPressed: () =>
                   unawaited(showSharePlaylistDialog(context, ref, playlist)),
             ),
           IconButton(
-            tooltip: 'Add songs',
+            tooltip: s.t('Add songs', 'Dodaj piosenki'),
             icon: const Icon(Icons.playlist_add),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -174,7 +189,9 @@ class PlaylistDetailScreen extends ConsumerWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('This playlist is empty.'),
+                  Text(
+                    s.t('This playlist is empty.', 'Ta playlista jest pusta.'),
+                  ),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: () => Navigator.of(context).push(
@@ -184,7 +201,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
                       ),
                     ),
                     icon: const Icon(Icons.add),
-                    label: const Text('Add songs'),
+                    label: Text(s.t('Add songs', 'Dodaj piosenki')),
                   ),
                 ],
               ),
@@ -206,7 +223,11 @@ class PlaylistDetailScreen extends ConsumerWidget {
                     child: const Icon(Icons.drag_handle),
                   ),
                   title: Text(
-                    resolved?.title ?? 'Unavailable song (${songRef.songId})',
+                    resolved?.title ??
+                        s.t(
+                          'Unavailable song (${songRef.songId})',
+                          'Niedostępna piosenka (${songRef.songId})',
+                        ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -214,11 +235,16 @@ class PlaylistDetailScreen extends ConsumerWidget {
                     resolved != null
                         ? (resolved.artistDisplay.isNotEmpty
                               ? resolved.artistDisplay
-                              : (resolved.isCustom ? 'My song' : 'Official'))
-                        : 'Removed from catalog or not yet synced',
+                              : (resolved.isCustom
+                                    ? s.t('My song', 'Własna')
+                                    : s.t('Official', 'Oficjalna')))
+                        : s.t(
+                            'Removed from catalog or not yet synced',
+                            'Usunięta z katalogu lub jeszcze niezsynchronizowana',
+                          ),
                   ),
                   trailing: IconButton(
-                    tooltip: 'Remove from playlist',
+                    tooltip: s.t('Remove from playlist', 'Usuń z playlisty'),
                     icon: const Icon(Icons.close),
                     onPressed: () {
                       final next = List<SongRef>.of(playlist.songs)
@@ -262,18 +288,21 @@ class _PlaylistFillScreenState extends ConsumerState<PlaylistFillScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final playlist = library.playlists
         .where((p) => p.id == widget.playlistId)
         .firstOrNull;
     if (playlist == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Add songs')),
-        body: const Center(child: Text('Playlist not found.')),
+        appBar: AppBar(title: Text(s.t('Add songs', 'Dodaj piosenki'))),
+        body: Center(
+          child: Text(s.t('Playlist not found.', 'Nie znaleziono playlisty.')),
+        ),
       );
     }
 
-    final selectedKeys = playlist.songs.map((s) => s.storageKey).toSet();
+    final selectedKeys = playlist.songs.map((song) => song.storageKey).toSet();
     final items = CatalogSearchEngine.search(
       library.allItems,
       SongSearchFilter(query: _query),
@@ -281,17 +310,21 @@ class _PlaylistFillScreenState extends ConsumerState<PlaylistFillScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: Text('Add to ${playlist.name}')),
+      appBar: AppBar(
+        title: Text(
+          s.t('Add to ${playlist.name}', 'Dodaj do: ${playlist.name}'),
+        ),
+      ),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.all(12),
             child: TextField(
               onChanged: (v) => setState(() => _query = v),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Filter songs...',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: s.t('Filter songs...', 'Filtruj piosenki...'),
+                border: const OutlineInputBorder(),
                 isDense: true,
               ),
             ),
@@ -323,4 +356,18 @@ class _PlaylistFillScreenState extends ConsumerState<PlaylistFillScreen> {
       ),
     );
   }
+}
+
+String _formatSongCount(AppStrings s, int count) {
+  String pl() {
+    if (count == 1) return '1 piosenka';
+    final mod10 = count % 10;
+    final mod100 = count % 100;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+      return '$count piosenki';
+    }
+    return '$count piosenek';
+  }
+
+  return s.t('$count song${count == 1 ? '' : 's'}', pl());
 }

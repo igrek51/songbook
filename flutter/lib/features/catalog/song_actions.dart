@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
 import '../../core/models/models.dart';
+import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../admin/admin_screen.dart';
 import '../admin/admin_service.dart';
@@ -53,8 +54,16 @@ Future<void> openRandomSong(BuildContext context, WidgetRef ref) async {
   final picked = ref.read(libraryControllerProvider.notifier).pickRandomSong();
   if (picked == null) {
     if (context.mounted) {
+      final s = AppStrings.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No songs match your current filters.')),
+        SnackBar(
+          content: Text(
+            s.t(
+              'No songs match your current filters.',
+              'Żadna piosenka nie pasuje do bieżących filtrów.',
+            ),
+          ),
+        ),
       );
     }
     return;
@@ -76,6 +85,7 @@ class SongListTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final isFav = library.isFavourite(item.ref);
     final colorScheme = Theme.of(context).colorScheme;
@@ -94,7 +104,7 @@ class SongListTile extends ConsumerWidget {
           if (isFav)
             Icon(Icons.star, size: 18, color: colorScheme.primary),
           IconButton(
-            tooltip: 'Song options',
+            tooltip: s.t('Song options', 'Opcje piosenki'),
             icon: const Icon(Icons.more_vert),
             onPressed: () => showSongContextMenu(context, ref, item),
           ),
@@ -106,6 +116,7 @@ class SongListTile extends ConsumerWidget {
   }
 
   Widget? _buildSubtitle(BuildContext context) {
+    final s = AppStrings.of(context);
     final textParts = <String>[
       if (item.artistDisplay.isNotEmpty) item.artistDisplay,
       if (item.languages.isNotEmpty) item.languages.join('/').toUpperCase(),
@@ -116,11 +127,12 @@ class SongListTile extends ConsumerWidget {
         primaryKey.isNotEmpty &&
         RegExp(r'^[A-Za-z]').hasMatch(primaryKey);
     final badges = <String>[
-      if (hasValidKey) 'Key $primaryKey',
+      if (hasValidKey) s.t('Key $primaryKey', 'Tonacja $primaryKey'),
       if (item.tempoBpm != null && item.tempoBpm! > 0) '${item.tempoBpm} BPM',
-      if (item.capo != null && item.capo! > 0) 'Capo ${item.capo}',
+      if (item.capo != null && item.capo! > 0)
+        s.t('Capo ${item.capo}', 'Kapo ${item.capo}'),
       if (item.hasTabs) 'TAB',
-      if (item.isCustom) 'My song',
+      if (item.isCustom) s.t('My song', 'Własna'),
     ];
     if (textParts.isEmpty && badges.isEmpty) return null;
 
@@ -185,6 +197,7 @@ Future<void> showLanguageFilterSheet(
     builder: (sheetContext) {
       return Consumer(
         builder: (context, ref, _) {
+          final s = AppStrings.of(context);
           final library = ref.watch(libraryControllerProvider);
           final languages = CatalogSearchEngine.extractAvailableLanguages(
             library.allItems,
@@ -202,7 +215,7 @@ Future<void> showLanguageFilterSheet(
                     children: [
                       Expanded(
                         child: Text(
-                          'Filter by language',
+                          s.t('Filter by language', 'Filtruj według języka'),
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
@@ -217,13 +230,18 @@ Future<void> showLanguageFilterSheet(
                                   ),
                                 ),
                           ),
-                          child: const Text('Show all'),
+                          child: Text(s.t('Show all', 'Pokaż wszystkie')),
                         ),
                     ],
                   ),
                   const SizedBox(height: 8),
                   if (languages.isEmpty)
-                    const Text('No language metadata available.')
+                    Text(
+                      s.t(
+                        'No language metadata available.',
+                        'Brak informacji o językach.',
+                      ),
+                    )
                   else
                     Wrap(
                       spacing: 8,
@@ -264,6 +282,7 @@ Future<void> showSongContextMenu(
     context: context,
     showDragHandle: true,
     builder: (sheetContext) {
+      final s = AppStrings.of(sheetContext);
       return SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -282,7 +301,7 @@ Future<void> showSongContextMenu(
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.play_arrow_outlined),
-              title: const Text('Open'),
+              title: Text(s.openLabel),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(openSong(context, ref, item.ref));
@@ -291,7 +310,9 @@ Future<void> showSongContextMenu(
             ListTile(
               leading: Icon(isFav ? Icons.star : Icons.star_outline),
               title: Text(
-                isFav ? 'Remove from favourites' : 'Add to favourites',
+                isFav
+                    ? s.t('Remove from favourites', 'Usuń z ulubionych')
+                    : s.t('Add to favourites', 'Dodaj do ulubionych'),
               ),
               onTap: () {
                 Navigator.of(sheetContext).pop();
@@ -304,7 +325,7 @@ Future<void> showSongContextMenu(
             ),
             ListTile(
               leading: const Icon(Icons.playlist_add),
-              title: const Text('Add to playlist'),
+              title: Text(s.t('Add to playlist', 'Dodaj do playlisty')),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(showAddToPlaylistDialog(context, ref, item.ref));
@@ -313,7 +334,7 @@ Future<void> showSongContextMenu(
             if (item.customSong != null)
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
-                title: const Text('Edit song'),
+                title: Text(s.t('Edit song', 'Edytuj piosenkę')),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   unawaited(
@@ -326,16 +347,24 @@ Future<void> showSongContextMenu(
             if (item.publicSong != null)
               ListTile(
                 leading: const Icon(Icons.copy_outlined),
-                title: const Text('Save a personal copy'),
+                title: Text(
+                  s.t('Save a personal copy', 'Zapisz własną kopię'),
+                ),
                 onTap: () async {
                   Navigator.of(sheetContext).pop();
                   await ref
                       .read(libraryControllerProvider.notifier)
                       .copyPublicSongToCustom(item.publicSong!);
                   if (context.mounted) {
+                    final ctxStrings = AppStrings.of(context);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('Saved "${item.title}" to My Songs'),
+                        content: Text(
+                          ctxStrings.t(
+                            'Saved "${item.title}" to My Songs',
+                            'Zapisano "${item.title}" we Własnych',
+                          ),
+                        ),
                       ),
                     );
                   }
@@ -343,7 +372,7 @@ Future<void> showSongContextMenu(
               ),
             ListTile(
               leading: const Icon(Icons.share_outlined),
-              title: const Text('Share link'),
+              title: Text(s.t('Share link', 'Udostępnij link')),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(showShareSongDialog(context, ref, item));
@@ -351,7 +380,7 @@ Future<void> showSongContextMenu(
             ),
             ListTile(
               leading: const Icon(Icons.info_outline),
-              title: const Text('Song info'),
+              title: Text(s.t('Song info', 'Informacje o piosence')),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(showSongDetailsDialog(context, item));
@@ -360,7 +389,12 @@ Future<void> showSongContextMenu(
             if (isAdmin && item.publicSong != null)
               ListTile(
                 leading: const Icon(Icons.admin_panel_settings_outlined),
-                title: const Text('Admin: Edit catalog song'),
+                title: Text(
+                  s.t(
+                    'Admin: Edit catalog song',
+                    'Admin: Edytuj piosenkę w katalogu',
+                  ),
+                ),
                 onTap: () async {
                   Navigator.of(sheetContext).pop();
                   final changed = await showAdminEditSongDialog(
@@ -393,24 +427,28 @@ Future<void> showAddToPlaylistDialog(
     builder: (dialogContext) {
       return Consumer(
         builder: (context, ref, _) {
+          final s = AppStrings.of(context);
           final playlists = ref.watch(libraryControllerProvider).playlists;
           return AlertDialog(
             scrollable: true,
-            title: const Text('Add to playlist'),
+            title: Text(s.t('Add to playlist', 'Dodaj do playlisty')),
             content: playlists.isEmpty
-                ? const Text('No playlists yet. Create one below.')
+                ? Text(
+                    s.t(
+                      'No playlists yet. Create one below.',
+                      'Nie masz jeszcze playlist. Utwórz nową poniżej.',
+                    ),
+                  )
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (final pl in playlists)
                         CheckboxListTile(
                           value: pl.songs.any(
-                            (s) => s.storageKey == songRef.storageKey,
+                            (song) => song.storageKey == songRef.storageKey,
                           ),
                           title: Text(pl.name),
-                          subtitle: Text(
-                            '${pl.songs.length} song${pl.songs.length == 1 ? '' : 's'}',
-                          ),
+                          subtitle: Text(_formatSongCount(s, pl.songs.length)),
                           onChanged: (_) => unawaited(
                             ref
                                 .read(libraryControllerProvider.notifier)
@@ -424,7 +462,7 @@ Future<void> showAddToPlaylistDialog(
                 onPressed: () async {
                   final name = await showPlaylistNameDialog(
                     context,
-                    title: 'New playlist',
+                    title: s.t('New playlist', 'Nowa playlista'),
                   );
                   if (name != null && name.trim().isNotEmpty) {
                     final created = await ref
@@ -435,11 +473,11 @@ Future<void> showAddToPlaylistDialog(
                         .toggleSongInPlaylist(created.id, songRef);
                   }
                 },
-                child: const Text('New playlist'),
+                child: Text(s.t('New playlist', 'Nowa playlista')),
               ),
               FilledButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Done'),
+                child: Text(s.doneLabel),
               ),
             ],
           );
@@ -493,25 +531,26 @@ class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     return AlertDialog(
       title: Text(widget.title),
       content: TextField(
         controller: _controller,
         autofocus: true,
-        decoration: const InputDecoration(
-          labelText: 'Playlist name',
-          border: OutlineInputBorder(),
+        decoration: InputDecoration(
+          labelText: s.t('Playlist name', 'Nazwa playlisty'),
+          border: const OutlineInputBorder(),
         ),
         onSubmitted: (val) => Navigator.of(context).pop(val),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(s.cancelLabel),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: const Text('Save'),
+          child: Text(s.saveLabel),
         ),
       ],
     );
@@ -522,35 +561,62 @@ Future<void> showSongDetailsDialog(
   BuildContext context,
   SongListItem item,
 ) async {
+  final s = AppStrings.of(context);
   final song = item.publicSong;
   final custom = item.customSong;
   final ver = song?.defaultVersion;
 
   final rows = <(String, String)>[
-    ('Title', item.title),
-    if (item.artistDisplay.isNotEmpty) ('Artists', item.artistDisplay),
-    ('Source', item.isCustom ? 'My Song (Custom)' : 'Official Catalog'),
-    if (song?.rank != null) ('Rank', song!.rank!.toStringAsFixed(2)),
+    (s.t('Title', 'Tytuł'), item.title),
+    if (item.artistDisplay.isNotEmpty)
+      (s.t('Artists', 'Artyści'), item.artistDisplay),
+    (
+      s.t('Source', 'Źródło'),
+      item.isCustom
+          ? s.t('My Song (Custom)', 'Własna piosenka')
+          : s.t('Official Catalog', 'Oficjalny katalog'),
+    ),
+    if (song?.rank != null)
+      (s.t('Rank', 'Ranking'), song!.rank!.toStringAsFixed(2)),
     if (song != null && song.versions.length > 1)
-      ('Versions', '${song.versions.length} arrangements'),
+      (
+        s.t('Versions', 'Wersje'),
+        s.t(
+          '${song.versions.length} arrangements',
+          _formatPolishVersions(song.versions.length),
+        ),
+      ),
     if (item.languages.isNotEmpty)
-      ('Languages', item.languages.join(', ').toUpperCase()),
-    if (ver?.key != null && ver!.key!.isNotEmpty) ('Key', ver.key!),
-    if (custom?.key != null && custom!.key!.isNotEmpty) ('Key', custom.key!),
-    if (ver?.tempoBpm != null) ('Tempo', '${ver!.tempoBpm} BPM'),
-    if (custom?.tempoBpm != null) ('Tempo', '${custom!.tempoBpm} BPM'),
-    if (ver?.metre != null && ver!.metre!.isNotEmpty) ('Metre', ver.metre!),
+      (s.t('Languages', 'Języki'), item.languages.join(', ').toUpperCase()),
+    if (ver?.key != null && ver!.key!.isNotEmpty)
+      (s.t('Key', 'Tonacja'), ver.key!),
+    if (custom?.key != null && custom!.key!.isNotEmpty)
+      (s.t('Key', 'Tonacja'), custom.key!),
+    if (ver?.tempoBpm != null)
+      (s.t('Tempo', 'Tempo'), '${ver!.tempoBpm} BPM'),
+    if (custom?.tempoBpm != null)
+      (s.t('Tempo', 'Tempo'), '${custom!.tempoBpm} BPM'),
+    if (ver?.metre != null && ver!.metre!.isNotEmpty)
+      (s.t('Metre', 'Metrum'), ver.metre!),
     if (ver?.strummingPattern != null && ver!.strummingPattern!.isNotEmpty)
-      ('Strumming', ver.strummingPattern!),
-    if (ver?.capo != null) ('Capo', 'Fret ${ver!.capo}'),
+      (s.t('Strumming', 'Bicie'), ver.strummingPattern!),
+    if (ver?.capo != null)
+      (
+        s.t('Capo', 'Kapodaster'),
+        s.t('Fret ${ver!.capo}', 'Próg ${ver.capo}'),
+      ),
     if (song?.author != null && song!.author!.isNotEmpty)
-      ('Author', song.author!),
+      (s.t('Author', 'Autor'), song.author!),
     if (song?.comment != null && song!.comment!.isNotEmpty)
-      ('Comment', song.comment!),
+      (s.t('Comment', 'Komentarz'), song.comment!),
     if (custom?.comment != null && custom!.comment!.isNotEmpty)
-      ('Comment', custom.comment!),
-    if (item.tags.isNotEmpty) ('Tags', item.tags.join(', ')),
-    if (item.hasTabs) ('Tabs', 'Includes guitar tabs'),
+      (s.t('Comment', 'Komentarz'), custom.comment!),
+    if (item.tags.isNotEmpty) (s.t('Tags', 'Tagi'), item.tags.join(', ')),
+    if (item.hasTabs)
+      (
+        s.t('Tabs', 'Tabulatury'),
+        s.t('Includes guitar tabs', 'Zawiera tabulatury gitarowe'),
+      ),
   ];
 
   await showDialog<void>(
@@ -564,7 +630,7 @@ Future<void> showSongDetailsDialog(
           final ytUrl = 'https://www.youtube.com/results?search_query=$ytQuery';
           return AlertDialog(
             scrollable: true,
-            title: const Text('Song info'),
+            title: Text(s.t('Song info', 'Informacje o piosence')),
             content: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -605,7 +671,7 @@ Future<void> showSongDetailsDialog(
               ),
               FilledButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Close'),
+                child: Text(s.closeLabel),
               ),
             ],
           );
@@ -613,4 +679,28 @@ Future<void> showSongDetailsDialog(
       );
     },
   );
+}
+
+String _formatSongCount(AppStrings s, int count) {
+  String pl() {
+    if (count == 1) return '1 piosenka';
+    final mod10 = count % 10;
+    final mod100 = count % 100;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+      return '$count piosenki';
+    }
+    return '$count piosenek';
+  }
+
+  return s.t('$count song${count == 1 ? '' : 's'}', pl());
+}
+
+String _formatPolishVersions(int count) {
+  if (count == 1) return '1 wersja';
+  final mod10 = count % 10;
+  final mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return '$count wersje';
+  }
+  return '$count wersji';
 }

@@ -5,40 +5,53 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
+import '../../l10n/app_strings.dart';
 import '../catalog/library_controller.dart';
 import 'autoscroll_controller.dart';
 import 'chord_diagrams_screen.dart';
 
-String displayStyleLabel(ChordsDisplayStyle style) {
+String displayStyleLabel(ChordsDisplayStyle style, [AppStrings? strings]) {
+  final s = strings ?? const AppStrings(Locale('en'));
   return switch (style) {
-    ChordsDisplayStyle.chordsAbove => 'Chords above',
-    ChordsDisplayStyle.chordsInline => 'Inline',
-    ChordsDisplayStyle.chordsAlignedRight => 'Aligned right',
-    ChordsDisplayStyle.chordsOnly => 'Chords only',
-    ChordsDisplayStyle.lyricsOnly => 'Lyrics only',
+    ChordsDisplayStyle.chordsAbove => s.t('Chords above', 'Chwyty nad tekstem'),
+    ChordsDisplayStyle.chordsInline => s.t('Inline', 'W tekście'),
+    ChordsDisplayStyle.chordsAlignedRight => s.t(
+      'Aligned right',
+      'Wyrównane do prawej',
+    ),
+    ChordsDisplayStyle.chordsOnly => s.t('Chords only', 'Tylko chwyty'),
+    ChordsDisplayStyle.lyricsOnly => s.t('Lyrics only', 'Tylko tekst'),
   };
 }
 
-String chordsNotationLabel(ChordsNotation notation) {
+String chordsNotationLabel(ChordsNotation notation, [AppStrings? strings]) {
+  final s = strings ?? const AppStrings(Locale('en'));
   return switch (notation) {
-    ChordsNotation.english => 'English (B)',
-    ChordsNotation.german => 'German (H)',
-    ChordsNotation.germanIs => 'German (-is)',
-    ChordsNotation.dutch => 'Dutch',
-    ChordsNotation.solfege => 'Solfege (Do-Re)',
-    ChordsNotation.japanese => 'Japanese',
+    ChordsNotation.english => s.t('English (B)', 'Angielska (B)'),
+    ChordsNotation.german => s.t('German (H)', 'Niemiecka (H)'),
+    ChordsNotation.germanIs => s.t('German (-is)', 'Niemiecka (-is)'),
+    ChordsNotation.dutch => s.t('Dutch', 'Holenderska'),
+    ChordsNotation.solfege => s.t('Solfege (Do-Re)', 'Solmizacyjna (Do-Re)'),
+    ChordsNotation.japanese => s.t('Japanese', 'Japońska'),
   };
 }
 
-String previewActionLabel(PreviewTopBarAction action) {
+String previewActionLabel(PreviewTopBarAction action, [AppStrings? strings]) {
+  final s = strings ?? const AppStrings(Locale('en'));
   return switch (action) {
-    PreviewTopBarAction.transpose => 'Transpose',
-    PreviewTopBarAction.autoscroll => 'Autoscroll',
-    PreviewTopBarAction.chordDiagrams => 'Chord diagrams',
-    PreviewTopBarAction.quickSettings => 'Quick settings',
-    PreviewTopBarAction.favourite => 'Favourite',
-    PreviewTopBarAction.randomSong => 'Random song',
-    PreviewTopBarAction.cast => 'SongCast',
+    PreviewTopBarAction.transpose => s.t('Transpose', 'Transpozycja'),
+    PreviewTopBarAction.autoscroll => s.t('Autoscroll', 'Autoprzewijanie'),
+    PreviewTopBarAction.chordDiagrams => s.t(
+      'Chord diagrams',
+      'Diagramy chwytów',
+    ),
+    PreviewTopBarAction.quickSettings => s.t(
+      'Quick settings',
+      'Szybkie ustawienia',
+    ),
+    PreviewTopBarAction.favourite => s.t('Favourite', 'Ulubione'),
+    PreviewTopBarAction.randomSong => s.tooltipRandomSong,
+    PreviewTopBarAction.cast => s.drawerSongCast,
   };
 }
 
@@ -62,6 +75,7 @@ class TransposeDockedPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final offsetLabel = transposition == 0
@@ -82,7 +96,10 @@ class TransposeDockedPanel extends StatelessWidget {
                 children: [
                   Icon(Icons.tune, size: 18, color: colorScheme.primary),
                   const SizedBox(width: 8),
-                  Text('Transpose', style: theme.textTheme.titleSmall),
+                  Text(
+                    s.t('Transpose', 'Transpozycja'),
+                    style: theme.textTheme.titleSmall,
+                  ),
                   const SizedBox(width: 8),
                   if (detectedKeyLabel != null && detectedKeyLabel!.isNotEmpty)
                     Container(
@@ -95,7 +112,10 @@ class TransposeDockedPanel extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
-                        'Key: $detectedKeyLabel',
+                        s.t(
+                          'Key: $detectedKeyLabel',
+                          'Tonacja: $detectedKeyLabel',
+                        ),
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: colorScheme.onSecondaryContainer,
                         ),
@@ -103,7 +123,10 @@ class TransposeDockedPanel extends StatelessWidget {
                     ),
                   const Spacer(),
                   IconButton(
-                    tooltip: 'Close transpose panel',
+                    tooltip: s.t(
+                      'Close transpose panel',
+                      'Zamknij panel transpozycji',
+                    ),
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.close, size: 20),
                     onPressed: onClose,
@@ -180,6 +203,7 @@ class AutoscrollDockedPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -188,13 +212,17 @@ class AutoscrollDockedPanel extends StatelessWidget {
       builder: (context, _) {
         final snap = controller.snapshot;
         final statusText = switch (snap.phase) {
-          AutoscrollPhase.off => 'Paused',
-          AutoscrollPhase.waiting =>
+          AutoscrollPhase.off => s.t('Paused', 'Wstrzymano'),
+          AutoscrollPhase.waiting => s.t(
             'Starts in ${snap.remainingWaitSeconds}s',
-          AutoscrollPhase.scrolling => 'Scrolling',
-          AutoscrollPhase.ending => 'Finishing',
-          AutoscrollPhase.nextSongCountdown =>
+            'Start za ${snap.remainingWaitSeconds} s',
+          ),
+          AutoscrollPhase.scrolling => s.t('Scrolling', 'Przewijanie'),
+          AutoscrollPhase.ending => s.t('Finishing', 'Kończenie'),
+          AutoscrollPhase.nextSongCountdown => s.t(
             'Next song in ${snap.remainingNextSongSeconds}s',
+            'Następna za ${snap.remainingNextSongSeconds} s',
+          ),
         };
 
         return Material(
@@ -215,7 +243,10 @@ class AutoscrollDockedPanel extends StatelessWidget {
                         color: colorScheme.primary,
                       ),
                       const SizedBox(width: 8),
-                      Text('Autoscroll', style: theme.textTheme.titleSmall),
+                      Text(
+                        s.t('Autoscroll', 'Autoprzewijanie'),
+                        style: theme.textTheme.titleSmall,
+                      ),
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -241,10 +272,13 @@ class AutoscrollDockedPanel extends StatelessWidget {
                       if (snap.isWaiting)
                         TextButton(
                           onPressed: controller.skipInitialPause,
-                          child: const Text('Start now'),
+                          child: Text(s.t('Start now', 'Start teraz')),
                         ),
                       IconButton(
-                        tooltip: 'Close autoscroll panel',
+                        tooltip: s.t(
+                          'Close autoscroll panel',
+                          'Zamknij panel autoprzewijania',
+                        ),
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.close, size: 20),
                         onPressed: onClose,
@@ -258,7 +292,11 @@ class AutoscrollDockedPanel extends StatelessWidget {
                         icon: Icon(
                           snap.isRunning ? Icons.pause : Icons.play_arrow,
                         ),
-                        label: Text(snap.isRunning ? 'Pause' : 'Start'),
+                        label: Text(
+                          snap.isRunning
+                              ? s.t('Pause', 'Pauza')
+                              : s.t('Start', 'Start'),
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -285,7 +323,10 @@ class AutoscrollDockedPanel extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          'Remember speed for this song',
+                          s.t(
+                            'Remember speed for this song',
+                            'Zapamiętaj prędkość dla tej piosenki',
+                          ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
@@ -338,8 +379,9 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final settings = ref.watch(
-      libraryControllerProvider.select((s) => s.settings),
+      libraryControllerProvider.select((st) => st.settings),
     );
     final themeMode = ref.watch(themeModeProvider);
     final theme = Theme.of(context);
@@ -354,9 +396,15 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
       controller: scrollController,
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
       children: [
-        Text('Quick Settings', style: theme.textTheme.titleLarge),
+        Text(
+          s.t('Quick Settings', 'Szybkie ustawienia'),
+          style: theme.textTheme.titleLarge,
+        ),
         const SizedBox(height: 16),
-        Text('Chords display', style: theme.textTheme.labelLarge),
+        Text(
+          s.t('Chords display', 'Wyświetlanie chwytów'),
+          style: theme.textTheme.labelLarge,
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -364,7 +412,7 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           children: [
             for (final style in ChordsDisplayStyle.values)
               ChoiceChip(
-                label: Text(displayStyleLabel(style)),
+                label: Text(displayStyleLabel(style, s)),
                 selected: settings.chordsDisplayStyle == style,
                 onSelected: (_) =>
                     update(settings.copyWith(chordsDisplayStyle: style)),
@@ -372,7 +420,10 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 16),
-        Text('Instrument', style: theme.textTheme.labelLarge),
+        Text(
+          s.t('Instrument', 'Instrument'),
+          style: theme.textTheme.labelLarge,
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -380,7 +431,7 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           children: [
             for (final inst in ChordsInstrument.values)
               ChoiceChip(
-                label: Text(instrumentLabel(inst)),
+                label: Text(instrumentLabel(inst, s)),
                 selected: settings.chordsInstrument == inst,
                 onSelected: (_) =>
                     update(settings.copyWith(chordsInstrument: inst)),
@@ -388,7 +439,10 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 16),
-        Text('Chord notation', style: theme.textTheme.labelLarge),
+        Text(
+          s.t('Chord notation', 'Notacja chwytów'),
+          style: theme.textTheme.labelLarge,
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -396,7 +450,7 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           children: [
             for (final notation in ChordsNotation.values)
               ChoiceChip(
-                label: Text(chordsNotationLabel(notation)),
+                label: Text(chordsNotationLabel(notation, s)),
                 selected: settings.chordsNotation == notation,
                 onSelected: (_) =>
                     update(settings.copyWith(chordsNotation: notation)),
@@ -406,7 +460,10 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
         const SizedBox(height: 16),
         Row(
           children: [
-            Text('Font size', style: theme.textTheme.labelLarge),
+            Text(
+              s.t('Font size', 'Rozmiar czcionki'),
+              style: theme.textTheme.labelLarge,
+            ),
             const Spacer(),
             Text(
               '${settings.fontSize.round()} pt',
@@ -421,21 +478,24 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           divisions: 24,
           onChanged: (v) => update(settings.copyWith(fontSize: v)),
         ),
-        Text('Font family', style: theme.textTheme.labelLarge),
+        Text(
+          s.t('Font family', 'Krój czcionki'),
+          style: theme.textTheme.labelLarge,
+        ),
         const SizedBox(height: 8),
         SegmentedButton<FontFamilyPreference>(
-          segments: const [
+          segments: [
             ButtonSegment(
               value: FontFamilyPreference.sans,
-              label: Text('Sans'),
+              label: Text(s.t('Sans', 'Sans')),
             ),
             ButtonSegment(
               value: FontFamilyPreference.serif,
-              label: Text('Serif'),
+              label: Text(s.t('Serif', 'Szeryf')),
             ),
             ButtonSegment(
               value: FontFamilyPreference.monospace,
-              label: Text('Mono'),
+              label: Text(s.t('Mono', 'Mono')),
             ),
           ],
           selected: {settings.fontFamily},
@@ -443,13 +503,13 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
               update(settings.copyWith(fontFamily: sel.first)),
         ),
         const SizedBox(height: 16),
-        Text('Appearance', style: theme.textTheme.labelLarge),
+        Text(s.appearanceSection, style: theme.textTheme.labelLarge),
         const SizedBox(height: 8),
         SegmentedButton<ThemeMode>(
-          segments: const [
-            ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
-            ButtonSegment(value: ThemeMode.light, label: Text('Light')),
-            ButtonSegment(value: ThemeMode.system, label: Text('System')),
+          segments: [
+            ButtonSegment(value: ThemeMode.dark, label: Text(s.darkLabel)),
+            ButtonSegment(value: ThemeMode.light, label: Text(s.lightLabel)),
+            ButtonSegment(value: ThemeMode.system, label: Text(s.systemLabel)),
           ],
           selected: {themeMode},
           onSelectionChanged: (sel) {
@@ -464,7 +524,7 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Pure black (AMOLED)'),
+          title: Text(s.pureBlackLabel),
           value: settings.pureBlackDarkTheme,
           onChanged: themeMode == ThemeMode.light
               ? null
@@ -472,19 +532,35 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Horizontal scroll (disable line wrap)'),
+          title: Text(
+            s.t(
+              'Horizontal scroll (disable line wrap)',
+              'Przewijanie poziome (bez zawijania wersów)',
+            ),
+          ),
           value: settings.horizontalScroll,
           onChanged: (v) => update(settings.copyWith(horizontalScroll: v)),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Show autoscroll eye-focus guide'),
+          title: Text(
+            s.t(
+              'Show autoscroll eye-focus guide',
+              'Pokaż linię wzroku autoprzewijania',
+            ),
+          ),
           value: settings.autoscrollShowEyeFocus,
           onChanged: (v) =>
               update(settings.copyWith(autoscrollShowEyeFocus: v)),
         ),
         const Divider(height: 24),
-        Text('Top bar shortcuts (up to 4)', style: theme.textTheme.labelLarge),
+        Text(
+          s.t(
+            'Top bar shortcuts (up to 4)',
+            'Skróty na pasku górnym (maks. 4)',
+          ),
+          style: theme.textTheme.labelLarge,
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -492,7 +568,7 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           children: [
             for (final action in PreviewTopBarAction.values)
               FilterChip(
-                label: Text(previewActionLabel(action)),
+                label: Text(previewActionLabel(action, s)),
                 selected: settings.previewTopBarActions.contains(action),
                 onSelected: (selected) {
                   final next = List<PreviewTopBarAction>.of(

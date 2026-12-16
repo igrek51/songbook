@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/models.dart';
+import '../../l10n/app_strings.dart';
 import '../account/account_screens.dart';
 import '../account/line_diff_view.dart';
 import '../catalog/library_controller.dart';
@@ -47,9 +48,12 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       return _AuthenticatedAdminView(tokenInfo: auth.tokenInfo!);
     }
 
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Admin Login')),
+      appBar: AppBar(
+        title: Text(s.t('Admin Login', 'Logowanie administratora')),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
@@ -65,13 +69,16 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Songbook Admin Panel',
+                  s.t('Songbook Admin Panel', 'Panel administratora Songbook'),
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Paste a scoped X-Auth-Token generated via manage.py create_admin_token. The Admin item stays hidden from the navigation drawer until signed in.',
+                  s.t(
+                    'Paste a scoped X-Auth-Token generated via manage.py create_admin_token. The Admin item stays hidden from the navigation drawer until signed in.',
+                    'Wklej token X-Auth-Token wygenerowany przez manage.py create_admin_token. Pozycja Admin pozostaje ukryta w menu do momentu zalogowania.',
+                  ),
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
@@ -83,10 +90,12 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   obscureText: _obscureToken,
                   enabled: !auth.isChecking,
                   decoration: InputDecoration(
-                    labelText: 'Admin token',
+                    labelText: s.t('Admin token', 'Token administratora'),
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
-                      tooltip: _obscureToken ? 'Show token' : 'Hide token',
+                      tooltip: _obscureToken
+                          ? s.t('Show token', 'Pokaż token')
+                          : s.t('Hide token', 'Ukryj token'),
                       icon: Icon(
                         _obscureToken
                             ? Icons.visibility_outlined
@@ -115,7 +124,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.login),
-                  label: const Text('Sign in'),
+                  label: Text(s.t('Sign in', 'Zaloguj')),
                 ),
               ],
             ),
@@ -238,11 +247,12 @@ class _AuthenticatedAdminViewState
   Future<void> _openAdminFeedbackThread(
     AdminFeedbackThreadSummary summary,
   ) async {
+    final s = AppStrings.of(context);
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => _AdminFeedbackThreadScreen(
           threadId: summary.id,
-          initialSubject: summary.subject ?? 'Feedback thread',
+          initialSubject: summary.subject ?? s.t('Feedback thread', 'Wątek zgłoszenia'),
         ),
       ),
     );
@@ -250,25 +260,34 @@ class _AuthenticatedAdminViewState
   }
 
   Future<void> _editCatalogSong(Song song) async {
+    final s = AppStrings.of(context);
     final updated = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => _AdminEditSongDialog(song: song),
     );
     if (updated == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Updated "${song.title}" on server')),
+        SnackBar(
+          content: Text(
+            s.t(
+              'Updated "${song.title}" on server',
+              'Zaktualizowano "${song.title}" na serwerze',
+            ),
+          ),
+        ),
       );
       unawaited(ref.read(libraryControllerProvider.notifier).syncCatalog());
     }
   }
 
   Future<void> _addArtistDialog() async {
+    final s = AppStrings.of(context);
     final name = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => const _SingleFieldDialog(
-        title: 'Add catalog artist',
-        label: 'Artist name',
-        confirmLabel: 'Create',
+      builder: (dialogContext) => _SingleFieldDialog(
+        title: s.t('Add catalog artist', 'Dodaj artystę do katalogu'),
+        label: s.t('Artist name', 'Nazwa artysty'),
+        confirmLabel: s.createLabel,
       ),
     );
     if (name == null || name.trim().isEmpty || !mounted) return;
@@ -278,13 +297,27 @@ class _AuthenticatedAdminViewState
           .createArtist(name.trim());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Created artist "${created.name}"')),
+          SnackBar(
+            content: Text(
+              s.t(
+                'Created artist "${created.name}"',
+                'Utworzono artystę "${created.name}"',
+              ),
+            ),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to create artist: $e')),
+          SnackBar(
+            content: Text(
+              s.t(
+                'Failed to create artist: $e',
+                'Nie udało się utworzyć artysty: $e',
+              ),
+            ),
+          ),
         );
       }
     }
@@ -292,15 +325,19 @@ class _AuthenticatedAdminViewState
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final info = widget.tokenInfo;
     final colorScheme = Theme.of(context).colorScheme;
+    final scopesText = info.scopes.isEmpty
+        ? s.t('none', 'brak')
+        : info.scopes.join(', ');
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Admin Panel'),
+        title: Text(s.t('Admin Panel', 'Panel admina')),
         actions: [
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: s.t('Refresh', 'Odśwież'),
             icon: const Icon(Icons.refresh),
             onPressed: () {
               unawaited(_loadProposals());
@@ -308,7 +345,7 @@ class _AuthenticatedAdminViewState
             },
           ),
           IconButton(
-            tooltip: 'Sign out',
+            tooltip: s.t('Sign out', 'Wyloguj'),
             icon: const Icon(Icons.logout),
             onPressed: () =>
                 unawaited(ref.read(adminAuthProvider.notifier).signOut()),
@@ -317,9 +354,19 @@ class _AuthenticatedAdminViewState
         bottom: TabBar(
           controller: _tabController,
           tabs: [
-            Tab(text: 'Proposals (${_proposals.length})'),
-            const Tab(text: 'Catalog'),
-            Tab(text: 'Feedback (${_feedbackThreads.length})'),
+            Tab(
+              text: s.t(
+                'Proposals (${_proposals.length})',
+                'Propozycje (${_proposals.length})',
+              ),
+            ),
+            Tab(text: s.t('Catalog', 'Katalog')),
+            Tab(
+              text: s.t(
+                'Feedback (${_feedbackThreads.length})',
+                'Zgłoszenia (${_feedbackThreads.length})',
+              ),
+            ),
           ],
         ),
       ),
@@ -339,7 +386,10 @@ class _AuthenticatedAdminViewState
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Token "${info.name}" · scopes: ${info.scopes.isEmpty ? 'none' : info.scopes.join(', ')}',
+                      s.t(
+                        'Token "${info.name}" · scopes: $scopesText',
+                        'Token "${info.name}" · uprawnienia: $scopesText',
+                      ),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),
@@ -368,6 +418,7 @@ class _AuthenticatedAdminViewState
   }
 
   Widget _buildProposalsTab(ColorScheme colorScheme) {
+    final s = AppStrings.of(context);
     if (_loadingProposals) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -380,8 +431,13 @@ class _AuthenticatedAdminViewState
       );
     }
     if (_proposals.isEmpty) {
-      return const Center(
-        child: Text('No pending song proposals in the queue.'),
+      return Center(
+        child: Text(
+          s.t(
+            'No pending song proposals in the queue.',
+            'Brak oczekujących propozycji w kolejce.',
+          ),
+        ),
       );
     }
     return ListView.separated(
@@ -402,7 +458,7 @@ class _AuthenticatedAdminViewState
               if (p.artist != null && p.artist!.isNotEmpty) p.artist!,
               if (p.language != null && p.language!.isNotEmpty)
                 p.language!.toUpperCase(),
-              if (p.originalSongId != null) 'Update',
+              if (p.originalSongId != null) s.t('Update', 'Poprawka'),
               if (p.submittedAt != null) formatShortDateTime(p.submittedAt),
             ].join(' · '),
             maxLines: 1,
@@ -416,15 +472,16 @@ class _AuthenticatedAdminViewState
   }
 
   Widget _buildCatalogTab(ColorScheme colorScheme) {
+    final s = AppStrings.of(context);
     final songs = ref.watch(libraryControllerProvider).publicSongs;
     final query = _catalogQuery.trim().toLowerCase();
     final filtered = query.isEmpty
         ? songs.take(60).toList()
         : songs
               .where(
-                (s) =>
-                    s.title.toLowerCase().contains(query) ||
-                    s.artistsDisplay.toLowerCase().contains(query),
+                (song) =>
+                    song.title.toLowerCase().contains(query) ||
+                    song.artistsDisplay.toLowerCase().contains(query),
               )
               .take(60)
               .toList();
@@ -438,10 +495,13 @@ class _AuthenticatedAdminViewState
               Expanded(
                 child: TextField(
                   controller: _catalogQueryCtrl,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'Filter catalog songs to edit...',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: s.t(
+                      'Filter catalog songs to edit...',
+                      'Filtruj piosenki katalogu do edycji...',
+                    ),
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
                   onChanged: (v) => setState(() => _catalogQuery = v),
@@ -451,7 +511,7 @@ class _AuthenticatedAdminViewState
               OutlinedButton.icon(
                 onPressed: _addArtistDialog,
                 icon: const Icon(Icons.person_add_outlined, size: 18),
-                label: const Text('Artist'),
+                label: Text(s.t('Artist', 'Artysta')),
               ),
             ],
           ),
@@ -472,13 +532,14 @@ class _AuthenticatedAdminViewState
                 subtitle: Text(
                   [
                     if (song.artistsDisplay.isNotEmpty) song.artistsDisplay,
-                    if (song.rank != null) 'Rank ${song.rank}',
+                    if (song.rank != null)
+                      s.t('Rank ${song.rank}', 'Ranking ${song.rank}'),
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: IconButton(
-                  tooltip: 'Edit song',
+                  tooltip: s.t('Edit song', 'Edytuj piosenkę'),
                   icon: const Icon(Icons.edit_outlined),
                   onPressed: () => unawaited(_editCatalogSong(song)),
                 ),
@@ -492,15 +553,16 @@ class _AuthenticatedAdminViewState
   }
 
   Widget _buildFeedbackTab(ColorScheme colorScheme) {
+    final s = AppStrings.of(context);
     final filterBar = Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       child: Wrap(
         spacing: 8,
         children: [
-          for (final entry in const [
-            ('open', 'Open'),
-            ('closed', 'Closed'),
-            (null, 'All'),
+          for (final entry in [
+            ('open', s.t('Open', 'Otwarte')),
+            ('closed', s.t('Closed', 'Zamknięte')),
+            (null, s.t('All', 'Wszystkie')),
           ])
             ChoiceChip(
               label: Text(entry.$2),
@@ -538,18 +600,25 @@ class _AuthenticatedAdminViewState
       );
     }
     if (_feedbackThreads.isEmpty) {
+      final emptyText = switch (_feedbackStatusFilter) {
+        null => s.t('No feedback threads.', 'Brak wątków zgłoszeń.'),
+        'open' => s.t(
+          'No open feedback threads.',
+          'Brak otwartych wątków zgłoszeń.',
+        ),
+        'closed' => s.t(
+          'No closed feedback threads.',
+          'Brak zamkniętych wątków zgłoszeń.',
+        ),
+        _ => s.t(
+          'No $_feedbackStatusFilter feedback threads.',
+          'Brak wątków zgłoszeń ($_feedbackStatusFilter).',
+        ),
+      };
       return Column(
         children: [
           filterBar,
-          Expanded(
-            child: Center(
-              child: Text(
-                _feedbackStatusFilter == null
-                    ? 'No feedback threads.'
-                    : 'No $_feedbackStatusFilter feedback threads.',
-              ),
-            ),
-          ),
+          Expanded(child: Center(child: Text(emptyText))),
         ],
       );
     }
@@ -572,7 +641,7 @@ class _AuthenticatedAdminViewState
                 title: Text(
                   t.subject?.isNotEmpty == true
                       ? t.subject!
-                      : 'Feedback thread',
+                      : s.t('Feedback thread', 'Wątek zgłoszenia'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -656,6 +725,7 @@ class _AdminProposalReviewSheetState
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final p = widget.proposal;
     final originalContent = widget.originalSong?.defaultVersion?.content;
     final colorScheme = Theme.of(context).colorScheme;
@@ -670,16 +740,16 @@ class _AdminProposalReviewSheetState
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           children: [
             Text(
-              'Review Proposal',
+              s.t('Review Proposal', 'Przegląd propozycji'),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _titleCtrl,
               enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: 'Title override',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: s.t('Title override', 'Nadpisany tytuł'),
+                border: const OutlineInputBorder(),
                 isDense: true,
               ),
             ),
@@ -691,9 +761,9 @@ class _AdminProposalReviewSheetState
                   child: TextField(
                     controller: _artistCtrl,
                     enabled: !_busy,
-                    decoration: const InputDecoration(
-                      labelText: 'Artist',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: s.t('Artist', 'Artysta'),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -703,9 +773,9 @@ class _AdminProposalReviewSheetState
                   child: TextField(
                     controller: _langCtrl,
                     enabled: !_busy,
-                    decoration: const InputDecoration(
-                      labelText: 'Lang',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: s.t('Lang', 'Język'),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -715,9 +785,9 @@ class _AdminProposalReviewSheetState
                   child: TextField(
                     controller: _keyCtrl,
                     enabled: !_busy,
-                    decoration: const InputDecoration(
-                      labelText: 'Key',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: s.t('Key', 'Tonacja'),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -727,7 +797,10 @@ class _AdminProposalReviewSheetState
             const SizedBox(height: 12),
             if (originalContent != null) ...[
               Text(
-                'Diff vs "${widget.originalSong!.title}"',
+                s.t(
+                  'Diff vs "${widget.originalSong!.title}"',
+                  'Zmiany względem "${widget.originalSong!.title}"',
+                ),
                 style: Theme.of(context).textTheme.titleSmall,
               ),
               const SizedBox(height: 6),
@@ -738,7 +811,7 @@ class _AdminProposalReviewSheetState
               ),
             ] else ...[
               Text(
-                'Proposed lyrics & chords',
+                s.t('Proposed lyrics & chords', 'Proponowany tekst i chwyty'),
                 style: Theme.of(context).textTheme.titleSmall,
               ),
               const SizedBox(height: 6),
@@ -781,7 +854,7 @@ class _AdminProposalReviewSheetState
                         ),
                   icon: Icon(Icons.delete_outline, color: colorScheme.error),
                   label: Text(
-                    'Delete',
+                    s.deleteLabel,
                     style: TextStyle(color: colorScheme.error),
                   ),
                 ),
@@ -794,7 +867,7 @@ class _AdminProposalReviewSheetState
                               .rejectProposal(p.id),
                         ),
                   icon: const Icon(Icons.close),
-                  label: const Text('Reject'),
+                  label: Text(s.t('Reject', 'Odrzuć')),
                 ),
                 FilledButton.icon(
                   onPressed: _busy
@@ -819,7 +892,7 @@ class _AdminProposalReviewSheetState
                               ),
                         ),
                   icon: const Icon(Icons.check),
-                  label: const Text('Approve'),
+                  label: Text(s.t('Approve', 'Zatwierdź')),
                 ),
               ],
             ),
@@ -945,21 +1018,27 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
   }
 
   Future<void> _deleteSong() async {
+    final s = AppStrings.of(context);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete catalog song?'),
+        title: Text(
+          s.t('Delete catalog song?', 'Usunąć piosenkę z katalogu?'),
+        ),
         content: Text(
-          'Permanently delete "${widget.song.title}" from the public catalog?',
+          s.t(
+            'Permanently delete "${widget.song.title}" from the public catalog?',
+            'Czy na pewno trwale usunąć "${widget.song.title}" z publicznego katalogu?',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(s.cancelLabel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete'),
+            child: Text(s.deleteLabel),
           ),
         ],
       ),
@@ -984,9 +1063,10 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     return AlertDialog(
-      title: const Text('Edit Catalog Song'),
+      title: Text(s.t('Edit Catalog Song', 'Edytuj piosenkę katalogu')),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -997,9 +1077,9 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
               TextField(
                 controller: _titleCtrl,
                 enabled: !_saving,
-                decoration: const InputDecoration(
-                  labelText: 'Title',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: s.t('Title', 'Tytuł'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -1013,9 +1093,9 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
-                      decoration: const InputDecoration(
-                        labelText: 'Rank',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: s.t('Rank', 'Ranking'),
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -1025,10 +1105,10 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
                     child: TextField(
                       controller: _langCtrl,
                       enabled: !_saving,
-                      decoration: const InputDecoration(
-                        labelText: 'Language',
-                        hintText: 'en',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: s.t('Language', 'Język'),
+                        hintText: s.t('en', 'pl'),
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -1038,9 +1118,9 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
                     child: TextField(
                       controller: _keyCtrl,
                       enabled: !_saving,
-                      decoration: const InputDecoration(
-                        labelText: 'Key',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: s.t('Key', 'Tonacja'),
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -1053,10 +1133,13 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
                 enabled: !_saving,
                 maxLines: 10,
                 style: const TextStyle(fontFamily: 'RobotoMono', fontSize: 13),
-                decoration: const InputDecoration(
-                  labelText: 'Lyrics & Chords (default version)',
+                decoration: InputDecoration(
+                  labelText: s.t(
+                    'Lyrics & Chords (default version)',
+                    'Tekst i chwyty (wersja domyślna)',
+                  ),
                   alignLabelWithHint: true,
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               if (_error != null) ...[
@@ -1074,15 +1157,15 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
         TextButton.icon(
           onPressed: _saving ? null : _deleteSong,
           icon: Icon(Icons.delete_outline, color: colorScheme.error, size: 18),
-          label: Text('Delete', style: TextStyle(color: colorScheme.error)),
+          label: Text(s.deleteLabel, style: TextStyle(color: colorScheme.error)),
         ),
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+          child: Text(s.cancelLabel),
         ),
         FilledButton(
           onPressed: _saving ? null : _save,
-          child: const Text('Save'),
+          child: Text(s.saveLabel),
         ),
       ],
     );
@@ -1147,6 +1230,7 @@ class _AdminFeedbackThreadScreenState
   }
 
   Future<void> _reply() async {
+    final s = AppStrings.of(context);
     final text = _replyCtrl.text.trim();
     if (text.isEmpty || _sending) return;
     setState(() => _sending = true);
@@ -1159,7 +1243,11 @@ class _AdminFeedbackThreadScreenState
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Reply failed: $e')),
+          SnackBar(
+            content: Text(
+              s.t('Reply failed: $e', 'Nie udało się wysłać odpowiedzi: $e'),
+            ),
+          ),
         );
       }
     } finally {
@@ -1168,13 +1256,18 @@ class _AdminFeedbackThreadScreenState
   }
 
   Future<void> _closeThread() async {
+    final s = AppStrings.of(context);
     try {
       await ref.read(adminServiceProvider).closeFeedbackThread(widget.threadId);
       await _load();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Close failed: $e')),
+          SnackBar(
+            content: Text(
+              s.t('Close failed: $e', 'Nie udało się zamknąć wątku: $e'),
+            ),
+          ),
         );
       }
     }
@@ -1182,6 +1275,7 @@ class _AdminFeedbackThreadScreenState
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final thread = _thread;
     return Scaffold(
@@ -1191,7 +1285,7 @@ class _AdminFeedbackThreadScreenState
           if (thread != null && !thread.isClosed)
             TextButton(
               onPressed: _closeThread,
-              child: const Text('Close thread'),
+              child: Text(s.t('Close thread', 'Zamknij wątek')),
             ),
         ],
       ),
@@ -1226,7 +1320,9 @@ class _AdminFeedbackThreadScreenState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                isAdmin ? 'Admin' : 'User',
+                                isAdmin
+                                    ? s.t('Admin', 'Admin')
+                                    : s.t('User', 'Użytkownik'),
                                 style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(fontWeight: FontWeight.w600),
                               ),
@@ -1253,16 +1349,22 @@ class _AdminFeedbackThreadScreenState
                                 controller: _replyCtrl,
                                 minLines: 1,
                                 maxLines: 4,
-                                decoration: const InputDecoration(
-                                  hintText: 'Reply as admin...',
-                                  border: OutlineInputBorder(),
+                                decoration: InputDecoration(
+                                  hintText: s.t(
+                                    'Reply as admin...',
+                                    'Odpowiedz jako admin...',
+                                  ),
+                                  border: const OutlineInputBorder(),
                                   isDense: true,
                                 ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             IconButton.filled(
-                              tooltip: 'Send admin reply',
+                              tooltip: s.t(
+                                'Send admin reply',
+                                'Wyślij odpowiedź admina',
+                              ),
                               onPressed: _sending ? null : _reply,
                               icon: const Icon(Icons.send),
                             ),
@@ -1303,6 +1405,7 @@ class _SingleFieldDialogState extends State<_SingleFieldDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     return AlertDialog(
       title: Text(widget.title),
       content: TextField(
@@ -1317,7 +1420,7 @@ class _SingleFieldDialogState extends State<_SingleFieldDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(s.cancelLabel),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_ctrl.text),

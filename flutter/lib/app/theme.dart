@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models/enums.dart';
 
 const Color songbookSeedColor = Color(0xFF1564C0);
+const Color songbookAppBarBlue = Color(0xFF1564C0);
+const Color songbookAppBarBlueAmoled = Color(0xFF0E3D7A);
 
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
@@ -61,8 +63,12 @@ ThemeData buildSongbookTheme(Brightness brightness, {bool pureBlack = false}) {
     ),
     appBarTheme: AppBarTheme(
       centerTitle: false,
-      backgroundColor: colorScheme.surfaceContainer,
-      foregroundColor: colorScheme.onSurface,
+      backgroundColor: useAmoled ? songbookAppBarBlueAmoled : songbookAppBarBlue,
+      foregroundColor: Colors.white,
+      iconTheme: const IconThemeData(color: Colors.white),
+      actionsIconTheme: const IconThemeData(color: Colors.white),
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 2,
       elevation: 0,
     ),
     navigationBarTheme: NavigationBarThemeData(

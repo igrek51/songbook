@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
+import '../../l10n/app_strings.dart';
 import '../catalog/library_controller.dart';
 import '../settings/backup_service.dart';
 import 'cross_track_service.dart';
@@ -55,6 +56,16 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
     });
   }
 
+  String _plSongs(int count) {
+    final mod10 = count % 10;
+    final mod100 = count % 100;
+    if (count == 1) return '1 piosenka';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+      return '$count piosenki';
+    }
+    return '$count piosenek';
+  }
+
   Future<void> _syncDriveNow() async {
     setState(() {
       _syncing = true;
@@ -66,23 +77,37 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
           .read(libraryControllerProvider.notifier)
           .syncWithDriveNow(forcePull: true);
       if (!mounted) return;
+      final s = AppStrings.of(context);
       final summary = result == null
-          ? 'Sync already in progress.'
+          ? s.t('Sync already in progress.', 'Synchronizacja jest już w toku.')
           : result.upToDate
-          ? 'Already up to date (${result.customSongsCount} songs).'
-          : 'Google Drive synced (${result.customSongsCount} songs · '
-                '${result.pulled ? 'pulled' : ''}'
-                '${result.pulled && result.pushed ? ' & ' : ''}'
-                '${result.pushed ? 'pushed' : ''}).';
+          ? s.t(
+              'Already up to date (${result.customSongsCount} songs).',
+              'Wszystko jest aktualne (${_plSongs(result.customSongsCount)}).',
+            )
+          : s.t(
+              'Google Drive synced (${result.customSongsCount} songs · '
+                  '${result.pulled ? 'pulled' : ''}'
+                  '${result.pulled && result.pushed ? ' & ' : ''}'
+                  '${result.pushed ? 'pushed' : ''}).',
+              'Zsynchronizowano z Dyskiem Google (${_plSongs(result.customSongsCount)} · '
+                  '${result.pulled ? 'pobrano' : ''}'
+                  '${result.pulled && result.pushed ? ' i ' : ''}'
+                  '${result.pushed ? 'wysłano' : ''}).',
+            );
       setState(() {
         _syncing = false;
         _statusMessage = summary;
       });
     } catch (e) {
       if (!mounted) return;
+      final s = AppStrings.of(context);
       setState(() {
         _syncing = false;
-        _errorMessage = 'Google Drive sync failed: $e';
+        _errorMessage = s.t(
+          'Google Drive sync failed: $e',
+          'Błąd synchronizacji z Dyskiem Google: $e',
+        );
       });
     }
   }
@@ -99,17 +124,24 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
       final result = await service.syncNow(explicitSessionId: id);
       await ref.read(libraryControllerProvider.notifier).reloadFromStore();
       if (!mounted) return;
+      final s = AppStrings.of(context);
       setState(() {
         _sessionId = id;
         _syncing = false;
-        _statusMessage =
-            'Session active · pulled ${result.pulledCount}, pushed ${result.pushedCount}';
+        _statusMessage = s.t(
+          'Session active · pulled ${result.pulledCount}, pushed ${result.pushedCount}',
+          'Sesja aktywna · pobrano ${result.pulledCount}, wysłano ${result.pushedCount}',
+        );
       });
     } catch (e) {
       if (!mounted) return;
+      final s = AppStrings.of(context);
       setState(() {
         _syncing = false;
-        _errorMessage = 'Could not start CrossTrack session: $e';
+        _errorMessage = s.t(
+          'Could not start CrossTrack session: $e',
+          'Nie udało się rozpocząć sesji CrossTrack: $e',
+        );
       });
     }
   }
@@ -128,18 +160,25 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
       final result = await service.syncNow(explicitSessionId: code);
       await ref.read(libraryControllerProvider.notifier).reloadFromStore();
       if (!mounted) return;
+      final s = AppStrings.of(context);
       _joinController.clear();
       setState(() {
         _sessionId = code;
         _syncing = false;
-        _statusMessage =
-            'Joined & synced · pulled ${result.pulledCount}, pushed ${result.pushedCount}';
+        _statusMessage = s.t(
+          'Joined & synced · pulled ${result.pulledCount}, pushed ${result.pushedCount}',
+          'Dołączono i zsynchronizowano · pobrano ${result.pulledCount}, wysłano ${result.pushedCount}',
+        );
       });
     } catch (e) {
       if (!mounted) return;
+      final s = AppStrings.of(context);
       setState(() {
         _syncing = false;
-        _errorMessage = 'Could not join session: $e';
+        _errorMessage = s.t(
+          'Could not join session: $e',
+          'Nie udało się dołączyć do sesji: $e',
+        );
       });
     }
   }
@@ -154,16 +193,20 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
       final result = await ref.read(crossTrackServiceProvider).syncNow();
       await ref.read(libraryControllerProvider.notifier).reloadFromStore();
       if (!mounted) return;
+      final s = AppStrings.of(context);
       setState(() {
         _syncing = false;
-        _statusMessage =
-            'Synced · pulled ${result.pulledCount}, pushed ${result.pushedCount}';
+        _statusMessage = s.t(
+          'Synced · pulled ${result.pulledCount}, pushed ${result.pushedCount}',
+          'Zsynchronizowano · pobrano ${result.pulledCount}, wysłano ${result.pushedCount}',
+        );
       });
     } catch (e) {
       if (!mounted) return;
+      final s = AppStrings.of(context);
       setState(() {
         _syncing = false;
-        _errorMessage = 'Sync failed: $e';
+        _errorMessage = s.t('Sync failed: $e', 'Błąd synchronizacji: $e');
       });
     }
   }
@@ -171,18 +214,24 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
   Future<void> _leaveSession() async {
     await ref.read(crossTrackServiceProvider).leaveSession();
     if (!mounted) return;
+    final s = AppStrings.of(context);
     setState(() {
       _sessionId = null;
-      _statusMessage = 'Disconnected from CrossTrack guest session.';
+      _statusMessage = s.t(
+        'Disconnected from CrossTrack guest session.',
+        'Rozłączono z sesją gościa CrossTrack.',
+      );
       _errorMessage = null;
     });
   }
 
-  String _formatLastSync(int ms) {
-    if (ms <= 0) return 'Not synced yet';
+  String _formatLastSync(AppStrings s, int ms) {
+    if (ms <= 0) return s.t('Not synced yet', 'Jeszcze nie synchronizowano');
     final dt = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
-    return 'Last sync: ${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}';
+    final stamp =
+        '${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}';
+    return s.t('Last sync: $stamp', 'Ostatnia synchronizacja: $stamp');
   }
 
   @override
@@ -193,6 +242,7 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final library = ref.watch(libraryControllerProvider);
@@ -216,9 +266,15 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('CrossTrack Sync', style: theme.textTheme.titleLarge),
                         Text(
-                          'Per-song Last-Write-Wins sync across Android, Web, and Desktop',
+                          s.t('CrossTrack Sync', 'Synchronizacja CrossTrack'),
+                          style: theme.textTheme.titleLarge,
+                        ),
+                        Text(
+                          s.t(
+                            'Per-song Last-Write-Wins sync across Android, Web, and Desktop',
+                            'Synchronizacja piosenek (nowsza wersja wygrywa) między Androidem, Webem i komputerem',
+                          ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
@@ -251,7 +307,10 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Google Drive Sync (Recommended)',
+                                s.t(
+                                  'Google Drive Sync (Recommended)',
+                                  'Synchronizacja z Dyskiem Google (zalecana)',
+                                ),
                                 style: theme.textTheme.titleSmall,
                               ),
                             ),
@@ -260,8 +319,14 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                         const SizedBox(height: 4),
                         Text(
                           _driveSignedIn
-                              ? 'Connected · Songbook/songbook-backup-v2.json · ${_formatLastSync(settings.lastDriveBackupTimestamp)}'
-                              : 'Sync custom songs, playlists, and favourites permanently via your Google Drive without storing data on Songbook servers.',
+                              ? s.t(
+                                  'Connected · Songbook/songbook-backup-v2.json · ${_formatLastSync(s, settings.lastDriveBackupTimestamp)}',
+                                  'Połączono · Songbook/songbook-backup-v2.json · ${_formatLastSync(s, settings.lastDriveBackupTimestamp)}',
+                                )
+                              : s.t(
+                                  'Sync custom songs, playlists, and favourites permanently via your Google Drive without storing data on Songbook servers.',
+                                  'Synchronizuj własne piosenki, playlisty i ulubione przez swój Dysk Google bez przechowywania danych na serwerach Songbook.',
+                                ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
@@ -280,15 +345,28 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                                   )
                                 : const Icon(Icons.sync),
                             label: Text(
-                              busy ? 'Syncing...' : 'Sync with Google Drive now',
+                              busy
+                                  ? s.t('Syncing...', 'Synchronizowanie...')
+                                  : s.t(
+                                      'Sync with Google Drive now',
+                                      'Synchronizuj z Dyskiem Google',
+                                    ),
                             ),
                           ),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             dense: true,
-                            title: const Text('Auto-sync after edits'),
-                            subtitle: const Text(
-                              'Debounced automatic sync across devices',
+                            title: Text(
+                              s.t(
+                                'Auto-sync after edits',
+                                'Auto-synchronizacja po zmianach',
+                              ),
+                            ),
+                            subtitle: Text(
+                              s.t(
+                                'Debounced automatic sync across devices',
+                                'Automatyczna synchronizacja między urządzeniami',
+                              ),
                             ),
                             value: settings.syncBackupAutomatically,
                             onChanged: (enabled) => unawaited(
@@ -308,7 +386,12 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                               unawaited(context.push(AppRoutes.settings));
                             },
                             icon: const Icon(Icons.settings_outlined, size: 18),
-                            label: const Text('Connect Google Drive in Settings'),
+                            label: Text(
+                              s.t(
+                                'Connect Google Drive in Settings',
+                                'Połącz Dysk Google w Ustawieniach',
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -319,9 +402,17 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                 ExpansionTile(
                   tilePadding: const EdgeInsets.symmetric(horizontal: 4),
                   initiallyExpanded: !_driveSignedIn || _sessionId != null,
-                  title: const Text('Quick 24h Guest Sync (Code)'),
-                  subtitle: const Text(
-                    'Temporary sync without Google sign-in',
+                  title: Text(
+                    s.t(
+                      'Quick 24h Guest Sync (Code)',
+                      'Szybka synchronizacja gościa 24h (kod)',
+                    ),
+                  ),
+                  subtitle: Text(
+                    s.t(
+                      'Temporary sync without Google sign-in',
+                      'Tymczasowa synchronizacja bez logowania do Google',
+                    ),
                   ),
                   children: [
                     if (_sessionId != null) ...[
@@ -332,7 +423,7 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Active session code',
+                                s.t('Active session code', 'Kod aktywnej sesji'),
                                 style: theme.textTheme.labelMedium?.copyWith(
                                   color: colorScheme.onSurfaceVariant,
                                 ),
@@ -358,13 +449,18 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                                         ),
                                       );
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                          content: Text('Session code copied'),
+                                        SnackBar(
+                                          content: Text(
+                                            s.t(
+                                              'Session code copied',
+                                              'Skopiowano kod sesji',
+                                            ),
+                                          ),
                                         ),
                                       );
                                     },
                                     icon: const Icon(Icons.copy, size: 16),
-                                    label: const Text('Copy code'),
+                                    label: Text(s.t('Copy code', 'Kopiuj kod')),
                                   ),
                                   OutlinedButton.icon(
                                     onPressed: () {
@@ -376,15 +472,20 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                                         ),
                                       );
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
+                                        SnackBar(
                                           content: Text(
-                                            'CrossTrack web link copied',
+                                            s.t(
+                                              'CrossTrack web link copied',
+                                              'Skopiowano link CrossTrack',
+                                            ),
                                           ),
                                         ),
                                       );
                                     },
                                     icon: const Icon(Icons.link, size: 16),
-                                    label: const Text('Copy web link'),
+                                    label: Text(
+                                      s.t('Copy web link', 'Kopiuj link'),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -407,13 +508,17 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                                       ),
                                     )
                                   : const Icon(Icons.sync),
-                              label: Text(busy ? 'Syncing...' : 'Sync now'),
+                              label: Text(
+                                busy
+                                    ? s.t('Syncing...', 'Synchronizowanie...')
+                                    : s.syncNowLabel,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           TextButton(
                             onPressed: busy ? null : _leaveSession,
-                            child: const Text('Disconnect'),
+                            child: Text(s.t('Disconnect', 'Rozłącz')),
                           ),
                         ],
                       ),
@@ -421,7 +526,12 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                       FilledButton.tonalIcon(
                         onPressed: busy ? null : _startSession,
                         icon: const Icon(Icons.cloud_sync_outlined),
-                        label: const Text('Start 24h guest session'),
+                        label: Text(
+                          s.t(
+                            'Start 24h guest session',
+                            'Rozpocznij sesję gościa 24h',
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       Row(
@@ -429,9 +539,9 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                           Expanded(
                             child: TextField(
                               controller: _joinController,
-                              decoration: const InputDecoration(
-                                labelText: 'Session code',
-                                border: OutlineInputBorder(),
+                              decoration: InputDecoration(
+                                labelText: s.t('Session code', 'Kod sesji'),
+                                border: const OutlineInputBorder(),
                                 isDense: true,
                               ),
                               onSubmitted: (_) => unawaited(_joinSession()),
@@ -440,7 +550,7 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                           const SizedBox(width: 8),
                           FilledButton.tonal(
                             onPressed: busy ? null : _joinSession,
-                            child: const Text('Join'),
+                            child: Text(s.t('Join', 'Dołącz')),
                           ),
                         ],
                       ),
@@ -449,7 +559,12 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
-                      title: const Text('Keep guest session synced while editing'),
+                      title: Text(
+                        s.t(
+                          'Keep guest session synced while editing',
+                          'Synchronizuj sesję gościa podczas edycji',
+                        ),
+                      ),
                       value: settings.keepCustomSongsInSync,
                       onChanged: (enabled) => unawaited(
                         ref

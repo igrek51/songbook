@@ -22,11 +22,13 @@ const double kWideLayoutBreakpoint = 720;
 class _PrimaryTab {
   const _PrimaryTab({
     required this.label,
+    required this.route,
     required this.icon,
     required this.selectedIcon,
   });
 
   final String label;
+  final String route;
   final IconData icon;
   final IconData selectedIcon;
 }
@@ -34,26 +36,31 @@ class _PrimaryTab {
 const List<_PrimaryTab> _primaryTabs = [
   _PrimaryTab(
     label: 'Top',
+    route: AppRoutes.top,
     icon: Icons.trending_up_outlined,
     selectedIcon: Icons.trending_up,
   ),
   _PrimaryTab(
     label: 'Search',
+    route: AppRoutes.search,
     icon: Icons.search_outlined,
     selectedIcon: Icons.search,
   ),
   _PrimaryTab(
     label: 'Artists',
+    route: AppRoutes.artists,
     icon: Icons.people_outline,
     selectedIcon: Icons.people,
   ),
   _PrimaryTab(
     label: 'Latest',
+    route: AppRoutes.latest,
     icon: Icons.new_releases_outlined,
     selectedIcon: Icons.new_releases,
   ),
   _PrimaryTab(
     label: 'My Songs',
+    route: AppRoutes.customSongs,
     icon: Icons.library_music_outlined,
     selectedIcon: Icons.library_music,
   ),
@@ -408,7 +415,10 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                 ),
               ],
             ),
-            drawer: const SongbookDrawer(),
+            drawer: SongbookDrawer(
+              currentTabIndex: navigationShell.currentIndex,
+              onSelectTab: _onSelectTab,
+            ),
             body: isWide
                 ? Row(
                     children: [
@@ -452,7 +462,14 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
 }
 
 class SongbookDrawer extends ConsumerWidget {
-  const SongbookDrawer({super.key});
+  const SongbookDrawer({
+    super.key,
+    this.currentTabIndex,
+    this.onSelectTab,
+  });
+
+  final int? currentTabIndex;
+  final ValueChanged<int>? onSelectTab;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -463,6 +480,17 @@ class SongbookDrawer extends ConsumerWidget {
     final isAdminSignedIn = ref.watch(
       adminAuthProvider.select((s) => s.isSignedIn),
     );
+
+    String primaryTabLabel(int index) {
+      return switch (index) {
+        0 => s.tabTop,
+        1 => s.tabSearch,
+        2 => s.tabArtists,
+        3 => s.tabLatest,
+        4 => s.tabMySongs,
+        _ => _primaryTabs[index].label,
+      };
+    }
 
     String drawerLabel(String route, String fallback) {
       return switch (route) {
@@ -478,12 +506,49 @@ class SongbookDrawer extends ConsumerWidget {
       };
     }
 
+    Widget buildSectionHeader(String title) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+        child: Text(
+          title,
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            color: colorScheme.primary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+    }
+
+    Widget buildTabTile(int index) {
+      final tab = _primaryTabs[index];
+      final selected = currentTabIndex != null
+          ? currentTabIndex == index
+          : location == tab.route;
+      return ListTile(
+        dense: true,
+        visualDensity: const VisualDensity(vertical: -2),
+        leading: Icon(selected ? tab.selectedIcon : tab.icon, size: 22),
+        title: Text(primaryTabLabel(index)),
+        selected: selected,
+        onTap: () {
+          Navigator.of(context).pop();
+          if (onSelectTab != null) {
+            onSelectTab!(index);
+          } else {
+            context.go(tab.route);
+          }
+        },
+      );
+    }
+
     Widget buildTile(_DrawerEntry entry, {int badgeCount = 0}) {
       final selected = location == entry.route;
       return ListTile(
+        dense: true,
+        visualDensity: const VisualDensity(vertical: -2),
         leading: badgeCount > 0
-            ? Badge(label: Text('$badgeCount'), child: Icon(entry.icon))
-            : Icon(entry.icon),
+            ? Badge(label: Text('$badgeCount'), child: Icon(entry.icon, size: 22))
+            : Icon(entry.icon, size: 22),
         title: Text(drawerLabel(entry.route, entry.label)),
         selected: selected,
         onTap: () {
@@ -495,67 +560,149 @@ class SongbookDrawer extends ConsumerWidget {
       );
     }
 
+    final topPadding = MediaQuery.paddingOf(context).top;
+
     return Drawer(
-      child: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-              child: Row(
-                children: [
-                  Icon(Icons.music_note, color: colorScheme.primary, size: 28),
-                  const SizedBox(width: 12),
-                  Column(
+      child: ListView(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 12),
+        children: [
+          // Colorful layered bokeh/gradient banner inspired by v1 nav_back.png
+          SizedBox(
+            height: 112 + topPadding,
+            child: ClipRect(
+              child: CustomPaint(
+                painter: const _DrawerHeaderBackdropPainter(),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(20, topPadding + 16, 20, 16),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        s.appTitle,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      Text(
-                        s.appSubtitle,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+                      Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.music_note,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  s.appTitle,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineSmall
+                                      ?.copyWith(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 1.2,
+                                      ),
+                                ),
+                                Text(
+                                  s.appSubtitle,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.86,
+                                        ),
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: Text(
-                'Library',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: colorScheme.primary,
                 ),
               ),
             ),
-            for (final entry in _libraryEntries) buildTile(entry),
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: Text(
-                'Tools',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: colorScheme.primary,
-                ),
-              ),
+          ),
+          buildSectionHeader(s.drawerSectionSongs),
+          for (var i = 0; i < _primaryTabs.length; i++) buildTabTile(i),
+          const Divider(height: 8),
+          buildSectionHeader(s.drawerSectionLibrary),
+          for (final entry in _libraryEntries) buildTile(entry),
+          const Divider(height: 8),
+          buildSectionHeader(s.drawerSectionTools),
+          for (final entry in _toolEntries)
+            buildTile(
+              entry,
+              badgeCount: entry.route == AppRoutes.feedback
+                  ? unreadFeedback
+                  : 0,
             ),
-            for (final entry in _toolEntries)
-              buildTile(
-                entry,
-                badgeCount: entry.route == AppRoutes.feedback
-                    ? unreadFeedback
-                    : 0,
-              ),
-            if (isAdminSignedIn) buildTile(_adminDrawerEntry),
-          ],
-        ),
+          if (isAdminSignedIn) buildTile(_adminDrawerEntry),
+        ],
       ),
     );
   }
+}
+
+class _DrawerHeaderBackdropPainter extends CustomPainter {
+  const _DrawerHeaderBackdropPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final bgPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color(0xFF0D2D6B),
+          Color(0xFF1564C0),
+          Color(0xFF1E88E5),
+          Color(0xFF283593),
+        ],
+        stops: [0.0, 0.42, 0.78, 1.0],
+      ).createShader(rect);
+    canvas.drawRect(rect, bgPaint);
+
+    // Translucent layered colorful circles (modern nod to v1's nav_back.png)
+    final circles = <(Offset, double, Color)>[
+      (Offset(size.width * 0.14, size.height * 0.25), size.width * 0.30, const Color(0x3829B6F6)),
+      (Offset(size.width * 0.52, size.height * 0.10), size.width * 0.34, const Color(0x3042A5F5)),
+      (Offset(size.width * 0.88, size.height * 0.32), size.width * 0.36, const Color(0x407C4DFF)),
+      (Offset(size.width * 0.72, size.height * 0.86), size.width * 0.32, const Color(0x3300ACC1)),
+      (Offset(size.width * 0.28, size.height * 0.92), size.width * 0.28, const Color(0x2E3F51B5)),
+      (Offset(size.width * 0.96, size.height * 0.88), size.width * 0.24, const Color(0x30FF7043)),
+    ];
+    for (final (center, radius, color) in circles) {
+      canvas.drawCircle(center, radius, Paint()..color = color);
+    }
+
+    // Subtle bottom scrim so white title text always has high contrast
+    final scrimPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.transparent,
+          Colors.black.withValues(alpha: 0.32),
+        ],
+      ).createShader(rect);
+    canvas.drawRect(rect, scrimPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DrawerHeaderBackdropPainter oldDelegate) =>
+      false;
 }

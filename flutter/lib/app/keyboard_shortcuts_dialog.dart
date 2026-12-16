@@ -1,52 +1,107 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_strings.dart';
+
 /// Displays a concise cheatsheet of Desktop, Web, and Android TV keyboard
 /// shortcuts available in Songbook.
 Future<void> showKeyboardShortcutsDialog(BuildContext context) async {
   await showDialog<void>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Row(
-        children: [
-          Icon(Icons.keyboard_outlined),
-          SizedBox(width: 10),
-          Expanded(child: Text('Keyboard Shortcuts')),
-        ],
-      ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: const SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _ShortcutSection('Navigation'),
-              _ShortcutRow('/', 'Jump to Search'),
-              _ShortcutRow('R', 'Open a random song'),
-              _ShortcutRow('Alt + 1..5', 'Switch primary tabs'),
-              _ShortcutRow('?', 'Show this shortcuts guide'),
-              SizedBox(height: 12),
-              _ShortcutSection('Song Preview'),
-              _ShortcutRow('Space / Select', 'Start or pause autoscroll'),
-              _ShortcutRow('Up / Down', 'Scroll lyrics or adjust speed'),
-              _ShortcutRow('Page Up / Down', 'Scroll a page'),
-              _ShortcutRow('+ / - / 0', 'Transpose +1 / -1 / reset'),
-              _ShortcutRow('F', 'Toggle fullscreen'),
-              _ShortcutRow('Esc', 'Close panel or exit fullscreen'),
-              SizedBox(height: 12),
-              _ShortcutSection('Song Editor'),
-              _ShortcutRow('Ctrl / Cmd + S', 'Save song without closing'),
-            ],
+    builder: (dialogContext) {
+      final s = AppStrings.of(dialogContext);
+      return AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.keyboard_outlined),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(s.t('Keyboard Shortcuts', 'Skróty klawiszowe')),
+            ),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _ShortcutSection(s.t('Navigation', 'Nawigacja')),
+                _ShortcutRow(
+                  '/',
+                  s.t('Jump to Search', 'Przejdź do wyszukiwania'),
+                ),
+                _ShortcutRow(
+                  'R',
+                  s.t('Open a random song', 'Otwórz losową piosenkę'),
+                ),
+                _ShortcutRow(
+                  'Alt + 1..5',
+                  s.t('Switch primary tabs', 'Przełącz główne zakładki'),
+                ),
+                _ShortcutRow(
+                  '?',
+                  s.t('Show this shortcuts guide', 'Pokaż tę listę skrótów'),
+                ),
+                const SizedBox(height: 12),
+                _ShortcutSection(s.t('Song Preview', 'Podgląd piosenki')),
+                _ShortcutRow(
+                  s.t('Space / Select', 'Spacja / Wybierz'),
+                  s.t(
+                    'Start or pause autoscroll',
+                    'Uruchom lub wstrzymaj autoprzewijanie',
+                  ),
+                ),
+                _ShortcutRow(
+                  s.t('Up / Down', 'Góra / Dół'),
+                  s.t(
+                    'Scroll lyrics or adjust speed',
+                    'Przewijaj tekst lub zmień prędkość',
+                  ),
+                ),
+                _ShortcutRow(
+                  'Page Up / Down',
+                  s.t('Scroll a page', 'Przewiń o stronę'),
+                ),
+                _ShortcutRow(
+                  '+ / - / 0',
+                  s.t(
+                    'Transpose +1 / -1 / reset',
+                    'Transpozycja +1 / -1 / reset',
+                  ),
+                ),
+                _ShortcutRow(
+                  'F',
+                  s.t('Toggle fullscreen', 'Przełącz pełny ekran'),
+                ),
+                _ShortcutRow(
+                  'Esc',
+                  s.t(
+                    'Close panel or exit fullscreen',
+                    'Zamknij panel lub wyjdź z pełnego ekranu',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _ShortcutSection(s.t('Song Editor', 'Edytor piosenki')),
+                _ShortcutRow(
+                  'Ctrl / Cmd + S',
+                  s.t(
+                    'Save song without closing',
+                    'Zapisz piosenkę bez zamykania',
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
-          child: const Text('Got it'),
-        ),
-      ],
-    ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(s.t('Got it', 'Rozumiem')),
+          ),
+        ],
+      );
+    },
   );
 }
 

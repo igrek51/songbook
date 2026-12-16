@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_screens.dart';
 import '../catalog/catalog_search_engine.dart';
@@ -83,6 +84,36 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     }
   }
 
+  String _plSongs(int count) {
+    final mod10 = count % 10;
+    final mod100 = count % 100;
+    if (count == 1) return '1 piosenka';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+      return '$count piosenki';
+    }
+    return '$count piosenek';
+  }
+
+  String _plSongsAcc(int count) {
+    final mod10 = count % 10;
+    final mod100 = count % 100;
+    if (count == 1) return '1 piosenkę';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+      return '$count piosenki';
+    }
+    return '$count piosenek';
+  }
+
+  String _plSelectedSongs(int count) {
+    final mod10 = count % 10;
+    final mod100 = count % 100;
+    if (count == 1) return '1 zaznaczoną piosenkę';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+      return '$count zaznaczone piosenki';
+    }
+    return '$count zaznaczonych piosenek';
+  }
+
   Future<void> _handleCrossTrackDeepLink(String? sessionId) async {
     final clean = sessionId?.trim();
     if (clean == null || clean.isEmpty || clean == _handledCrossTrackLink) {
@@ -97,17 +128,29 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
       if (!mounted) return;
       await ref.read(libraryControllerProvider.notifier).reloadFromStore();
       if (!mounted) return;
+      final s = AppStrings.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'CrossTrack synced (${result.pulledCount} pulled, ${result.pushedCount} pushed)',
+            s.t(
+              'CrossTrack synced (${result.pulledCount} pulled, ${result.pushedCount} pushed)',
+              'CrossTrack zsynchronizowany (pobrano ${result.pulledCount}, wysłano ${result.pushedCount})',
+            ),
           ),
         ),
       );
     } catch (e) {
       if (mounted) {
+        final s = AppStrings.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not join CrossTrack session: $e')),
+          SnackBar(
+            content: Text(
+              s.t(
+                'Could not join CrossTrack session: $e',
+                'Nie udało się dołączyć do sesji CrossTrack: $e',
+              ),
+            ),
+          ),
         );
       }
     }
@@ -129,19 +172,31 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
           .read(libraryControllerProvider.notifier)
           .syncWithDriveNow(forcePull: true);
       if (!mounted || result == null) return;
+      final s = AppStrings.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             result.upToDate
-                ? 'Google Drive is up to date (${result.customSongsCount} songs)'
-                : 'Synced with Google Drive (${result.customSongsCount} songs)',
+                ? s.t(
+                    'Google Drive is up to date (${result.customSongsCount} songs)',
+                    'Dysk Google jest aktualny (${_plSongs(result.customSongsCount)})',
+                  )
+                : s.t(
+                    'Synced with Google Drive (${result.customSongsCount} songs)',
+                    'Zsynchronizowano z Dyskiem Google (${_plSongs(result.customSongsCount)})',
+                  ),
           ),
         ),
       );
     } catch (e) {
       if (mounted) {
+        final s = AppStrings.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Drive sync failed: $e')),
+          SnackBar(
+            content: Text(
+              s.t('Drive sync failed: $e', 'Błąd synchronizacji z Dyskiem: $e'),
+            ),
+          ),
         );
       }
     }
@@ -175,14 +230,18 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   }
 
   Future<void> _createFolderDialog() async {
-    final name = await _promptFolderName(title: 'New folder');
+    final s = AppStrings.of(context);
+    final name = await _promptFolderName(
+      title: s.t('New folder', 'Nowy folder'),
+    );
     if (name == null || name.trim().isEmpty) return;
     await ref.read(libraryControllerProvider.notifier).createFolder(name);
   }
 
   Future<void> _renameFolderDialog(String oldName) async {
+    final s = AppStrings.of(context);
     final next = await _promptFolderName(
-      title: 'Rename folder',
+      title: s.t('Rename folder', 'Zmień nazwę folderu'),
       initialValue: oldName,
     );
     if (next == null || next.trim().isEmpty) return;
@@ -195,28 +254,39 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   }
 
   Future<void> _deleteFolderDialog(String folderName, int songCount) async {
+    final s = AppStrings.of(context);
     final action = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('Delete "$folderName"?'),
+        title: Text(s.t('Delete "$folderName"?', 'Usunąć "$folderName"?')),
         content: Text(
           songCount == 0
-              ? 'This empty folder will be removed.'
-              : 'Choose whether to keep the $songCount song${songCount == 1 ? '' : 's'} as unfiled or delete them too.',
+              ? s.t(
+                  'This empty folder will be removed.',
+                  'Ten pusty folder zostanie usunięty.',
+                )
+              : s.t(
+                  'Choose whether to keep the $songCount song${songCount == 1 ? '' : 's'} as unfiled or delete them too.',
+                  'Wybierz, czy przenieść ${_plSongsAcc(songCount)} poza foldery, czy również usunąć.',
+                ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
+            child: Text(s.cancelLabel),
           ),
           if (songCount > 0)
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop('delete_all'),
-              child: const Text('Delete songs too'),
+              child: Text(s.t('Delete songs too', 'Usuń też piosenki')),
             ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop('keep_songs'),
-            child: Text(songCount > 0 ? 'Keep songs unfiled' : 'Delete'),
+            child: Text(
+              songCount > 0
+                  ? s.t('Keep songs unfiled', 'Zachowaj bez folderu')
+                  : s.deleteLabel,
+            ),
           ),
         ],
       ),
@@ -234,33 +304,35 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     required String title,
     String initialValue = '',
   }) {
+    final s = AppStrings.of(context);
     return showDialog<String>(
       context: context,
       builder: (dialogContext) => _TextInputDialog(
         title: title,
-        labelText: 'Folder name',
+        labelText: s.t('Folder name', 'Nazwa folderu'),
         initialValue: initialValue,
-        confirmLabel: 'Save',
+        confirmLabel: s.saveLabel,
       ),
     );
   }
 
   Future<void> _showMoveToFolderDialog(CustomSong song) async {
+    final s = AppStrings.of(context);
     final folders = ref
         .read(libraryControllerProvider.notifier)
         .getAllCustomFolders();
     final chosen = await showDialog<String?>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
-        title: const Text('Move to folder'),
+        title: Text(s.t('Move to folder', 'Przenieś do folderu')),
         children: [
           SimpleDialogOption(
             onPressed: () => Navigator.of(dialogContext).pop(''),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.folder_off_outlined, size: 18),
-                SizedBox(width: 10),
-                Text('No folder (Unfiled)'),
+                const Icon(Icons.folder_off_outlined, size: 18),
+                const SizedBox(width: 10),
+                Text(s.t('No folder (Unfiled)', 'Bez folderu')),
               ],
             ),
           ),
@@ -284,12 +356,14 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         .moveCustomSongToFolder(song.id, chosen.isEmpty ? null : chosen);
   }
 
-  String _titleFromFilename(String filename) {
+  String _titleFromFilename(String filename, AppStrings s) {
     final stripped = filename
         .replaceAll(RegExp(r'\.(txt|cho|chordpro|pdf|json)$', caseSensitive: false), '')
         .replaceAll(RegExp(r'[_-]+'), ' ')
         .trim();
-    if (stripped.isEmpty) return 'Imported Song';
+    if (stripped.isEmpty) {
+      return s.t('Imported Song', 'Zaimportowana piosenka');
+    }
     return stripped[0].toUpperCase() + stripped.substring(1);
   }
 
@@ -337,10 +411,18 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   }
 
   Future<void> _exportSongsAsZip(List<CustomSong> songs) async {
+    final s = AppStrings.of(context);
     if (songs.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No songs selected to export.')),
+          SnackBar(
+            content: Text(
+              s.t(
+                'No songs selected to export.',
+                'Nie wybrano piosenek do eksportu.',
+              ),
+            ),
+          ),
         );
       }
       return;
@@ -361,7 +443,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Exported ${songs.length} song${songs.length == 1 ? '' : 's'} to $filename',
+              s.t(
+                'Exported ${songs.length} song${songs.length == 1 ? '' : 's'} to $filename',
+                'Wyeksportowano ${_plSongsAcc(songs.length)} do $filename',
+              ),
             ),
           ),
         );
@@ -369,13 +454,18 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('ZIP export failed: $e')),
+          SnackBar(
+            content: Text(
+              s.t('ZIP export failed: $e', 'Błąd eksportu ZIP: $e'),
+            ),
+          ),
         );
       }
     }
   }
 
   Future<void> _importFromZipFile() async {
+    final s = AppStrings.of(context);
     try {
       final picked = await ref
           .read(platformBridgeProvider)
@@ -384,7 +474,12 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
       if (!SongTextCodec.isZipBytes(picked.bytes)) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('"${picked.name}" is not a valid ZIP archive.'),
+            content: Text(
+              s.t(
+                '"${picked.name}" is not a valid ZIP archive.',
+                '"${picked.name}" nie jest prawidłowym archiwum ZIP.',
+              ),
+            ),
           ),
         );
         return;
@@ -398,7 +493,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'No readable .txt song files found in "${picked.name}".',
+              s.t(
+                'No readable .txt song files found in "${picked.name}".',
+                'Nie znaleziono czytelnych plików .txt z piosenkami w "${picked.name}".',
+              ),
             ),
           ),
         );
@@ -411,14 +509,21 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Imported $count song${count == 1 ? '' : 's'} from "${picked.name}"',
+            s.t(
+              'Imported $count song${count == 1 ? '' : 's'} from "${picked.name}"',
+              'Zaimportowano ${_plSongsAcc(count)} z "${picked.name}"',
+            ),
           ),
         ),
       );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('ZIP import failed: $e')),
+          SnackBar(
+            content: Text(
+              s.t('ZIP import failed: $e', 'Błąd importu ZIP: $e'),
+            ),
+          ),
         );
       }
     }
@@ -426,20 +531,32 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
 
   Future<void> _confirmDeleteSelected(List<CustomSong> selectedSongs) async {
     if (selectedSongs.isEmpty) return;
+    final s = AppStrings.of(context);
     final count = selectedSongs.length;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('Delete $count selected song${count == 1 ? '' : 's'}?'),
+        title: Text(
+          s.t(
+            'Delete $count selected song${count == 1 ? '' : 's'}?',
+            'Usunąć ${_plSelectedSongs(count)}?',
+          ),
+        ),
         content: Text(
           count == 1
-              ? '"${selectedSongs.first.title}" will be permanently removed from My Songs.'
-              : 'All $count selected custom songs will be permanently removed from My Songs.',
+              ? s.t(
+                  '"${selectedSongs.first.title}" will be permanently removed from My Songs.',
+                  '"${selectedSongs.first.title}" zostanie trwale usunięta z Własnych.',
+                )
+              : s.t(
+                  'All $count selected custom songs will be permanently removed from My Songs.',
+                  'Wszystkie zaznaczone piosenki ($count) zostaną trwale usunięte z Własnych.',
+                ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
+            child: Text(s.cancelLabel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -447,7 +564,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
               foregroundColor: Theme.of(dialogContext).colorScheme.onError,
             ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Delete'),
+            child: Text(s.deleteLabel),
           ),
         ],
       ),
@@ -474,7 +591,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Deleted $deletedCount song${deletedCount == 1 ? '' : 's'}',
+            s.t(
+              'Deleted $deletedCount song${deletedCount == 1 ? '' : 's'}',
+              'Usunięto ${_plSongsAcc(deletedCount)}',
+            ),
           ),
         ),
       );
@@ -482,26 +602,35 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   }
 
   Future<void> _importFromFile() async {
+    final s = AppStrings.of(context);
     final picked = await ref.read(platformBridgeProvider).pickOpenTextFile();
     if (picked == null || !mounted) return;
     if (picked.content.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No readable text found in the selected file.'),
+        SnackBar(
+          content: Text(
+            s.t(
+              'No readable text found in the selected file.',
+              'Nie znaleziono czytelnego tekstu w wybranym pliku.',
+            ),
+          ),
         ),
       );
       return;
     }
     await _importRawText(
       picked.content,
-      fallbackTitle: _titleFromFilename(picked.name),
+      fallbackTitle: _titleFromFilename(picked.name, s),
     );
   }
 
   Future<void> _importRawText(
     String raw, {
-    String fallbackTitle = 'Imported Song',
+    String? fallbackTitle,
   }) async {
+    final s = AppStrings.of(context);
+    final resolvedFallback =
+        fallbackTitle ?? s.t('Imported Song', 'Zaimportowana piosenka');
     final trimmed = raw.trim();
     try {
       if (trimmed.startsWith('{') &&
@@ -515,7 +644,12 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Imported $count song${count == 1 ? '' : 's'}'),
+              content: Text(
+                s.t(
+                  'Imported $count song${count == 1 ? '' : 's'}',
+                  'Zaimportowano ${_plSongsAcc(count)}',
+                ),
+              ),
             ),
           );
         }
@@ -523,7 +657,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         final parsed = SongTextCodec.importSongText(
           trimmed,
           id: _uuid.v4().replaceAll('-', ''),
-          fallbackTitle: fallbackTitle,
+          fallbackTitle: resolvedFallback,
         );
         final withFolder = _openFolder != null && parsed.folder == null
             ? parsed.copyWith(folder: _openFolder)
@@ -533,27 +667,39 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             .saveCustomSong(withFolder, recordHistorySnapshot: false);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Imported "${withFolder.title}"')),
+            SnackBar(
+              content: Text(
+                s.t(
+                  'Imported "${withFolder.title}"',
+                  'Zaimportowano "${withFolder.title}"',
+                ),
+              ),
+            ),
           );
         }
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Import failed: $e')),
+          SnackBar(
+            content: Text(s.t('Import failed: $e', 'Błąd importu: $e')),
+          ),
         );
       }
     }
   }
 
   Future<void> _showImportDialog() async {
+    final s = AppStrings.of(context);
     final raw = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => const _TextInputDialog(
-        title: 'Import song or JSON',
-        hintText:
-            'Paste a .txt / .cho / .chordpro song (or pick a .txt / .pdf file) or customsongs.json...',
-        confirmLabel: 'Import',
+      builder: (dialogContext) => _TextInputDialog(
+        title: s.t('Import song or JSON', 'Importuj piosenkę lub JSON'),
+        hintText: s.t(
+          'Paste a .txt / .cho / .chordpro song (or pick a .txt / .pdf file) or customsongs.json...',
+          'Wklej piosenkę .txt / .cho / .chordpro (lub wybierz plik .txt / .pdf) albo customsongs.json...',
+        ),
+        confirmLabel: s.t('Import', 'Importuj'),
         maxLines: 10,
       ),
     );
@@ -562,6 +708,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   }
 
   Future<void> _showCustomSongMenu(CustomSong song) async {
+    final s = AppStrings.of(context);
     final item = SongListItem.fromCustom(song);
     await showModalBottomSheet<void>(
       context: context,
@@ -584,7 +731,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.play_arrow_outlined),
-              title: const Text('Open'),
+              title: Text(s.openLabel),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(openSong(context, ref, item.ref));
@@ -592,7 +739,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.edit_outlined),
-              title: const Text('Edit'),
+              title: Text(s.editLabel),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(context.push('${AppRoutes.editor}/${song.id}'));
@@ -601,7 +748,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             ListTile(
               leading: const Icon(Icons.history),
               title: Text(
-                'Version history (${song.versionHistory.length})',
+                s.t(
+                  'Version history (${song.versionHistory.length})',
+                  'Historia wersji (${song.versionHistory.length})',
+                ),
               ),
               onTap: () {
                 Navigator.of(sheetContext).pop();
@@ -610,7 +760,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.drive_file_move_outlined),
-              title: const Text('Move to folder'),
+              title: Text(s.t('Move to folder', 'Przenieś do folderu')),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(_showMoveToFolderDialog(song));
@@ -620,8 +770,11 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
               leading: const Icon(Icons.publish_outlined),
               title: Text(
                 song.originalSongId != null
-                    ? 'Propose improvement to catalog'
-                    : 'Propose to catalog',
+                    ? s.t(
+                        'Propose improvement to catalog',
+                        'Zaproponuj poprawkę do katalogu',
+                      )
+                    : s.t('Propose to catalog', 'Zaproponuj do katalogu'),
               ),
               onTap: () {
                 Navigator.of(sheetContext).pop();
@@ -630,7 +783,9 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.ios_share_outlined),
-              title: const Text('Export as .txt file'),
+              title: Text(
+                s.t('Export as .txt file', 'Eksportuj jako plik .txt'),
+              ),
               onTap: () async {
                 Navigator.of(sheetContext).pop();
                 final exported = SongTextCodec.exportSongText(song);
@@ -649,8 +804,14 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                     SnackBar(
                       content: Text(
                         saved
-                            ? 'Exported "${song.title}" as .txt'
-                            : 'Song exported to clipboard',
+                            ? s.t(
+                                'Exported "${song.title}" as .txt',
+                                'Wyeksportowano "${song.title}" jako .txt',
+                              )
+                            : s.t(
+                                'Song exported to clipboard',
+                                'Skopiowano piosenkę do schowka',
+                              ),
                       ),
                     ),
                   );
@@ -659,13 +820,25 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.copy_outlined),
-              title: const Text('Copy as .txt (with metadata)'),
+              title: Text(
+                s.t(
+                  'Copy as .txt (with metadata)',
+                  'Kopiuj jako .txt (z metadanymi)',
+                ),
+              ),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 final exported = SongTextCodec.exportSongText(song);
                 unawaited(Clipboard.setData(ClipboardData(text: exported)));
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Song exported to clipboard')),
+                  SnackBar(
+                    content: Text(
+                      s.t(
+                        'Song exported to clipboard',
+                        'Skopiowano piosenkę do schowka',
+                      ),
+                    ),
+                  ),
                 );
               },
             ),
@@ -675,7 +848,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                 color: Theme.of(sheetContext).colorScheme.error,
               ),
               title: Text(
-                'Delete',
+                s.deleteLabel,
                 style: TextStyle(
                   color: Theme.of(sheetContext).colorScheme.error,
                 ),
@@ -709,6 +882,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     if (library.isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -768,11 +942,23 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                       child: Text(
                         _driveSignedIn
                             ? (library.isDriveSyncing
-                                  ? 'Syncing custom songs with Google Drive...'
-                                  : 'Google Drive Sync active · tap for options')
+                                  ? s.t(
+                                      'Syncing custom songs with Google Drive...',
+                                      'Synchronizowanie własnych piosenek z Dyskiem Google...',
+                                    )
+                                  : s.t(
+                                      'Google Drive Sync active · tap for options',
+                                      'Dysk Google aktywny · stuknij po opcje',
+                                    ))
                             : (_crossTrackSessionId != null
-                                  ? 'CrossTrack guest active · tap to sync'
-                                  : 'CrossTrack · sync across devices'),
+                                  ? s.t(
+                                      'CrossTrack guest active · tap to sync',
+                                      'Sesja gościa CrossTrack · stuknij, aby zsynchronizować',
+                                    )
+                                  : s.t(
+                                      'CrossTrack · sync across devices',
+                                      'CrossTrack · synchronizacja między urządzeniami',
+                                    )),
                         style: Theme.of(context).textTheme.labelMedium
                             ?.copyWith(color: colorScheme.onSurfaceVariant),
                         maxLines: 1,
@@ -797,7 +983,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                 ),
                               )
                             : const Icon(Icons.sync, size: 16),
-                        label: const Text('Sync now'),
+                        label: Text(s.syncNowLabel),
                       )
                     else
                       Icon(
@@ -821,13 +1007,16 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    tooltip: 'Cancel selection',
+                    tooltip: s.t('Cancel selection', 'Anuluj zaznaczenie'),
                     icon: const Icon(Icons.close),
                     onPressed: _exitSelectionMode,
                   ),
                   Expanded(
                     child: Text(
-                      '${activeSelectedIds.length} selected',
+                      s.t(
+                        '${activeSelectedIds.length} selected',
+                        'Zaznaczono: ${activeSelectedIds.length}',
+                      ),
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         color: colorScheme.onSecondaryContainer,
                       ),
@@ -836,7 +1025,9 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                     ),
                   ),
                   IconButton(
-                    tooltip: allInScopeSelected ? 'Clear selection' : 'Select all',
+                    tooltip: allInScopeSelected
+                        ? s.t('Clear selection', 'Odznacz wszystko')
+                        : s.t('Select all', 'Zaznacz wszystko'),
                     icon: Icon(
                       allInScopeSelected ? Icons.deselect : Icons.select_all,
                     ),
@@ -857,14 +1048,17 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                           },
                   ),
                   IconButton(
-                    tooltip: 'Export selected as ZIP',
+                    tooltip: s.t(
+                      'Export selected as ZIP',
+                      'Eksportuj zaznaczone jako ZIP',
+                    ),
                     icon: const Icon(Icons.archive_outlined),
                     onPressed: selectedSongs.isEmpty
                         ? null
                         : () => unawaited(_exportSongsAsZip(selectedSongs)),
                   ),
                   IconButton(
-                    tooltip: 'Delete selected',
+                    tooltip: s.t('Delete selected', 'Usuń zaznaczone'),
                     icon: Icon(
                       Icons.delete_outline,
                       color: selectedSongs.isEmpty ? null : colorScheme.error,
@@ -888,7 +1082,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                 children: [
                   if (_openFolder != null) ...[
                     IconButton(
-                      tooltip: 'All folders',
+                      tooltip: s.t('All folders', 'Wszystkie foldery'),
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.arrow_back),
                       onPressed: () => setState(() => _openFolder = null),
@@ -910,12 +1104,12 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                         Icons.create_new_folder_outlined,
                         size: 18,
                       ),
-                      label: const Text('New folder'),
+                      label: Text(s.t('New folder', 'Nowy folder')),
                     ),
                     const Spacer(),
                   ],
                   PopupMenuButton<CustomSongsOrdering>(
-                    tooltip: 'Sort songs',
+                    tooltip: s.t('Sort songs', 'Sortuj piosenki'),
                     icon: const Icon(Icons.sort, size: 20),
                     onSelected: (next) => unawaited(
                       ref
@@ -926,27 +1120,29 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                             ),
                           ),
                     ),
-                    itemBuilder: (context) => const [
+                    itemBuilder: (context) => [
                       PopupMenuItem(
                         value: CustomSongsOrdering.sortByTitle,
-                        child: Text('Sort by title'),
+                        child: Text(s.t('Sort by title', 'Sortuj wg tytułu')),
                       ),
                       PopupMenuItem(
                         value: CustomSongsOrdering.sortByArtist,
-                        child: Text('Sort by artist'),
+                        child: Text(
+                          s.t('Sort by artist', 'Sortuj wg artysty'),
+                        ),
                       ),
                       PopupMenuItem(
                         value: CustomSongsOrdering.sortByLatest,
-                        child: Text('Newest first'),
+                        child: Text(s.t('Newest first', 'Od najnowszych')),
                       ),
                       PopupMenuItem(
                         value: CustomSongsOrdering.sortByOldest,
-                        child: Text('Oldest first'),
+                        child: Text(s.t('Oldest first', 'Od najstarszych')),
                       ),
                     ],
                   ),
                   PopupMenuButton<String>(
-                    tooltip: 'Import or export',
+                    tooltip: s.t('Import or export', 'Import lub eksport'),
                     icon: const Icon(Icons.more_vert, size: 20),
                     onSelected: (action) {
                       if (action == 'select_songs') {
@@ -972,8 +1168,13 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                             ),
                           );
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Exported customsongs.json'),
+                            SnackBar(
+                              content: Text(
+                                s.t(
+                                  'Exported customsongs.json',
+                                  'Wyeksportowano customsongs.json',
+                                ),
+                              ),
                             ),
                           );
                         } else {
@@ -981,8 +1182,13 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                             Clipboard.setData(ClipboardData(text: json)),
                           );
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('All custom songs copied as JSON'),
+                            SnackBar(
+                              content: Text(
+                                s.t(
+                                  'All custom songs copied as JSON',
+                                  'Skopiowano wszystkie własne piosenki jako JSON',
+                                ),
+                              ),
                             ),
                           );
                         }
@@ -994,81 +1200,113 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                     },
                     itemBuilder: (context) => [
                       if (library.customSongs.isNotEmpty)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'select_songs',
                           child: ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.checklist),
-                            title: Text('Select songs'),
+                            leading: const Icon(Icons.checklist),
+                            title: Text(s.t('Select songs', 'Zaznacz piosenki')),
                           ),
                         ),
                       if (ref.read(platformBridgeProvider).supportsNativeFilePicker)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'import_file',
                           child: ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.folder_open_outlined),
-                            title: Text('Import from file (.txt / .pdf / .json)'),
+                            leading: const Icon(Icons.folder_open_outlined),
+                            title: Text(
+                              s.t(
+                                'Import from file (.txt / .pdf / .json)',
+                                'Importuj z pliku (.txt / .pdf / .json)',
+                              ),
+                            ),
                           ),
                         ),
                       if (ref.read(platformBridgeProvider).supportsNativeFilePicker)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'import_zip',
                           child: ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.unarchive_outlined),
-                            title: Text('Import from ZIP (.zip)'),
+                            leading: const Icon(Icons.unarchive_outlined),
+                            title: Text(
+                              s.t(
+                                'Import from ZIP (.zip)',
+                                'Importuj z archiwum ZIP (.zip)',
+                              ),
+                            ),
                           ),
                         ),
                       if (library.customSongs.isNotEmpty)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'export_zip_all',
                           child: ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.archive_outlined),
-                            title: Text('Export all as ZIP (.zip)'),
+                            leading: const Icon(Icons.archive_outlined),
+                            title: Text(
+                              s.t(
+                                'Export all as ZIP (.zip)',
+                                'Eksportuj wszystko jako ZIP (.zip)',
+                              ),
+                            ),
                           ),
                         ),
                       if (ref.read(driveBackupClientProvider).isConfigured)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'drive',
                           child: ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.add_to_drive),
-                            title: Text('Open from Google Drive'),
+                            leading: const Icon(Icons.add_to_drive),
+                            title: Text(
+                              s.t(
+                                'Open from Google Drive',
+                                'Otwórz z Dysku Google',
+                              ),
+                            ),
                           ),
                         ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'import',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.file_upload_outlined),
-                          title: Text('Paste .txt or JSON'),
+                          leading: const Icon(Icons.file_upload_outlined),
+                          title: Text(
+                            s.t('Paste .txt or JSON', 'Wklej .txt lub JSON'),
+                          ),
                         ),
                       ),
                       if (library.customSongs.isNotEmpty)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'export_json',
                           child: ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.file_download_outlined),
-                            title: Text('Export all as JSON'),
+                            leading: const Icon(Icons.file_download_outlined),
+                            title: Text(
+                              s.t(
+                                'Export all as JSON',
+                                'Eksportuj wszystko jako JSON',
+                              ),
+                            ),
                           ),
                         ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'tutorial',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.school_outlined),
-                          title: Text('Chord format guide'),
+                          leading: const Icon(Icons.school_outlined),
+                          title: Text(
+                            s.t(
+                              'Chord format guide',
+                              'Poradnik formatowania chwytów',
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -1093,12 +1331,18 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'No personal songs yet',
+                          s.t(
+                            'No personal songs yet',
+                            'Brak własnych piosenek',
+                          ),
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Tap "New song" below to write your own chords, save a copy of any catalog song, or import a .txt file.',
+                          s.t(
+                            'Tap "New song" below to write your own chords, save a copy of any catalog song, or import a .txt file.',
+                            'Stuknij "Nowa piosenka" poniżej, aby napisać własne chwyty, zapisać kopię piosenki z katalogu lub zaimportować plik .txt.',
+                          ),
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                             color: colorScheme.onSurfaceVariant,
@@ -1147,18 +1391,30 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                               title: Text(folder),
                               subtitle: Text(
                                 _selectionMode && selectedInFolder > 0
-                                    ? '$selectedInFolder / $count selected'
-                                    : '$count song${count == 1 ? '' : 's'}',
+                                    ? s.t(
+                                        '$selectedInFolder / $count selected',
+                                        'Zaznaczono $selectedInFolder / $count',
+                                      )
+                                    : s.t(
+                                        '$count song${count == 1 ? '' : 's'}',
+                                        _plSongs(count),
+                                      ),
                               ),
                               trailing: _selectionMode
                                   ? IconButton(
-                                      tooltip: 'Open folder',
+                                      tooltip: s.t(
+                                        'Open folder',
+                                        'Otwórz folder',
+                                      ),
                                       icon: const Icon(Icons.chevron_right),
                                       onPressed: () =>
                                           setState(() => _openFolder = folder),
                                     )
                                   : PopupMenuButton<String>(
-                                      tooltip: 'Folder options',
+                                      tooltip: s.t(
+                                        'Folder options',
+                                        'Opcje folderu',
+                                      ),
                                       onSelected: (action) {
                                         if (action == 'rename') {
                                           unawaited(
@@ -1170,14 +1426,24 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                           );
                                         }
                                       },
-                                      itemBuilder: (context) => const [
+                                      itemBuilder: (context) => [
                                         PopupMenuItem(
                                           value: 'rename',
-                                          child: Text('Rename folder'),
+                                          child: Text(
+                                            s.t(
+                                              'Rename folder',
+                                              'Zmień nazwę folderu',
+                                            ),
+                                          ),
                                         ),
                                         PopupMenuItem(
                                           value: 'delete',
-                                          child: Text('Delete folder'),
+                                          child: Text(
+                                            s.t(
+                                              'Delete folder',
+                                              'Usuń folder',
+                                            ),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -1194,7 +1460,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                         padding: const EdgeInsets.all(32),
                         child: Center(
                           child: Text(
-                            'This folder is empty. Tap "New song" to add one here.',
+                            s.t(
+                              'This folder is empty. Tap "New song" to add one here.',
+                              'Ten folder jest pusty. Stuknij "Nowa piosenka", aby dodać piosenkę.',
+                            ),
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(
@@ -1240,7 +1509,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       IconButton(
-                                        tooltip: 'Edit song',
+                                        tooltip: s.t(
+                                          'Edit song',
+                                          'Edytuj piosenkę',
+                                        ),
                                         icon: const Icon(
                                           Icons.edit_outlined,
                                           size: 20,
@@ -1252,7 +1524,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                         ),
                                       ),
                                       IconButton(
-                                        tooltip: 'Song options',
+                                        tooltip: s.t(
+                                          'Song options',
+                                          'Opcje piosenki',
+                                        ),
                                         icon: const Icon(Icons.more_vert),
                                         onPressed: () => unawaited(
                                           _showCustomSongMenu(song),
@@ -1291,7 +1566,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         unawaited(context.push('${AppRoutes.editor}/new$query'));
       },
       icon: const Icon(Icons.add),
-      label: const Text('New song'),
+      label: Text(s.t('New song', 'Nowa piosenka')),
     );
 
     // Note: wrap custom song rows with custom actions via callback or dedicated tile
@@ -1384,7 +1659,7 @@ class _TextInputDialogState extends State<_TextInputDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(AppStrings.of(context).cancelLabel),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_controller.text),

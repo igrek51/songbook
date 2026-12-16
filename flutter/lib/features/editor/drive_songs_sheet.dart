@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/app_strings.dart';
 import '../settings/backup_service.dart';
 import 'song_editor_screen.dart';
 
@@ -45,9 +46,13 @@ class _DriveSongsSheetState extends ConsumerState<_DriveSongsSheet> {
       final client = ref.read(driveBackupClientProvider);
       if (!client.isConfigured || !await client.isSignedIn()) {
         if (!mounted) return;
+        final s = AppStrings.of(context);
         setState(() {
           _loading = false;
-          _error = 'Sign in to Google Drive in Settings -> Backup & Sync first.';
+          _error = s.t(
+            'Sign in to Google Drive in Settings -> Backup & Sync first.',
+            'Najpierw zaloguj się na Dysk Google w Ustawieniach -> Kopia i synchronizacja.',
+          );
         });
         return;
       }
@@ -85,15 +90,20 @@ class _DriveSongsSheetState extends ConsumerState<_DriveSongsSheet> {
       );
     } catch (e) {
       if (!mounted) return;
+      final s = AppStrings.of(context);
       setState(() {
         _loading = false;
-        _error = 'Could not open "${entry.name}": $e';
+        _error = s.t(
+          'Could not open "${entry.name}": $e',
+          'Nie udało się otworzyć "${entry.name}": $e',
+        );
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -112,12 +122,15 @@ class _DriveSongsSheetState extends ConsumerState<_DriveSongsSheet> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Google Drive · Songbook/',
+                      s.t(
+                        'Google Drive · Songbook/',
+                        'Dysk Google · Songbook/',
+                      ),
                       style: theme.textTheme.titleMedium,
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Refresh',
+                    tooltip: s.t('Refresh', 'Odśwież'),
                     icon: const Icon(Icons.refresh),
                     onPressed: _loading ? null : _load,
                   ),
@@ -141,7 +154,10 @@ class _DriveSongsSheetState extends ConsumerState<_DriveSongsSheet> {
                 Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    'No .txt / .cho / .chordpro songs found in your Songbook/ Drive folder yet.',
+                    s.t(
+                      'No .txt / .cho / .chordpro songs found in your Songbook/ Drive folder yet.',
+                      'Brak plików piosenek .txt / .cho / .chordpro w folderze Songbook/ na Dysku Google.',
+                    ),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
@@ -156,12 +172,19 @@ class _DriveSongsSheetState extends ConsumerState<_DriveSongsSheet> {
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, idx) {
                       final file = _files[idx];
+                      final modifiedAt = file.modifiedTime
+                          ?.toLocal()
+                          .toString()
+                          .substring(0, 16);
                       return ListTile(
                         leading: const Icon(Icons.description_outlined),
                         title: Text(file.name),
-                        subtitle: file.modifiedTime != null
+                        subtitle: modifiedAt != null
                             ? Text(
-                                'Modified ${file.modifiedTime!.toLocal().toString().substring(0, 16)}',
+                                s.t(
+                                  'Modified $modifiedAt',
+                                  'Zmodyfikowano $modifiedAt',
+                                ),
                               )
                             : null,
                         trailing: const Icon(Icons.edit_outlined),

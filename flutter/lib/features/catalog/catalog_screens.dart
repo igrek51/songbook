@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/app_strings.dart';
 import 'catalog_search_engine.dart';
 import 'library_controller.dart';
 import 'song_actions.dart';
@@ -12,6 +13,7 @@ class TopSongsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     if (library.isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -26,10 +28,13 @@ class TopSongsScreen extends ConsumerWidget {
         : library.resolveRef(library.history.first.songRef);
 
     if (songs.isEmpty) {
-      return const _EmptyLibraryView(
+      return _EmptyLibraryView(
         icon: Icons.filter_list_off,
-        title: 'No songs shown',
-        subtitle: 'Tap the language filter icon above to include more languages.',
+        title: s.t('No songs shown', 'Brak wyświetlanych piosenek'),
+        subtitle: s.t(
+          'Tap the language filter icon above to include more languages.',
+          'Kliknij ikonę filtra języków powyżej, aby włączyć więcej języków.',
+        ),
       );
     }
 
@@ -81,7 +86,7 @@ class TopSongsScreen extends ConsumerWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Continue · ${lastOpened.title}'
+                      '${s.t('Continue', 'Kontynuuj')} · ${lastOpened.title}'
                       '${lastOpened.artistDisplay.isNotEmpty ? ' - ${lastOpened.artistDisplay}' : ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -136,6 +141,7 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     if (library.isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -166,13 +172,16 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
               onChanged: _onQueryChanged,
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
-                hintText: 'Search songs, artists, or lyrics...',
+                hintText: s.t(
+                  'Search songs, artists, or lyrics...',
+                  'Szukaj piosenek, artystów lub tekstu...',
+                ),
                 border: const OutlineInputBorder(),
                 isDense: true,
                 suffixIcon: value.text.isEmpty
                     ? null
                     : IconButton(
-                        tooltip: 'Clear search',
+                        tooltip: s.t('Clear search', 'Wyczyść wyszukiwanie'),
                         icon: const Icon(Icons.clear),
                         onPressed: () {
                           _controller.clear();
@@ -193,7 +202,7 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: FilterChip(
-                  label: const Text('Tabs'),
+                  label: Text(s.t('Tabs', 'Tabulatury')),
                   selected: _filter.hasTabsOnly,
                   onSelected: (v) => setState(
                     () => _filter = _filter.copyWith(hasTabsOnly: v),
@@ -203,7 +212,7 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: FilterChip(
-                  label: const Text('Strumming'),
+                  label: Text(s.t('Strumming', 'Bicia')),
                   selected: _filter.hasStrummingOnly,
                   onSelected: (v) => setState(
                     () => _filter = _filter.copyWith(hasStrummingOnly: v),
@@ -229,7 +238,9 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                   child: ActionChip(
                     avatar: const Icon(Icons.music_note, size: 16),
                     label: Text(
-                      _filter.key == null ? 'Key' : 'Key: ${_filter.key}',
+                      _filter.key == null
+                          ? s.t('Key', 'Tonacja')
+                          : s.t('Key: ${_filter.key}', 'Tonacja: ${_filter.key}'),
                     ),
                     onPressed: () => _pickKey(keys),
                   ),
@@ -240,14 +251,16 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                   child: ActionChip(
                     avatar: const Icon(Icons.label_outline, size: 16),
                     label: Text(
-                      _filter.tag == null ? 'Tag' : 'Tag: ${_filter.tag}',
+                      _filter.tag == null
+                          ? s.t('Tag', 'Tag')
+                          : s.t('Tag: ${_filter.tag}', 'Tag: ${_filter.tag}'),
                     ),
                     onPressed: () => _pickTag(tags),
                   ),
                 ),
               if (_filter.hasActiveFilters)
                 ActionChip(
-                  label: const Text('Reset filters'),
+                  label: Text(s.t('Reset filters', 'Resetuj filtry')),
                   onPressed: () => setState(
                     () => _filter = SongSearchFilter(query: _filter.query),
                   ),
@@ -260,7 +273,7 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
           child: Align(
             alignment: Alignment.centerLeft,
             child: Text(
-              '${results.length} song${results.length == 1 ? '' : 's'}',
+              _formatSongCount(s, results.length),
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -270,7 +283,14 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
         const Divider(height: 1),
         Expanded(
           child: results.isEmpty
-              ? const Center(child: Text('No matching songs found.'))
+              ? Center(
+                  child: Text(
+                    s.t(
+                      'No matching songs found.',
+                      'Nie znaleziono pasujących piosenek.',
+                    ),
+                  ),
+                )
               : ListView.separated(
                   key: const PageStorageKey<String>('tab_search_list'),
                   itemCount: results.length,
@@ -286,20 +306,23 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   Future<void> _pickKey(List<String> keys) async {
     final chosen = await showDialog<String?>(
       context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Filter by key'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(dialogContext).pop(''),
-            child: const Text('Any key'),
-          ),
-          for (final k in keys)
+      builder: (dialogContext) {
+        final s = AppStrings.of(dialogContext);
+        return SimpleDialog(
+          title: Text(s.t('Filter by key', 'Filtruj według tonacji')),
+          children: [
             SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(k),
-              child: Text(k),
+              onPressed: () => Navigator.of(dialogContext).pop(''),
+              child: Text(s.t('Any key', 'Dowolna tonacja')),
             ),
-        ],
-      ),
+            for (final k in keys)
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(dialogContext).pop(k),
+                child: Text(k),
+              ),
+          ],
+        );
+      },
     );
     if (chosen == null || !mounted) return;
     setState(() {
@@ -312,20 +335,23 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   Future<void> _pickTag(List<String> tags) async {
     final chosen = await showDialog<String?>(
       context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Filter by tag'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(dialogContext).pop(''),
-            child: const Text('Any tag'),
-          ),
-          for (final t in tags)
+      builder: (dialogContext) {
+        final s = AppStrings.of(dialogContext);
+        return SimpleDialog(
+          title: Text(s.t('Filter by tag', 'Filtruj według tagu')),
+          children: [
             SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(t),
-              child: Text(t),
+              onPressed: () => Navigator.of(dialogContext).pop(''),
+              child: Text(s.t('Any tag', 'Dowolny tag')),
             ),
-        ],
-      ),
+            for (final t in tags)
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(dialogContext).pop(t),
+                child: Text(t),
+              ),
+          ],
+        );
+      },
     );
     if (chosen == null || !mounted) return;
     setState(() {
@@ -348,6 +374,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     if (library.isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -374,7 +401,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
                 color: Theme.of(context).colorScheme.surfaceContainerLow,
                 child: ListTile(
                   leading: IconButton(
-                    tooltip: 'All artists',
+                    tooltip: s.t('All artists', 'Wszyscy artyści'),
                     icon: const Icon(Icons.arrow_back),
                     onPressed: () => setState(() => _selectedArtist = null),
                   ),
@@ -401,10 +428,13 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
     }
 
     if (groups.isEmpty) {
-      return const _EmptyLibraryView(
+      return _EmptyLibraryView(
         icon: Icons.people_outline,
-        title: 'No artists shown',
-        subtitle: 'Tap the language filter icon above to include more languages.',
+        title: s.t('No artists shown', 'Brak wyświetlanych artystów'),
+        subtitle: s.t(
+          'Tap the language filter icon above to include more languages.',
+          'Kliknij ikonę filtra języków powyżej, aby włączyć więcej języków.',
+        ),
       );
     }
 
@@ -450,6 +480,7 @@ class LatestSongsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     if (library.isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -474,12 +505,18 @@ class LatestSongsScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Song Catalog v${sync.catalogVersion}',
+                        s.t(
+                          'Song Catalog v${sync.catalogVersion}',
+                          'Katalog piosenek v${sync.catalogVersion}',
+                        ),
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                       Text(
                         library.syncError ??
-                            '${library.publicSongs.length} songs · rev ${sync.lastRevision}',
+                            s.t(
+                              '${library.publicSongs.length} songs · rev ${sync.lastRevision}',
+                              '${_formatPolishSongs(library.publicSongs.length)} · rew. ${sync.lastRevision}',
+                            ),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: library.syncError != null
                               ? Theme.of(context).colorScheme.error
@@ -506,7 +543,11 @@ class LatestSongsScreen extends ConsumerWidget {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.sync, size: 18),
-                  label: Text(library.isSyncing ? 'Syncing...' : 'Refresh'),
+                  label: Text(
+                    library.isSyncing
+                        ? s.t('Syncing...', 'Synchronizacja...')
+                        : s.t('Refresh', 'Odśwież'),
+                  ),
                 ),
               ],
             ),
@@ -519,9 +560,13 @@ class LatestSongsScreen extends ConsumerWidget {
                 ref.read(libraryControllerProvider.notifier).syncCatalog(),
             child: songs.isEmpty
                 ? ListView(
-                    children: const [
-                      SizedBox(height: 120),
-                      Center(child: Text('No songs available.')),
+                    children: [
+                      const SizedBox(height: 120),
+                      Center(
+                        child: Text(
+                          s.t('No songs available.', 'Brak dostępnych piosenek.'),
+                        ),
+                      ),
                     ],
                   )
                     : ListView.separated(
@@ -544,16 +589,20 @@ class FavouritesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final favs = library.favourites;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Favourites')),
+      appBar: AppBar(title: Text(s.drawerFavourites)),
       body: favs.isEmpty
-          ? const _EmptyLibraryView(
+          ? _EmptyLibraryView(
               icon: Icons.star_outline,
-              title: 'No favourites yet',
-              subtitle: 'Tap the star on any song to keep it handy here.',
+              title: s.t('No favourites yet', 'Brak ulubionych'),
+              subtitle: s.t(
+                'Tap the star on any song to keep it handy here.',
+                'Kliknij gwiazdkę przy piosence, aby mieć ją tutaj pod ręką.',
+              ),
             )
           : ListView.separated(
               itemCount: favs.length,
@@ -566,10 +615,20 @@ class FavouritesScreen extends ConsumerWidget {
                 }
                 return ListTile(
                   leading: const Icon(Icons.broken_image_outlined),
-                  title: Text('Unavailable song (${favRef.songId})'),
-                  subtitle: const Text('Removed from catalog or not yet synced'),
+                  title: Text(
+                    s.t(
+                      'Unavailable song (${favRef.songId})',
+                      'Niedostępna piosenka (${favRef.songId})',
+                    ),
+                  ),
+                  subtitle: Text(
+                    s.t(
+                      'Removed from catalog or not yet synced',
+                      'Usunięta z katalogu lub jeszcze niezsynchronizowana',
+                    ),
+                  ),
                   trailing: IconButton(
-                    tooltip: 'Remove',
+                    tooltip: s.t('Remove', 'Usuń'),
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () => unawaited(
                       ref
@@ -589,16 +648,17 @@ class OpenHistoryScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final history = library.history;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('History'),
+        title: Text(s.drawerHistory),
         actions: [
           if (history.isNotEmpty)
             IconButton(
-              tooltip: 'Clear history',
+              tooltip: s.t('Clear history', 'Wyczyść historię'),
               icon: const Icon(Icons.delete_sweep_outlined),
               onPressed: () => unawaited(
                 ref.read(libraryControllerProvider.notifier).clearHistory(),
@@ -607,10 +667,13 @@ class OpenHistoryScreen extends ConsumerWidget {
         ],
       ),
       body: history.isEmpty
-          ? const _EmptyLibraryView(
+          ? _EmptyLibraryView(
               icon: Icons.history,
-              title: 'No recent songs',
-              subtitle: 'Songs you open will appear here for quick access.',
+              title: s.t('No recent songs', 'Brak ostatnich piosenek'),
+              subtitle: s.t(
+                'Songs you open will appear here for quick access.',
+                'Otwierane piosenki pojawią się tutaj dla szybkiego dostępu.',
+              ),
             )
           : ListView.separated(
               itemCount: history.length,
@@ -623,12 +686,34 @@ class OpenHistoryScreen extends ConsumerWidget {
                 }
                 return ListTile(
                   leading: const Icon(Icons.history),
-                  title: Text('Unavailable song (${entry.songRef.songId})'),
+                  title: Text(
+                    s.t(
+                      'Unavailable song (${entry.songRef.songId})',
+                      'Niedostępna piosenka (${entry.songRef.songId})',
+                    ),
+                  ),
                 );
               },
             ),
     );
   }
+}
+
+String _formatPolishSongs(int count) {
+  if (count == 1) return '1 piosenka';
+  final mod10 = count % 10;
+  final mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return '$count piosenki';
+  }
+  return '$count piosenek';
+}
+
+String _formatSongCount(AppStrings s, int count) {
+  return s.t(
+    '$count song${count == 1 ? '' : 's'}',
+    _formatPolishSongs(count),
+  );
 }
 
 class _EmptyLibraryView extends StatelessWidget {

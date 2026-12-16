@@ -73,6 +73,8 @@ Architecture, stack, and confirmed design decisions live in [AGENTS.md](../../AG
 - [x] **10.3 Google Cloud OAuth 2.0 Client & live server activation:** Created `songbook-v2` Web OAuth Client (`drive.file` scope, published to Production, redirect URIs `https://songbook.igrek.dev/app/`, `http://127.0.0.1:8080/app/`, `http://127.0.0.1:8765/oauth/callback`), configured credentials in server env (outside git), deployed `songbook-api` + `/app/` to production, and verified live `/api/v2/drive/oauth/config` (`HTTP 200`, `enabled: true`).
 - [x] **10.4 Android package ID switch & release signing:** Moved legacy v1 app to `igrek.songbook.v1`, switched v2 to `igrek.songbook` (`versionCode 2000`), wired `.keystore.properties` release signing in `flutter/android/app/build.gradle.kts`, and deployed both side-by-side onto Android test device (in-place upgrade preserving v1 `/data/data/igrek.songbook/files/`).
 
+- [x] **10.5 Slack daily digest webhook & built-in scheduler:** Configured `SLACK_DIGEST_WEBHOOK_URL` and `SLACK_DIGEST_TIME` in `songbook-api`'s built-in scheduler, deployed to production, and verified live delivery (`HTTP 200`).
+
 ## 11. Final Verification, Store Release & Decommissioning
 - [ ] **11.1 Deploy latest bulk ZIP & multi-select update:**
   - Run `make fl-web-deploy` to publish the bulk ZIP export/import & multi-select update to `https://songbook.igrek.dev/app/`.
@@ -81,9 +83,8 @@ Architecture, stack, and confirmed design decisions live in [AGENTS.md](../../AG
   - Open upgraded `igrek.songbook` on Android test device and confirm automatic v1 -> v2 startup migration (verify songs, favourites, playlists, preferences, and `logs` via Secret command).
   - Smoke-test Google Drive sign-in, debounced auto-sync, **Sync now**, folder move/rename resilience, and Live Drive `.txt` editing across `https://songbook.igrek.dev/app/`, Android, and Linux desktop (`make fl-linux-run`).
   - Smoke-test multi-select bulk delete and ZIP export/import (local storage and Google Drive via Android SAF picker).
-- [ ] **11.3 Production Admin & Ops setup on production server:**
+- [ ] **11.3 Production Admin token on production server:**
   - Create scoped production admin token (`manage.py create_admin_token`) and verify in-app Admin Panel login.
-  - Optionally set `SLACK_WEBHOOK_URL` and schedule daily evening `send_slack_digest` cron job on production server.
 - [ ] **11.4 Google Play Store & F-Droid release:**
   - Update Google Play Console declarations (**No ads**, **No in-app purchases**, updated Data Safety form with zero Crashlytics/Analytics) and publish `igrek.songbook` v2.
   - Submit F-Droid build recipe (`fdroiddata`) using `fastlane/metadata/android/` and `scripts/fdroid_check.py`.

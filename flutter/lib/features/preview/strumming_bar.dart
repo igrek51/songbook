@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/chords/diagram/strumming_pattern.dart';
+import '../../l10n/app_strings.dart';
 import '../../platform/strumming_audio.dart';
 
 /// Compact collapsible pill/bar displayed under the Song Preview top bar when
@@ -102,6 +103,7 @@ class _StrummingBarWidgetState extends State<StrummingBarWidget> {
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final s = AppStrings.of(context);
 
     return Material(
       color: colorScheme.surfaceContainerLow,
@@ -110,7 +112,9 @@ class _StrummingBarWidgetState extends State<StrummingBarWidget> {
         child: Row(
           children: [
             IconButton(
-              tooltip: _isPlaying ? 'Stop strumming' : 'Play strumming',
+              tooltip: _isPlaying
+                  ? s.t('Stop strumming', 'Zatrzymaj bicie')
+                  : s.t('Play strumming', 'Odtwórz bicie'),
               visualDensity: VisualDensity.compact,
               icon: Icon(
                 _isPlaying ? Icons.stop_circle_outlined : Icons.play_circle_outline,
@@ -121,7 +125,10 @@ class _StrummingBarWidgetState extends State<StrummingBarWidget> {
             if (!_isExpanded)
               Expanded(
                 child: Text(
-                  'Strumming · ${widget.pattern.raw} (${widget.pattern.tempoBpm} BPM)',
+                  s.t(
+                    'Strumming · ${widget.pattern.raw} (${widget.pattern.tempoBpm} BPM)',
+                    'Bicie · ${widget.pattern.raw} (${widget.pattern.tempoBpm} BPM)',
+                  ),
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -154,7 +161,9 @@ class _StrummingBarWidgetState extends State<StrummingBarWidget> {
                 ),
               ),
             IconButton(
-              tooltip: _isExpanded ? 'Collapse strumming' : 'Expand strumming',
+              tooltip: _isExpanded
+                  ? s.t('Collapse strumming', 'Zwiń bicie')
+                  : s.t('Expand strumming', 'Rozwiń bicie'),
               visualDensity: VisualDensity.compact,
               icon: Icon(
                 _isExpanded ? Icons.expand_less : Icons.expand_more,
