@@ -1871,6 +1871,15 @@ class _BackupAccountSettingsBodyState
         const Divider(),
         _SectionLabel(s.t('Privacy & Data', 'Prywatność i dane')),
         ListTile(
+          leading: const Icon(Icons.privacy_tip_outlined),
+          title: Text(s.t('Privacy policy', 'Polityka prywatności')),
+          subtitle: const Text('https://songbook.igrek.dev/privacy'),
+          trailing: const Icon(Icons.open_in_new, size: 18),
+          onTap: () => unawaited(
+            bridge.openExternalUrl('https://songbook.igrek.dev/privacy'),
+          ),
+        ),
+        ListTile(
           leading: Icon(Icons.delete_forever_outlined, color: colorScheme.error),
           title: Text(
             s.t('Delete my server data', 'Usuń moje dane z serwera'),
@@ -1982,6 +1991,17 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
                 .openExternalUrl(
                   'https://igrek51.github.io/android-songbook/CHANGELOG/',
                 ),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.privacy_tip_outlined),
+          title: Text(s.t('Privacy policy', 'Polityka prywatności')),
+          subtitle: const Text('https://songbook.igrek.dev/privacy'),
+          trailing: const Icon(Icons.open_in_new, size: 18),
+          onTap: () => unawaited(
+            ref
+                .read(platformBridgeProvider)
+                .openExternalUrl('https://songbook.igrek.dev/privacy'),
           ),
         ),
         ListTile(
