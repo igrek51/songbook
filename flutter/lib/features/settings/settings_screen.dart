@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -1269,8 +1270,13 @@ class _BackupAccountSettingsBodyState
       }
 
       // On Web & Android, persist PKCE verifier and open browser OAuth URL.
+      final webLocalRedirect =
+          kIsWeb &&
+              (Uri.base.host == '127.0.0.1' || Uri.base.host == 'localhost')
+          ? '${Uri.base.origin}/app/'
+          : 'https://songbook.igrek.dev/app/';
       final authUri = await driveClient.beginAuthorization(
-        redirectUri: 'https://songbook.igrek.dev/app/',
+        redirectUri: webLocalRedirect,
       );
       final opened = await bridge.openExternalUrl(authUri.toString());
       if (!opened) {

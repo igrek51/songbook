@@ -6,7 +6,11 @@ import 'platform_bridge_interface.dart';
 
 Uri? consumeWebOAuthCallbackUri() => null;
 
-/// On Linux desktop, binds an ephemeral `127.0.0.1` HTTP callback server,
+/// Fixed loopback port registered in Google Cloud Web OAuth Client
+/// (`http://127.0.0.1:8765/oauth/callback`).
+const int kLinuxLoopbackOAuthPort = 8765;
+
+/// On Linux desktop, binds `127.0.0.1:8765` HTTP callback server,
 /// launches the system browser with PKCE, exchanges the code, and shuts down.
 Future<bool?> tryLoopbackDriveSignIn({
   required DriveBackupClient driveClient,
@@ -15,7 +19,10 @@ Future<bool?> tryLoopbackDriveSignIn({
   if (!Platform.isLinux) return null;
   HttpServer? server;
   try {
-    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      kLinuxLoopbackOAuthPort,
+    );
     final redirectUri = 'http://127.0.0.1:${server.port}/oauth/callback';
     final authUri = await driveClient.beginAuthorization(
       redirectUri: redirectUri,
