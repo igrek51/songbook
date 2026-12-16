@@ -69,6 +69,13 @@ ThemeData buildSongbookTheme(Brightness brightness, {bool pureBlack = false}) {
         ? Colors.black
         : (isStandardDark ? songbookDarkBackground : null),
     fontFamily: 'Roboto',
+    // Avoid Android 16 PredictiveBackPageTransitionsBuilder gesture-lock freezes
+    // with go_router + StatefulShellRoute while keeping crisp Material 3 transitions.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      },
+    ),
     // Clear focus ring for keyboard & Android TV D-pad navigation.
     focusColor: colorScheme.primary.withValues(alpha: 0.24),
     listTileTheme: ListTileThemeData(

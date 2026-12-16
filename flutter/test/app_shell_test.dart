@@ -303,4 +303,66 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'system back closes drawer on non-Top tab, switches non-Top tab to Top, and pops pushed routes cleanly without freezing',
+    (tester) async {
+      await pumpApp(tester);
+
+      // Switch to Search tab, open drawer, then hit system Back -> closes drawer and stays on Search.
+      await tester.tap(find.text('Search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Songbook · Search'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Drawer), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(Drawer), findsNothing);
+      expect(find.text('Songbook · Search'), findsOneWidget);
+
+      // Hit system Back again on Search -> returns to Top tab cleanly.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Songbook · Top'), findsOneWidget);
+
+      // Open a song -> open drawer via hamburger -> navigate to Settings -> Back twice -> responsive on Top.
+      await tester.tap(find.text('Top Song #1'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.menu), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.menu));
+      await tester.pumpAndSettle();
+      final drawerScroll = find.descendant(
+        of: find.byType(Drawer),
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.text('Settings'),
+        200,
+        scrollable: drawerScroll,
+      );
+      await tester.ensureVisible(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Display & Reading'), findsOneWidget);
+
+      // Back from Settings -> back on Song Preview (with drawer closed & responsive).
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(Drawer), findsNothing);
+      expect(find.text('Top Song #1'), findsOneWidget);
+
+      // Back from Song Preview -> back on Top tab and still interactive.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Songbook · Top'), findsOneWidget);
+      await tester.tap(find.text('Artists'));
+      await tester.pumpAndSettle();
+      expect(find.text('Songbook · Artists'), findsOneWidget);
+    },
+  );
 }

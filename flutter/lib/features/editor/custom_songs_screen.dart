@@ -12,6 +12,7 @@ import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_screens.dart';
+import '../catalog/catalog_screens.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
@@ -1584,21 +1585,19 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
       ],
     );
 
-    if (_selectionMode || _openFolder != null) {
-      return PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) return;
-          if (_selectionMode) {
-            _exitSelectionMode();
-          } else if (_openFolder != null) {
-            setState(() => _openFolder = null);
-          }
-        },
-        child: content,
-      );
-    }
-    return content;
+    final isMySongsActive = ref.watch(activeShellTabProvider) == 4;
+    return PopScope(
+      canPop: !(isMySongsActive && (_selectionMode || _openFolder != null)),
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_selectionMode) {
+          _exitSelectionMode();
+        } else if (_openFolder != null) {
+          setState(() => _openFolder = null);
+        }
+      },
+      child: content,
+    );
   }
 }
 
