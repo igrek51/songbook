@@ -1,8 +1,8 @@
 .PHONY: setup build test install app list-emulators start-emulator run-emulator \
 	fl-get fl-codegen fl-analyze fl-test fl-test-golden fl-web-run fl-web-build fl-web-serve \
 	fl-web-screenshots fl-web-sync-api fl-web-deploy fl-fdroid-check fl-seed-catalog \
-	fl-linux-run fl-linux-build fl-apk-debug fl-apk-release \
-	fl-android-run fl-android-run-debug fl-clean
+	fl-linux-run fl-linux-build fl-apk-debug fl-apk-release fl-apk-install \
+	fl-android-deploy fl-android-run fl-android-run-debug fl-clean
 
 FLUTTER_DIR := flutter
 FLUTTER := flutter
@@ -112,6 +112,11 @@ fl-apk-debug:
 
 fl-apk-release:
 	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release
+
+fl-apk-install:
+	$(ADB) install -r $(FLUTTER_DIR)/build/app/outputs/flutter-apk/app-release.apk
+
+fl-android-deploy: fl-apk-release fl-apk-install
 
 fl-android-run:
 	cd $(FLUTTER_DIR) && $(FLUTTER) run --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --release

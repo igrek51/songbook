@@ -1,12 +1,44 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/router.dart';
 import '../../l10n/app_strings.dart';
 import 'catalog_search_engine.dart';
 import 'library_controller.dart';
 import 'song_actions.dart';
+
+class ActiveShellTabNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void setTab(int index) {
+    if (state != index) state = index;
+  }
+}
+
+/// Active branch index inside [SongbookAppShell] so hidden IndexedStack tabs
+/// never keep `PopScope(canPop: false)` active on other tabs.
+final activeShellTabProvider = NotifierProvider<ActiveShellTabNotifier, int>(
+  ActiveShellTabNotifier.new,
+);
+
+class SearchFocusRequestNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void requestFocus() => state = state + 1;
+}
+
+/// Incremented whenever the user switches to the Search tab so [SongSearchScreen]
+/// focuses its text field and brings up the keyboard even inside an IndexedStack.
+final searchFocusRequestProvider =
+    NotifierProvider<SearchFocusRequestNotifier, int>(
+      SearchFocusRequestNotifier.new,
+    );
 
 class TopSongsScreen extends ConsumerWidget {
   const TopSongsScreen({super.key});
@@ -109,14 +141,29 @@ class SongSearchScreen extends ConsumerStatefulWidget {
 
 class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   final TextEditingController _controller = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   Timer? _debounce;
   SongSearchFilter _filter = const SongSearchFilter();
+  String? _selectedArtist;
+  bool _initialFocusChecked = false;
 
   @override
   void dispose() {
     _debounce?.cancel();
     _controller.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  void _requestSearchFocus() {
+    if (_selectedArtist != null) {
+      setState(() => _selectedArtist = null);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _searchFocusNode.requestFocus();
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+    });
   }
 
   void _onQueryChanged(String value) {
@@ -129,6 +176,19 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(searchFocusRequestProvider, (prev, next) {
+      if (prev != next) {
+        _requestSearchFocus();
+      }
+    });
+    if (!_initialFocusChecked) {
+      _initialFocusChecked = true;
+      final path = GoRouterState.of(context).uri.path;
+      if (path == AppRoutes.search) {
+        _requestSearchFocus();
+      }
+    }
+
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     if (library.isLoading) {
@@ -143,11 +203,67 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
     final effectiveFilter = _filter.copyWith(
       includeLyricsSearch: library.settings.songLyricsSearch,
     );
-    final results = CatalogSearchEngine.search(
+    final artistResults = CatalogSearchEngine.searchArtists(
       library.allItems,
       effectiveFilter,
       excludedLanguages: library.excludedLanguages,
     );
+    final songResults = CatalogSearchEngine.search(
+      library.allItems,
+      effectiveFilter,
+      excludedLanguages: library.excludedLanguages,
+    );
+
+    final isSearchTabActive = ref.watch(activeShellTabProvider) == 1;
+    final selectedArtistGroup = _selectedArtist == null
+        ? null
+        : artistResults.where((g) => g.name == _selectedArtist).firstOrNull;
+    final canPopSearch = !(isSearchTabActive && selectedArtistGroup != null);
+
+    if (selectedArtistGroup != null) {
+      return PopScope(
+        canPop: canPopSearch,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _selectedArtist != null) {
+            setState(() => _selectedArtist = null);
+          }
+        },
+        child: Column(
+          children: [
+            Material(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              child: ListTile(
+                leading: IconButton(
+                  tooltip: s.t('Back to search', 'Powrót do wyszukiwania'),
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => setState(() => _selectedArtist = null),
+                ),
+                title: Text(
+                  selectedArtistGroup.name,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                trailing: Text('${selectedArtistGroup.songs.length}'),
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.separated(
+                itemCount: selectedArtistGroup.songs.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) =>
+                    SongListTile(item: selectedArtistGroup.songs[index]),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final totalEntries = artistResults.length + songResults.length;
+    final countSummary = artistResults.isEmpty
+        ? _formatSongCount(s, songResults.length)
+        : '${_formatArtistCount(s, artistResults.length)} · ${_formatSongCount(s, songResults.length)}';
 
     return Column(
       children: [
@@ -157,6 +273,8 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
             valueListenable: _controller,
             builder: (context, value, _) => TextField(
               controller: _controller,
+              focusNode: _searchFocusNode,
+              textInputAction: TextInputAction.search,
               onChanged: _onQueryChanged,
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
@@ -175,6 +293,7 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                           _controller.clear();
                           _debounce?.cancel();
                           setState(() => _filter = _filter.copyWith(query: ''));
+                          _searchFocusNode.requestFocus();
                         },
                       ),
               ),
@@ -261,16 +380,16 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
           child: Align(
             alignment: Alignment.centerLeft,
             child: Text(
-              _formatSongCount(s, results.length),
+              countSummary,
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                color: colorScheme.onSurfaceVariant,
               ),
             ),
           ),
         ),
         const Divider(height: 1),
         Expanded(
-          child: results.isEmpty
+          child: totalEntries == 0
               ? Center(
                   child: Text(
                     s.t(
@@ -281,10 +400,46 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                 )
               : ListView.separated(
                   key: const PageStorageKey<String>('tab_search_list'),
-                  itemCount: results.length,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  itemCount: totalEntries,
                   separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, index) =>
-                      SongListTile(item: results[index]),
+                  itemBuilder: (context, index) {
+                    if (index < artistResults.length) {
+                      final group = artistResults[index];
+                      return ListTile(
+                        leading: Icon(
+                          Icons.people_outline,
+                          color: colorScheme.primary,
+                        ),
+                        title: Text(group.name),
+                        trailing: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            '${group.songs.length}',
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(
+                                  color: colorScheme.onSecondaryContainer,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ),
+                        onTap: () {
+                          _searchFocusNode.unfocus();
+                          setState(() => _selectedArtist = group.name);
+                        },
+                      );
+                    }
+                    final song = songResults[index - artistResults.length];
+                    return SongListTile(item: song);
+                  },
                 ),
         ),
       ],
@@ -373,15 +528,18 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
       excludedLanguages: library.excludedLanguages,
     );
 
+    final isArtistsTabActive = ref.watch(activeShellTabProvider) == 2;
     if (_selectedArtist != null) {
       final selectedGroup = groups
           .where((g) => g.name == _selectedArtist)
           .firstOrNull;
       if (selectedGroup != null) {
         return PopScope(
-          canPop: false,
+          canPop: !isArtistsTabActive,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) setState(() => _selectedArtist = null);
+            if (!didPop && _selectedArtist != null) {
+              setState(() => _selectedArtist = null);
+            }
           },
           child: Column(
             children: [
@@ -695,6 +853,13 @@ String _formatSongCount(AppStrings s, int count) {
   return s.t(
     '$count song${count == 1 ? '' : 's'}',
     _formatPolishSongs(count),
+  );
+}
+
+String _formatArtistCount(AppStrings s, int count) {
+  return s.t(
+    '$count artist${count == 1 ? '' : 's'}',
+    count == 1 ? '1 artysta' : '$count artystów',
   );
 }
 

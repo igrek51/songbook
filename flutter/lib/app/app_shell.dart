@@ -10,6 +10,7 @@ import '../core/models/models.dart';
 import '../features/account/account_service.dart';
 import '../features/admin/admin_service.dart';
 import '../features/cast/cast_controller.dart';
+import '../features/catalog/catalog_screens.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/catalog/song_actions.dart';
 import '../l10n/app_strings.dart';
@@ -135,8 +136,11 @@ class SongbookAppShell extends ConsumerStatefulWidget {
 }
 
 class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _appliedHomeScreen = false;
   bool _showNonPersistentBanner = false;
+  bool _isDrawerOpen = false;
+  int _lastBranchIndex = -1;
 
   StatefulNavigationShell get navigationShell => widget.navigationShell;
 
@@ -197,6 +201,11 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
       index,
       initialLocation: index == navigationShell.currentIndex,
     );
+    if (index == 1) {
+      ref.read(searchFocusRequestProvider.notifier).requestFocus();
+    } else {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
   }
 
   bool _isTypingInTextField() {
@@ -276,6 +285,21 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     _maybeApplyHomeScreen(library);
+    final currentBranch = navigationShell.currentIndex;
+    if (_lastBranchIndex != currentBranch) {
+      final previousBranch = _lastBranchIndex;
+      _lastBranchIndex = currentBranch;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(activeShellTabProvider.notifier).setTab(currentBranch);
+        if (currentBranch == 1 && previousBranch != -1) {
+          ref.read(searchFocusRequestProvider.notifier).requestFocus();
+        }
+      });
+      if (previousBranch == 1) {
+        FocusManager.instance.primaryFocus?.unfocus();
+      }
+    }
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= kWideLayoutBreakpoint;
     final currentTabLabel = _tabLabel(s, navigationShell.currentIndex);
@@ -383,9 +407,14 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     );
 
     return PopScope(
-      canPop: navigationShell.currentIndex == 0,
+      canPop: !_isDrawerOpen && navigationShell.currentIndex == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && navigationShell.currentIndex != 0) {
+        if (didPop) return;
+        if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+          _scaffoldKey.currentState!.closeDrawer();
+          return;
+        }
+        if (navigationShell.currentIndex != 0) {
           _onSelectTab(0);
         }
       },
@@ -394,6 +423,12 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
         onKeyEvent: (_, event) => _handleShellKey(context, ref, event),
         child: FocusTraversalGroup(
           child: Scaffold(
+            key: _scaffoldKey,
+            onDrawerChanged: (isOpen) {
+              if (_isDrawerOpen != isOpen) {
+                setState(() => _isDrawerOpen = isOpen);
+              }
+            },
             appBar: AppBar(
               title: Text('${s.appTitle} · $currentTabLabel'),
               actions: [
@@ -534,7 +569,7 @@ class SongbookDrawer extends ConsumerWidget {
         title: Text(primaryTabLabel(index), style: itemTextStyle),
         selected: selected,
         onTap: () {
-          Navigator.of(context).pop();
+          Scaffold.maybeOf(context)?.closeDrawer();
           if (onSelectTab != null) {
             onSelectTab!(index);
           } else {
@@ -559,9 +594,9 @@ class SongbookDrawer extends ConsumerWidget {
         ),
         selected: selected,
         onTap: () {
-          Navigator.of(context).pop();
+          Scaffold.maybeOf(context)?.closeDrawer();
           if (!selected) {
-            context.push(entry.route);
+            unawaited(context.push(entry.route));
           }
         },
       );

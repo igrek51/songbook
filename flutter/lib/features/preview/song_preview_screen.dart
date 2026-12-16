@@ -704,7 +704,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     if (resolvedItem == null) {
       return Scaffold(
         drawer: const SongbookDrawer(),
-        drawerEdgeDragWidth: 36,
+        drawerEnableOpenDragGesture: false,
         appBar: AppBar(
           title: Text(
             widget.isCastLive ? s.drawerSongCast : s.t('Song', 'Piosenka'),
@@ -801,7 +801,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
         drawer: const SongbookDrawer(),
-        drawerEdgeDragWidth: 36,
+        drawerEnableOpenDragGesture: false,
         body: Stack(
           children: [
             Column(
@@ -818,28 +818,25 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Row 1: Back button + multi-line wrapped Title & Artist only.
+                            // Row 1: Hamburger menu button + multi-line wrapped Title & Artist only.
                             Padding(
                               padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
-                                  IconButton(
-                                    tooltip: MaterialLocalizations.of(
-                                      context,
-                                    ).backButtonTooltip,
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(
-                                      Icons.arrow_back,
-                                      color: Colors.white,
+                                  Builder(
+                                    builder: (scaffoldCtx) => IconButton(
+                                      tooltip: MaterialLocalizations.of(
+                                        scaffoldCtx,
+                                      ).openAppDrawerTooltip,
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(
+                                        Icons.menu,
+                                        color: Colors.white,
+                                      ),
+                                      onPressed: () =>
+                                          Scaffold.of(scaffoldCtx).openDrawer(),
                                     ),
-                                    onPressed: () {
-                                      if (Navigator.of(context).canPop()) {
-                                        Navigator.of(context).pop();
-                                      } else {
-                                        context.go(AppRoutes.top);
-                                      }
-                                    },
                                   ),
                                   const SizedBox(width: 4),
                                   Expanded(

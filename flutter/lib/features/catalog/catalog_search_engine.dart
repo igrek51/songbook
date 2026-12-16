@@ -377,6 +377,66 @@ abstract final class CatalogSearchEngine {
     return scored.map((e) => e.$1).toList(growable: false);
   }
 
+  /// Searches artist groups matching [filter.query] (and active facet filters).
+  /// Returns an empty list when the query is blank.
+  static List<ArtistGroup> searchArtists(
+    List<SongListItem> items,
+    SongSearchFilter filter, {
+    Set<String> excludedLanguages = const {},
+  }) {
+    final simplifiedQuery = StringSimplifier.simplify(filter.query).trim();
+    if (simplifiedQuery.isEmpty) return const [];
+    final queryTokens = simplifiedQuery
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList(growable: false);
+
+    final byArtist = <String, List<SongListItem>>{};
+    for (final item in items) {
+      if (filter.language != null) {
+        if (!item.languages.contains(filter.language!.toLowerCase())) continue;
+      } else if (!item.matchesLanguageExclusions(excludedLanguages)) {
+        continue;
+      }
+      if (filter.key != null && !item.keys.contains(filter.key)) continue;
+      if (filter.tag != null && !item.tags.contains(filter.tag)) continue;
+      if (filter.hasTabsOnly && !item.hasTabs) continue;
+      if (filter.hasStrummingOnly && !item.hasStrumming) continue;
+
+      for (final name in item.artistNames) {
+        byArtist.putIfAbsent(name, () => <SongListItem>[]).add(item);
+      }
+    }
+
+    final scored = <(ArtistGroup, int)>[];
+    for (final entry in byArtist.entries) {
+      final simplifiedName = StringSimplifier.simplify(entry.key);
+      var score = 0;
+      if (simplifiedName.startsWith(simplifiedQuery)) {
+        score = 1000;
+      } else if (simplifiedName.contains(simplifiedQuery)) {
+        score = 100;
+      } else if (queryTokens.every(simplifiedName.contains)) {
+        score = 10;
+      }
+      if (score > 0) {
+        final songs = entry.value
+          ..sort((a, b) => StringSimplifier.compareStrings(a.title, b.title));
+        scored.add((ArtistGroup(name: entry.key, songs: songs), score));
+      }
+    }
+
+    scored.sort((a, b) {
+      final byScore = b.$2.compareTo(a.$2);
+      if (byScore != 0) return byScore;
+      final byCount = b.$1.songs.length.compareTo(a.$1.songs.length);
+      if (byCount != 0) return byCount;
+      return StringSimplifier.compareStrings(a.$1.name, b.$1.name);
+    });
+
+    return scored.map((e) => e.$1).toList(growable: false);
+  }
+
   static int _relevanceScore(
     SongListItem item,
     String simplifiedQuery,

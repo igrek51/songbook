@@ -172,5 +172,33 @@ void main() {
         '3',
       );
     });
+
+    test('searchArtists returns matching artist groups with diacritic folding and facet filters', () {
+      expect(
+        CatalogSearchEngine.searchArtists(items, const SongSearchFilter()),
+        isEmpty,
+      );
+
+      final polishArtist = CatalogSearchEngine.searchArtists(
+        items,
+        const SongSearchFilter(query: 'moj zespol'),
+      );
+      expect(polishArtist.map((g) => g.name), ['Mój Zespół']);
+      expect(polishArtist.single.songs.map((s) => s.ref.songId), ['1']);
+
+      final pinkMatches = CatalogSearchEngine.searchArtists(
+        items,
+        const SongSearchFilter(query: 'pink', hasTabsOnly: true),
+      );
+      expect(pinkMatches.map((g) => g.name), ['Pink Floyd']);
+
+      // Language exclusion hides artists whose songs are all excluded.
+      final excluded = CatalogSearchEngine.searchArtists(
+        items,
+        const SongSearchFilter(query: 'pink'),
+        excludedLanguages: {'en'},
+      );
+      expect(excluded, isEmpty);
+    });
   });
 }

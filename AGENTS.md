@@ -66,6 +66,8 @@ make fl-web-deploy       # Build PWA, sync to songbook-api, and deploy to produc
 make fl-linux-run        # Launch Linux desktop dev window (450x800; Ctrl+Shift+W toggles desktop width)
 make fl-apk-debug        # Build debug Android APK (igrek.songbook)
 make fl-apk-release      # Build release Android APK (igrek.songbook, signed if keystore present)
+make fl-apk-install      # Install built release APK on connected Android device (no auto-launch)
+make fl-android-deploy   # Build release APK and install on connected Android device (no auto-launch)
 make fl-android-run      # Build release APK, install, and launch on connected Android device
 ```
 

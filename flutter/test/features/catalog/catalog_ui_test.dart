@@ -208,6 +208,59 @@ void main() {
     expect(find.text('Żółta Łódź Podwodna'), findsNothing);
   });
 
+  testWidgets(
+    'Search tab auto-focuses search field on switch and lists matching Artists with drill-down',
+    (tester) async {
+      await _pumpCatalogApp(tester, initialLocation: AppRoutes.top);
+
+      // Switch to Search tab -> TextField automatically receives focus.
+      await tester.tap(find.text('Search'));
+      await tester.pumpAndSettle();
+
+      final searchField = tester.widget<TextField>(find.byType(TextField));
+      expect(searchField.focusNode?.hasFocus, isTrue);
+
+      // Type artist query -> lists matching Artist row with people icon and count.
+      await tester.enterText(find.byType(TextField), 'Pink');
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 artist · 1 song'), findsOneWidget);
+      final searchList = find.byKey(const PageStorageKey<String>('tab_search_list'));
+      expect(
+        find.descendant(of: searchList, matching: find.byIcon(Icons.people_outline)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: searchList, matching: find.text('Pink Floyd')),
+        findsOneWidget,
+      );
+
+      // Tap matching Artist -> opens artist songs drill-down and unfocuses keyboard.
+      await tester.tap(
+        find.descendant(of: searchList, matching: find.text('Pink Floyd')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Back to search'), findsOneWidget);
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(searchField.focusNode?.hasFocus, isFalse);
+
+      // Go back to search results -> query and results are preserved.
+      await tester.tap(find.byTooltip('Back to search'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 artist · 1 song'), findsOneWidget);
+
+      // Switch away to Top, then back to Search -> re-focuses automatically.
+      await tester.tap(find.text('Top'));
+      await tester.pumpAndSettle();
+      expect(searchField.focusNode?.hasFocus, isFalse);
+
+      await tester.tap(find.text('Search'));
+      await tester.pumpAndSettle();
+      expect(searchField.focusNode?.hasFocus, isTrue);
+    },
+  );
+
   testWidgets('Artists tab groups multi-artist songs and Others and drills down', (
     tester,
   ) async {

@@ -247,7 +247,7 @@ void main() {
   });
 
   testWidgets(
-    'Song Preview wraps title/artist with toolbar below, disables horizontal scroll for lyrics, uses grid icon, and opens side drawer by left-edge drag',
+    'Song Preview wraps title/artist with toolbar below, disables horizontal scroll for lyrics, uses grid icon, and opens side drawer via hamburger button without edge-drag collision',
     (tester) async {
       await _pumpPreviewApp(
         tester,
@@ -287,8 +287,13 @@ void main() {
       );
       expect(canvasWidget.controller.maxScrollX, 0.0);
 
-      // Drag slowly from left edge to open the side menu while staying on preview.
+      // Left-edge drag must not accidentally open the side drawer (avoids Android Back gesture collision).
       await tester.dragFrom(const Offset(4, 420), const Offset(260, 0));
+      await tester.pumpAndSettle();
+      expect(find.byType(Drawer), findsNothing);
+
+      // Tapping the hamburger menu button cleanly opens the side drawer while staying on preview.
+      await tester.tap(find.byIcon(Icons.menu));
       await tester.pumpAndSettle();
       expect(find.byType(Drawer), findsOneWidget);
       expect(
