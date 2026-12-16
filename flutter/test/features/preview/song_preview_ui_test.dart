@@ -272,14 +272,55 @@ void main() {
       expect(artistText.overflow, isNull);
       expect(artistText.maxLines, isNull);
 
-      // Toolbar sits strictly below title and artist; chord diagrams uses grid_on icon.
+      // Toolbar sits strictly below title and artist; icons match v1 (grid_on + speed_outlined).
       final transposeBtn = find.byTooltip('Transpose');
       expect(transposeBtn, findsOneWidget);
+      expect(find.byIcon(Icons.menu), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_back), findsOneWidget);
       expect(find.byIcon(Icons.grid_on), findsOneWidget);
+      expect(find.byIcon(Icons.speed_outlined), findsOneWidget);
       expect(
         tester.getTopLeft(transposeBtn).dy,
         greaterThanOrEqualTo(tester.getBottomLeft(artistFinder).dy),
       );
+
+      // Collapse & re-expand the toolbar via top-right chevron button.
+      await tester.tap(find.byTooltip('Collapse toolbar'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Transpose'), findsNothing);
+      expect(find.byTooltip('Expand toolbar'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Expand toolbar'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Transpose'), findsOneWidget);
+
+      // Transpose -5 stays signed (-5, not +7), then -5 -> -10, then -5 -> -3 (v1 compatible).
+      await tester.tap(find.byTooltip('Transpose'));
+      await tester.pumpAndSettle();
+      final minus5Btn = find.widgetWithText(OutlinedButton, '-5');
+      await tester.tap(minus5Btn);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextButton, '-5'), findsOneWidget);
+      expect(find.text('+7'), findsNothing);
+
+      await tester.tap(minus5Btn);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextButton, '-10'), findsOneWidget);
+
+      await tester.tap(minus5Btn);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextButton, '-3'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, '-3'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextButton, '0'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, '+5'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextButton, '+5'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close transpose panel'));
+      await tester.pumpAndSettle();
 
       // Pure lyrics + chords must not scroll horizontally.
       final canvasWidget = tester.widget<LyricsCanvasWidget>(

@@ -160,8 +160,9 @@ void main() {
 
       expect(find.text('Wish You Were Here'), findsOneWidget);
       expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
-      // Inline metadata badges on song rows.
-      expect(find.text('Key G'), findsOneWidget);
+      // Inline metadata badges on song rows (no language or Key badges).
+      expect(find.text('Key G'), findsNothing);
+      expect(find.textContaining('· EN'), findsNothing);
       expect(find.text('62 BPM'), findsOneWidget);
       expect(find.text('Capo 2'), findsOneWidget);
       expect(find.text('TAB'), findsOneWidget);
@@ -227,34 +228,30 @@ void main() {
 
       expect(find.text('1 artist · 1 song'), findsOneWidget);
       final searchList = find.byKey(const PageStorageKey<String>('tab_search_list'));
-      expect(
-        find.descendant(of: searchList, matching: find.byIcon(Icons.person_outline)),
-        findsOneWidget,
+      final artistRow = find.descendant(
+        of: searchList,
+        matching: find.widgetWithIcon(ListTile, Icons.person_outline),
       );
+      expect(artistRow, findsOneWidget);
       expect(
-        find.descendant(of: searchList, matching: find.text('Pink Floyd')),
+        find.descendant(of: artistRow, matching: find.text('Pink Floyd')),
         findsOneWidget,
       );
 
-      // Tap matching Artist -> opens artist songs drill-down and unfocuses keyboard.
-      await tester.tap(
-        find.descendant(of: searchList, matching: find.text('Pink Floyd')),
-      );
+      // Tap matching Artist -> switches to Artists tab showing that artist's songs and hides keyboard.
+      await tester.tap(artistRow);
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Back to search'), findsOneWidget);
+      expect(find.text('Songbook · Artists'), findsOneWidget);
+      expect(find.byTooltip('All artists'), findsOneWidget);
       expect(find.text('Wish You Were Here'), findsOneWidget);
       expect(searchField.focusNode?.hasFocus, isFalse);
 
-      // Go back to search results -> query and results are preserved.
-      await tester.tap(find.byTooltip('Back to search'));
+      // Go back to all artists list.
+      await tester.tap(find.byTooltip('All artists'));
       await tester.pumpAndSettle();
-      expect(find.text('1 artist · 1 song'), findsOneWidget);
+      expect(find.text('The Beatles'), findsOneWidget);
 
-      // Switch away to Top, then back to Search -> re-focuses automatically.
-      await tester.tap(find.text('Top'));
-      await tester.pumpAndSettle();
-      expect(searchField.focusNode?.hasFocus, isFalse);
-
+      // Switch to Search tab -> re-focuses automatically.
       await tester.tap(find.text('Search'));
       await tester.pumpAndSettle();
       expect(searchField.focusNode?.hasFocus, isTrue);

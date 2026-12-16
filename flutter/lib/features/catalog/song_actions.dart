@@ -117,24 +117,15 @@ class SongListTile extends ConsumerWidget {
 
   Widget? _buildSubtitle(BuildContext context) {
     final s = AppStrings.of(context);
-    final textParts = <String>[
-      if (item.artistDisplay.isNotEmpty) item.artistDisplay,
-      if (item.languages.isNotEmpty) item.languages.join('/').toUpperCase(),
-    ];
-    final primaryKey = item.primaryKey;
-    final hasValidKey =
-        primaryKey != null &&
-        primaryKey.isNotEmpty &&
-        RegExp(r'^[A-Za-z]').hasMatch(primaryKey);
+    final artistText = item.artistDisplay;
     final badges = <String>[
-      if (hasValidKey) s.t('Key $primaryKey', 'Tonacja $primaryKey'),
       if (item.tempoBpm != null && item.tempoBpm! > 0) '${item.tempoBpm} BPM',
       if (item.capo != null && item.capo! > 0)
         s.t('Capo ${item.capo}', 'Kapo ${item.capo}'),
       if (item.hasTabs) 'TAB',
       if (item.isCustom) s.t('My song', 'Własna'),
     ];
-    if (textParts.isEmpty && badges.isEmpty) return null;
+    if (artistText.isEmpty && badges.isEmpty) return null;
 
     final colorScheme = Theme.of(context).colorScheme;
     final badgeStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -145,7 +136,7 @@ class SongListTile extends ConsumerWidget {
 
     if (badges.isEmpty) {
       return Text(
-        textParts.join(' · '),
+        artistText,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       );
@@ -155,14 +146,14 @@ class SongListTile extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (textParts.isNotEmpty)
+        if (artistText.isNotEmpty)
           Text(
-            textParts.join(' · '),
+            artistText,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
         Padding(
-          padding: EdgeInsets.only(top: textParts.isNotEmpty ? 3 : 0),
+          padding: EdgeInsets.only(top: artistText.isNotEmpty ? 3 : 0),
           child: Wrap(
             spacing: 4,
             runSpacing: 2,

@@ -64,6 +64,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   int _transposition = 0;
   int _selectedVersionIndex = 0;
   bool _isFullscreen = false;
+  bool _toolbarExpanded = true;
   _DockedPanel _activePanel = _DockedPanel.none;
   List<String> _uniqueChords = const [];
   String? _detectedKeyLabel;
@@ -415,7 +416,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   }
 
   void _applyTransposition(int next, {bool showHud = true}) {
-    final normalized = next % 12;
+    final normalized = next.remainder(12);
     setState(() => _transposition = normalized);
     if (showHud) {
       final s = AppStrings.of(context);
@@ -658,7 +659,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             setState(
-              () => _transposition = cast.session!.songTransposition! % 12,
+              () => _transposition =
+                  cast.session!.songTransposition!.remainder(12),
             );
           }
         });
@@ -818,9 +820,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Row 1: Hamburger menu button + multi-line wrapped Title & Artist only.
+                            // Row 1: Hamburger + Back + multi-line Title & Artist + toolbar toggle.
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+                              padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
@@ -838,7 +840,24 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                           Scaffold.of(scaffoldCtx).openDrawer(),
                                     ),
                                   ),
-                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    tooltip: MaterialLocalizations.of(
+                                      context,
+                                    ).backButtonTooltip,
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(
+                                      Icons.arrow_back,
+                                      color: Colors.white,
+                                    ),
+                                    onPressed: () {
+                                      if (Navigator.of(context).canPop()) {
+                                        Navigator.of(context).pop();
+                                      } else {
+                                        context.go(AppRoutes.top);
+                                      }
+                                    },
+                                  ),
+                                  const SizedBox(width: 2),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
@@ -875,18 +894,41 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                       ],
                                     ),
                                   ),
+                                  IconButton(
+                                    tooltip: _toolbarExpanded
+                                        ? s.t(
+                                            'Collapse toolbar',
+                                            'Zwiń pasek narzędzi',
+                                          )
+                                        : s.t(
+                                            'Expand toolbar',
+                                            'Rozwiń pasek narzędzi',
+                                          ),
+                                    visualDensity: VisualDensity.compact,
+                                    icon: Icon(
+                                      _toolbarExpanded
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                      color: Colors.white,
+                                    ),
+                                    onPressed: () => setState(
+                                      () =>
+                                          _toolbarExpanded = !_toolbarExpanded,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
-                            Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: Colors.white.withValues(alpha: 0.14),
-                            ),
-                            // Row 2: Full-width toolbar below title and artist.
-                            SizedBox(
-                              height: 40,
-                              child: Row(
+                            if (_toolbarExpanded) ...[
+                              Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: Colors.white.withValues(alpha: 0.14),
+                              ),
+                              // Row 2: Full-width collapsible toolbar below title and artist.
+                              SizedBox(
+                                height: 40,
+                                child: Row(
                                 children: [
                                   for (final action in pinnedActions)
                                     Expanded(
@@ -1117,6 +1159,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                 ],
                               ),
                             ),
+                            ],
                           ],
                         ),
                       ),
@@ -1398,7 +1441,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             ),
             isSelected: isOpen || running,
             icon: Icon(
-              running ? Icons.pause_circle_filled : Icons.swap_vert,
+              running ? Icons.pause_circle_filled : Icons.speed_outlined,
             ),
             onPressed: () => _triggerAction(action, item),
           );
@@ -1427,7 +1470,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   IconData _actionIcon(PreviewTopBarAction action, bool isFav) {
     return switch (action) {
       PreviewTopBarAction.transpose => Icons.tune,
-      PreviewTopBarAction.autoscroll => Icons.swap_vert,
+      PreviewTopBarAction.autoscroll => Icons.speed_outlined,
       PreviewTopBarAction.chordDiagrams => Icons.grid_on,
       PreviewTopBarAction.quickSettings => Icons.display_settings_outlined,
       PreviewTopBarAction.favourite => isFav ? Icons.star : Icons.star_outline,

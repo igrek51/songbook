@@ -238,7 +238,7 @@ class AutoscrollDockedPanel extends StatelessWidget {
                   Row(
                     children: [
                       Icon(
-                        Icons.swap_vert,
+                        Icons.speed_outlined,
                         size: 18,
                         color: colorScheme.primary,
                       ),

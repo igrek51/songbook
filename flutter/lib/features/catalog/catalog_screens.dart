@@ -26,6 +26,20 @@ final activeShellTabProvider = NotifierProvider<ActiveShellTabNotifier, int>(
   ActiveShellTabNotifier.new,
 );
 
+class SelectedArtistNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void select(String? artistName) => state = artistName;
+  void clear() => state = null;
+}
+
+/// Selected artist displayed on [ArtistsScreen], also set when tapping an
+/// Artist result on [SongSearchScreen].
+final selectedArtistProvider = NotifierProvider<SelectedArtistNotifier, String?>(
+  SelectedArtistNotifier.new,
+);
+
 class SearchFocusRequestNotifier extends Notifier<int> {
   @override
   int build() => 0;
@@ -144,7 +158,6 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   final FocusNode _searchFocusNode = FocusNode();
   Timer? _debounce;
   SongSearchFilter _filter = const SongSearchFilter();
-  String? _selectedArtist;
   bool _initialFocusChecked = false;
 
   @override
@@ -156,9 +169,6 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   }
 
   void _requestSearchFocus() {
-    if (_selectedArtist != null) {
-      setState(() => _selectedArtist = null);
-    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _searchFocusNode.requestFocus();
@@ -213,51 +223,6 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
       effectiveFilter,
       excludedLanguages: library.excludedLanguages,
     );
-
-    final isSearchTabActive = ref.watch(activeShellTabProvider) == 1;
-    final selectedArtistGroup = _selectedArtist == null
-        ? null
-        : artistResults.where((g) => g.name == _selectedArtist).firstOrNull;
-    final canPopSearch = !(isSearchTabActive && selectedArtistGroup != null);
-
-    if (selectedArtistGroup != null) {
-      return PopScope(
-        canPop: canPopSearch,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _selectedArtist != null) {
-            setState(() => _selectedArtist = null);
-          }
-        },
-        child: Column(
-          children: [
-            Material(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              child: ListTile(
-                leading: IconButton(
-                  tooltip: s.t('Back to search', 'Powrót do wyszukiwania'),
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () => setState(() => _selectedArtist = null),
-                ),
-                title: Text(
-                  selectedArtistGroup.name,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                trailing: Text('${selectedArtistGroup.songs.length}'),
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ListView.separated(
-                itemCount: selectedArtistGroup.songs.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, index) =>
-                    SongListTile(item: selectedArtistGroup.songs[index]),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
 
     final colorScheme = Theme.of(context).colorScheme;
     final totalEntries = artistResults.length + songResults.length;
@@ -433,7 +398,15 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                         ),
                         onTap: () {
                           _searchFocusNode.unfocus();
-                          setState(() => _selectedArtist = group.name);
+                          unawaited(
+                            SystemChannels.textInput.invokeMethod<void>(
+                              'TextInput.hide',
+                            ),
+                          );
+                          ref
+                              .read(selectedArtistProvider.notifier)
+                              .select(group.name);
+                          context.go(AppRoutes.artists);
                         },
                       );
                     }
@@ -505,20 +478,14 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   }
 }
 
-class ArtistsScreen extends ConsumerStatefulWidget {
+class ArtistsScreen extends ConsumerWidget {
   const ArtistsScreen({super.key});
 
   @override
-  ConsumerState<ArtistsScreen> createState() => _ArtistsScreenState();
-}
-
-class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
-  String? _selectedArtist;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
+    final selectedArtist = ref.watch(selectedArtistProvider);
     if (library.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -529,16 +496,18 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
     );
 
     final isArtistsTabActive = ref.watch(activeShellTabProvider) == 2;
-    if (_selectedArtist != null) {
-      final selectedGroup = groups
-          .where((g) => g.name == _selectedArtist)
-          .firstOrNull;
+    if (selectedArtist != null) {
+      final selectedGroup =
+          groups.where((g) => g.name == selectedArtist).firstOrNull ??
+          CatalogSearchEngine.groupByArtist(
+            library.allItems,
+          ).where((g) => g.name == selectedArtist).firstOrNull;
       if (selectedGroup != null) {
         return PopScope(
           canPop: !isArtistsTabActive,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _selectedArtist != null) {
-              setState(() => _selectedArtist = null);
+            if (!didPop && ref.read(selectedArtistProvider) != null) {
+              ref.read(selectedArtistProvider.notifier).clear();
             }
           },
           child: Column(
@@ -549,7 +518,8 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
                   leading: IconButton(
                     tooltip: s.t('All artists', 'Wszyscy artyści'),
                     icon: const Icon(Icons.arrow_back),
-                    onPressed: () => setState(() => _selectedArtist = null),
+                    onPressed: () =>
+                        ref.read(selectedArtistProvider.notifier).clear(),
                   ),
                   title: Text(
                     selectedGroup.name,
@@ -608,7 +578,8 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
               ),
             ),
           ),
-          onTap: () => setState(() => _selectedArtist = group.name),
+          onTap: () =>
+              ref.read(selectedArtistProvider.notifier).select(group.name),
         );
       },
     );

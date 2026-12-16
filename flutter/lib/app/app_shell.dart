@@ -197,10 +197,14 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
   }
 
   void _onSelectTab(int index) {
+    final alreadyOnTab = index == navigationShell.currentIndex;
     navigationShell.goBranch(
       index,
-      initialLocation: index == navigationShell.currentIndex,
+      initialLocation: alreadyOnTab,
     );
+    if (index == 2 && alreadyOnTab) {
+      ref.read(selectedArtistProvider.notifier).clear();
+    }
     if (index == 1) {
       ref.read(searchFocusRequestProvider.notifier).requestFocus();
     } else {
