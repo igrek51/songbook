@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/router.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
-import '../../platform/platform_bridge.dart';
 import '../admin/admin_screen.dart';
 import '../admin/admin_service.dart';
 import '../shares/share_screens.dart';
@@ -637,60 +636,43 @@ Future<void> showSongDetailsDialog(
   await showDialog<void>(
     context: context,
     builder: (dialogContext) {
-      return Consumer(
-        builder: (context, ref, _) {
-          final ytQuery = Uri.encodeQueryComponent(
-            '${item.artistDisplay} ${item.title}'.trim(),
-          );
-          final ytUrl = 'https://www.youtube.com/results?search_query=$ytQuery';
-          return AlertDialog(
-            scrollable: true,
-            title: Text(s.t('Song info', 'Informacje o piosence')),
-            content: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (label, value) in rows)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 96,
-                          child: Text(
-                            label,
-                            style: Theme.of(dialogContext).textTheme.labelMedium
-                                ?.copyWith(
-                                  color: Theme.of(
-                                    dialogContext,
-                                  ).colorScheme.onSurfaceVariant,
-                                ),
-                          ),
-                        ),
-                        Expanded(child: Text(value)),
-                      ],
+      return AlertDialog(
+        scrollable: true,
+        title: Text(s.t('Song info', 'Informacje o piosence')),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (label, value) in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 96,
+                      child: Text(
+                        label,
+                        style: Theme.of(dialogContext).textTheme.labelMedium
+                            ?.copyWith(
+                              color: Theme.of(
+                                dialogContext,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                      ),
                     ),
-                  ),
-              ],
-            ),
-            actions: [
-              TextButton.icon(
-                onPressed: () {
-                  unawaited(
-                    ref.read(platformBridgeProvider).openExternalUrl(ytUrl),
-                  );
-                },
-                icon: const Icon(Icons.play_circle_outline, size: 18),
-                label: const Text('YouTube'),
+                    Expanded(child: Text(value)),
+                  ],
+                ),
               ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: Text(s.closeLabel),
-              ),
-            ],
-          );
-        },
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(s.closeLabel),
+          ),
+        ],
       );
     },
   );
