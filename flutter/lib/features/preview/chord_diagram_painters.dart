@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/chords/chords.dart';
 import '../../core/models/enums.dart';
+import '../../l10n/app_strings.dart';
 
 /// Crisp vector fretboard chord diagram supporting both Vertical (nut at top)
 /// and Horizontal (nut on left) orientations for Guitar, Ukulele, and Mandolin.
@@ -383,10 +384,14 @@ class PianoDiagramWidget extends StatelessWidget {
     super.key,
     required this.voicing,
     this.height = 128,
+    this.notation = ChordsNotation.english,
+    this.forceSharp = false,
   });
 
   final PianoVoicing voicing;
   final double height;
+  final ChordsNotation notation;
+  final bool forceSharp;
 
   @override
   Widget build(BuildContext context) {
@@ -404,6 +409,8 @@ class PianoDiagramWidget extends StatelessWidget {
           voicing: voicing,
           markedColor: markedColor,
           borderColor: isDark ? const Color(0xFF2B2D36) : const Color(0xFF333333),
+          notation: notation,
+          forceSharp: forceSharp,
         ),
       ),
     );
@@ -415,11 +422,52 @@ class _PianoPainter extends CustomPainter {
     required this.voicing,
     required this.markedColor,
     required this.borderColor,
+    required this.notation,
+    required this.forceSharp,
   });
 
   final PianoVoicing voicing;
   final Color markedColor;
   final Color borderColor;
+  final ChordsNotation notation;
+  final bool forceSharp;
+
+  String _noteLabel(int semitone) {
+    final pc = ((semitone % 12) + 12) % 12;
+    final note = indexToNote(
+      pc,
+      forceModifier: forceSharp ? NoteModifier.sharp : null,
+    );
+    return ChordNames.formatNoteName(notation, note, minor: false);
+  }
+
+  void _drawKeyLabel(
+    Canvas canvas,
+    String text,
+    Offset center,
+    double maxWidth,
+    TextStyle style,
+  ) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    if (tp.width > maxWidth - 2 && tp.width > 0) {
+      final scale = (maxWidth - 2) / tp.width;
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.scale(scale, scale);
+      tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+      canvas.restore();
+    } else {
+      tp.paint(
+        canvas,
+        Offset(center.dx - tp.width / 2, center.dy - tp.height / 2),
+      );
+    }
+    tp.dispose();
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -449,11 +497,32 @@ class _PianoPainter extends CustomPainter {
       final marked = voicing.markedNotes.contains(n);
       canvas.drawRRect(rect, marked ? markFill : whiteFill);
       canvas.drawRRect(rect, strokePaint);
+      final center = Offset(whiteIdx * whiteW + whiteW / 2, whiteH - 14);
       if (marked) {
-        canvas.drawCircle(
-          Offset(whiteIdx * whiteW + whiteW / 2, whiteH - 14),
-          4.2,
-          Paint()..color = Colors.white,
+        _drawKeyLabel(
+          canvas,
+          _noteLabel(n),
+          center,
+          whiteW,
+          const TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.bold,
+            color: Colors.white,
+            fontFamily: 'Roboto',
+          ),
+        );
+      } else if (n % 12 == 0) {
+        _drawKeyLabel(
+          canvas,
+          _noteLabel(0),
+          center,
+          whiteW,
+          const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF777E8C),
+            fontFamily: 'Roboto',
+          ),
         );
       }
     }
@@ -477,18 +546,36 @@ class _PianoPainter extends CustomPainter {
           bottomRight: const Radius.circular(2),
         );
         canvas.drawRRect(inner, markFill);
-        canvas.drawCircle(
-          Offset(left + blackW / 2, blackH - 11),
-          3.4,
-          Paint()..color = Colors.white,
-        );
+        if (blackW >= 14) {
+          _drawKeyLabel(
+            canvas,
+            _noteLabel(n),
+            Offset(left + blackW / 2, blackH - 12),
+            blackW - 2,
+            const TextStyle(
+              fontSize: 8.5,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+              fontFamily: 'Roboto',
+            ),
+          );
+        } else {
+          canvas.drawCircle(
+            Offset(left + blackW / 2, blackH - 11),
+            3.4,
+            Paint()..color = Colors.white,
+          );
+        }
       }
     }
   }
 
   @override
   bool shouldRepaint(covariant _PianoPainter oldDelegate) =>
-      oldDelegate.voicing != voicing || oldDelegate.markedColor != markedColor;
+      oldDelegate.voicing != voicing ||
+      oldDelegate.markedColor != markedColor ||
+      oldDelegate.notation != notation ||
+      oldDelegate.forceSharp != forceSharp;
 }
 
 /// Interactive card displaying a chord's vector diagram with alternate voicing
@@ -525,8 +612,46 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
     }
   }
 
+  String _formatPitchClass(int pitchClass) {
+    final pc = ((pitchClass % 12) + 12) % 12;
+    final note = indexToNote(
+      pc,
+      forceModifier: widget.forceSharp ? NoteModifier.sharp : null,
+    );
+    return ChordNames.formatNoteName(widget.sourceNotation, note, minor: false);
+  }
+
+  List<String> _notesForPiano(PianoVoicing piano) {
+    final sorted = piano.markedNotes.toList()..sort();
+    final seen = <int>{};
+    final out = <String>[];
+    for (final semitone in sorted) {
+      final pc = ((semitone % 12) + 12) % 12;
+      if (seen.add(pc)) {
+        out.add(_formatPitchClass(pc));
+      }
+    }
+    return out;
+  }
+
+  List<String> _notesForFretted(FretboardVoicing voicing, InstrumentSpec spec) {
+    final seen = <int>{};
+    final out = <String>[];
+    final count = math.min(voicing.frets.length, spec.openMidiNotes.length);
+    for (var i = 0; i < count; i++) {
+      final fret = voicing.frets[i];
+      if (fret < 0) continue;
+      final pc = (spec.openMidiNotes[i] + fret) % 12;
+      if (seen.add(pc)) {
+        out.add(_formatPitchClass(pc));
+      }
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final rawChord = widget.chordName.trim();
     final displayTitle = widget.forceSharp
@@ -547,8 +672,9 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
         sourceNotation: widget.sourceNotation,
       );
       if (piano == null) {
-        return _missingDiagram(theme, displayTitle);
+        return _missingDiagram(theme, s, displayTitle);
       }
+      final notes = _notesForPiano(piano);
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -556,8 +682,22 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
           const SizedBox(height: 12),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: PianoDiagramWidget(voicing: piano),
+            child: PianoDiagramWidget(
+              voicing: piano,
+              notation: widget.sourceNotation,
+              forceSharp: widget.forceSharp,
+            ),
           ),
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              notes.join(' · '),
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ],
         ],
       );
     }
@@ -569,56 +709,100 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
       sourceNotation: widget.sourceNotation,
     );
     if (voicings.isEmpty) {
-      return _missingDiagram(theme, displayTitle);
+      return _missingDiagram(theme, s, displayTitle);
     }
 
     final idx = _voicingIndex.clamp(0, voicings.length - 1);
     final current = voicings[idx];
+    final notes = _notesForFretted(current, spec);
+
+    void stepVoicing(int delta) {
+      setState(() {
+        _voicingIndex = (idx + delta + voicings.length) % voicings.length;
+      });
+    }
+
+    Widget diagram = FretboardDiagramWidget(
+      voicing: current,
+      spec: spec,
+      style: widget.diagramStyle,
+    );
+    if (voicings.length > 1) {
+      diagram = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragEnd: (details) {
+          final velocity = details.primaryVelocity ?? 0;
+          if (velocity < -150) {
+            stepVoicing(1);
+          } else if (velocity > 150) {
+            stepVoicing(-1);
+          }
+        },
+        child: diagram,
+      );
+    }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(displayTitle, style: theme.textTheme.titleLarge),
         const SizedBox(height: 8),
-        FretboardDiagramWidget(
-          voicing: current,
-          spec: spec,
-          style: widget.diagramStyle,
-        ),
-        if (voicings.length > 1)
+        diagram,
+        if (notes.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            notes.join(' · '),
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              letterSpacing: 0.4,
+            ),
+          ),
+        ],
+        if (voicings.length > 1) ...[
           Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.only(top: 4),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  tooltip: 'Previous voicing',
+                  tooltip: s.t('Previous voicing', 'Poprzedni układ'),
                   icon: const Icon(Icons.chevron_left),
-                  onPressed: () => setState(
-                    () => _voicingIndex = (idx - 1 + voicings.length) % voicings.length,
-                  ),
+                  onPressed: () => stepVoicing(-1),
                 ),
                 Text(
-                  'Voicing ${idx + 1} of ${voicings.length}',
+                  s.t(
+                    'Voicing ${idx + 1} of ${voicings.length}',
+                    'Układ ${idx + 1} z ${voicings.length}',
+                  ),
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Next voicing',
+                  tooltip: s.t('Next voicing', 'Następny układ'),
                   icon: const Icon(Icons.chevron_right),
-                  onPressed: () => setState(
-                    () => _voicingIndex = (idx + 1) % voicings.length,
-                  ),
+                  onPressed: () => stepVoicing(1),
                 ),
               ],
             ),
           ),
+          _VoicingPageDots(
+            count: voicings.length,
+            activeIndex: idx,
+            onSelect: (target) => setState(() => _voicingIndex = target),
+          ),
+        ],
       ],
     );
   }
 
-  Widget _missingDiagram(ThemeData theme, String chord) {
+  Widget _missingDiagram(ThemeData theme, AppStrings s, String chord) {
+    final instName = switch (widget.instrument) {
+      ChordsInstrument.guitar => s.t('guitar', 'gitarowego'),
+      ChordsInstrument.ukulele => s.t('ukulele', 'ukulele'),
+      ChordsInstrument.mandolin => s.t('mandolin', 'mandolinowego'),
+      ChordsInstrument.piano => s.t('piano', 'pianinowego'),
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 20),
       child: Column(
@@ -631,13 +815,64 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
           ),
           const SizedBox(height: 8),
           Text(
-            'No ${widget.instrument.name} diagram for "$chord"',
+            s.t(
+              'No $instName diagram for "$chord"',
+              'Brak diagramu $instName dla "$chord"',
+            ),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _VoicingPageDots extends StatelessWidget {
+  const _VoicingPageDots({
+    required this.count,
+    required this.activeIndex,
+    required this.onSelect,
+  });
+
+  final int count;
+  final int activeIndex;
+  final ValueChanged<int> onSelect;
+
+  static const int _maxVisibleDots = 10;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final start = count <= _maxVisibleDots
+        ? 0
+        : (activeIndex - _maxVisibleDots ~/ 2).clamp(
+            0,
+            count - _maxVisibleDots,
+          );
+    final end = math.min(count, start + _maxVisibleDots);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = start; i < end; i++)
+          GestureDetector(
+            onTap: () => onSelect(i),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: i == activeIndex ? 14 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: i == activeIndex
+                    ? colorScheme.primary
+                    : colorScheme.outlineVariant,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

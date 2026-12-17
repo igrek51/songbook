@@ -31,6 +31,67 @@ import 'strumming_bar.dart';
 
 enum _DockedPanel { none, transpose, autoscroll, cast }
 
+/// Detects the song's display key label (accurately distinguishing major vs
+/// relative minor such as `C` vs `Am`) from the transposed lyrics pipeline result.
+String? detectDisplayKeyLabel(
+  ArrangedLyricsResult result, {
+  required ChordsNotation notation,
+  required bool forceSharps,
+}) {
+  if (result.uniqueChordNames.isEmpty) return null;
+  final key = result.detectedKey;
+  final minorDominantPc = moveNote(key.submediant, 7);
+
+  var majorScore = 0;
+  var minorScore = 0;
+  Chord? firstChord;
+  Chord? lastChord;
+
+  for (final line in result.transposed.lines) {
+    if (line.isTab) continue;
+    for (final frag in line.fragments) {
+      if (frag.type != LyricsTextType.chords) continue;
+      for (final cf in frag.chordFragments) {
+        final chord = cf.type == ChordFragmentType.singleChord
+            ? cf.singleChord
+            : (cf.type == ChordFragmentType.compoundChord
+                  ? cf.compoundChord?.chord1
+                  : null);
+        if (chord == null) continue;
+        firstChord ??= chord;
+        lastChord = chord;
+        if (chord.noteIndex == key.tonic && !chord.minor) {
+          majorScore += 2;
+        } else if (chord.noteIndex == key.submediant && chord.minor) {
+          minorScore += 2;
+        } else if (chord.noteIndex == minorDominantPc && !chord.minor) {
+          minorScore += 3;
+        }
+      }
+    }
+  }
+
+  if (firstChord != null) {
+    if (firstChord.noteIndex == key.tonic && !firstChord.minor) {
+      majorScore += 3;
+    } else if (firstChord.noteIndex == key.submediant && firstChord.minor) {
+      minorScore += 3;
+    }
+  }
+  if (lastChord != null) {
+    if (lastChord.noteIndex == key.tonic && !lastChord.minor) {
+      majorScore += 4;
+    } else if (lastChord.noteIndex == key.submediant && lastChord.minor) {
+      minorScore += 4;
+    }
+  }
+
+  final isMinor = minorScore > majorScore;
+  final baseNote = isMinor ? key.baseMinorNote : key.baseMajorNote;
+  final keyNote = forceSharps ? convertToSharp(baseNote, notation) : baseNote;
+  return ChordNames.formatNoteName(notation, keyNote, minor: isMinor);
+}
+
 class _BridgeLeaseCounts {
   int wakeLock = 0;
   int volumeIntercept = 0;
@@ -92,6 +153,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   double _lastAppliedCastScrollStart = -1;
   String? _lastCastSongId;
   bool _spectatorShowFullLyrics = false;
+  bool _spectatorScrollPaused = false;
   String? _hudMessage;
   bool _autostartTriggered = false;
   bool _userEditedTransposition = false;
@@ -187,6 +249,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       _lastAppliedCastScrollStart = -1;
       _lastCastSongId = null;
       _spectatorShowFullLyrics = false;
+      _spectatorScrollPaused = false;
       _autostartTriggered = false;
       _userEditedTransposition = false;
       _userEditedSpeed = false;
@@ -233,21 +296,158 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     );
   }
 
-  void _openPlaylistSongStep(int delta) {
-    final step = _resolvePlaylistStep(delta);
-    if (step == null) return;
+  void _setFullscreen(bool enabled) {
+    if (_isFullscreen == enabled) return;
+    setState(() => _isFullscreen = enabled);
+    if (!kIsWeb) {
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(
+          enabled ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+        ),
+      );
+    }
+  }
+
+  void _openPlaylistSongAt(Playlist playlist, int targetIndex) {
+    if (targetIndex < 0 || targetIndex >= playlist.songs.length) return;
+    final targetRef = playlist.songs[targetIndex];
     _autoscrollController.stop();
     unawaited(_platformEventSub?.cancel());
     _platformEventSub = null;
     unawaited(
-      ref.read(libraryControllerProvider.notifier).recordSongOpen(step.targetRef),
+      ref.read(libraryControllerProvider.notifier).recordSongOpen(targetRef),
     );
     context.pushReplacement(
       songPreviewPath(
-        step.targetRef,
-        playlistId: step.playlist.id,
-        playlistIndex: step.targetIndex,
+        targetRef,
+        playlistId: playlist.id,
+        playlistIndex: targetIndex,
       ),
+    );
+  }
+
+  void _openPlaylistSongStep(int delta) {
+    final step = _resolvePlaylistStep(delta);
+    if (step == null) return;
+    _openPlaylistSongAt(step.playlist, step.targetIndex);
+  }
+
+  Future<void> _showPlaylistSetlistSheet(
+    Playlist playlist,
+    int currentIndex,
+    LibraryState library,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final s = AppStrings.of(sheetContext);
+        final colorScheme = Theme.of(sheetContext).colorScheme;
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.55,
+          minChildSize: 0.35,
+          maxChildSize: 0.85,
+          builder: (context, scrollController) {
+            return SafeArea(
+              top: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.queue_music,
+                          size: 20,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            playlist.name,
+                            style: Theme.of(context).textTheme.titleMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(
+                          '${currentIndex + 1} / ${playlist.songs.length}',
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: ListView.builder(
+                      controller: scrollController,
+                      itemCount: playlist.songs.length,
+                      itemBuilder: (context, index) {
+                        final songRef = playlist.songs[index];
+                        final resolved = library.resolveRef(songRef);
+                        final isCurrent = index == currentIndex;
+                        return ListTile(
+                          selected: isCurrent,
+                          selectedTileColor: colorScheme.primaryContainer
+                              .withValues(alpha: 0.35),
+                          leading: SizedBox(
+                            width: 28,
+                            child: Center(
+                              child: isCurrent
+                                  ? Icon(
+                                      Icons.play_arrow,
+                                      size: 20,
+                                      color: colorScheme.primary,
+                                    )
+                                  : Text(
+                                      '${index + 1}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelMedium
+                                          ?.copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                            ),
+                          ),
+                          title: Text(
+                            resolved?.title ??
+                                s.t('Unknown song', 'Nieznana piosenka'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: isCurrent
+                                ? const TextStyle(fontWeight: FontWeight.w600)
+                                : null,
+                          ),
+                          subtitle:
+                              (resolved != null &&
+                                  resolved.artistDisplay.isNotEmpty)
+                              ? Text(
+                                  resolved.artistDisplay,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                )
+                              : null,
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            if (!isCurrent) {
+                              _openPlaylistSongAt(playlist, index);
+                            }
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -658,7 +858,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       case PreviewTopBarAction.chordDiagrams:
         _openChordsSheet();
       case PreviewTopBarAction.quickSettings:
-        unawaited(showPreviewQuickSettingsSheet(context, ref));
+        unawaited(
+          showPreviewQuickSettingsSheet(
+            context,
+            ref,
+            onToggleFullscreen: () => _setFullscreen(!_isFullscreen),
+            isFullscreen: _isFullscreen,
+          ),
+        );
       case PreviewTopBarAction.favourite:
         unawaited(
           ref
@@ -677,11 +884,17 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     }
   }
 
-  void _openAnotherRandomSong(SongRef exclude) {
+  void _openAnotherRandomSong(SongRef exclude, {bool showHud = false}) {
     final picked = ref
         .read(libraryControllerProvider.notifier)
         .pickRandomSong(exclude: exclude);
     if (picked == null) return;
+    if (showHud && mounted) {
+      final s = AppStrings.of(context);
+      _showHudMessage(
+        s.t('Random song: ${picked.title}', 'Losowa piosenka: ${picked.title}'),
+      );
+    }
     _autoscrollController.stop();
     unawaited(_platformEventSub?.cancel());
     _platformEventSub = null;
@@ -784,6 +997,24 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       _applyTransposition(0);
       return KeyEventResult.handled;
     }
+    if (key == LogicalKeyboardKey.arrowLeft &&
+        (HardwareKeyboard.instance.isAltPressed ||
+            (!_latestSettings.horizontalScroll &&
+                _canvasController.maxScrollX <= 1.0))) {
+      if (_resolvePlaylistStep(-1) != null) {
+        _openPlaylistSongStep(-1);
+        return KeyEventResult.handled;
+      }
+    }
+    if (key == LogicalKeyboardKey.arrowRight &&
+        (HardwareKeyboard.instance.isAltPressed ||
+            (!_latestSettings.horizontalScroll &&
+                _canvasController.maxScrollX <= 1.0))) {
+      if (_resolvePlaylistStep(1) != null) {
+        _openPlaylistSongStep(1);
+        return KeyEventResult.handled;
+      }
+    }
     if (key == LogicalKeyboardKey.keyR &&
         !HardwareKeyboard.instance.isControlPressed &&
         !HardwareKeyboard.instance.isMetaPressed) {
@@ -793,12 +1024,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     if (key == LogicalKeyboardKey.keyF &&
         !HardwareKeyboard.instance.isControlPressed &&
         !HardwareKeyboard.instance.isMetaPressed) {
-      setState(() => _isFullscreen = !_isFullscreen);
+      _setFullscreen(!_isFullscreen);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape) {
       if (_isFullscreen) {
-        setState(() => _isFullscreen = false);
+        _setFullscreen(false);
         return KeyEventResult.handled;
       }
       if (_activePanel != _DockedPanel.none) {
@@ -811,6 +1042,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   @override
   void dispose() {
+    if (_isFullscreen && !kIsWeb) {
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    }
     _hudTimer?.cancel();
     unawaited(_platformEventSub?.cancel());
     _platformEventSub = null;
@@ -870,10 +1104,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             _autoscrollController.stop();
             _canvasController.resetScroll();
             if (_transposition != nextTransposition ||
-                _spectatorShowFullLyrics) {
+                _spectatorShowFullLyrics ||
+                _spectatorScrollPaused) {
               setState(() {
                 _transposition = nextTransposition;
                 _spectatorShowFullLyrics = false;
+                _spectatorScrollPaused = false;
               });
             }
           });
@@ -885,6 +1121,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
               castSong.toCustomSong(newId: castSong.id),
             );
       // Spectator auto-follows presenter transposition & scroll when enabled.
+      if (!cast.followScroll && _spectatorScrollPaused) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _spectatorScrollPaused) {
+            setState(() => _spectatorScrollPaused = false);
+          }
+        });
+      }
       if (cast.isSpectator &&
           cast.followTransposition &&
           cast.session?.songTransposition != null) {
@@ -900,6 +1143,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       final remoteScroll = cast.session?.scroll;
       if (cast.isSpectator &&
           cast.followScroll &&
+          !_spectatorScrollPaused &&
           remoteScroll != null &&
           (remoteScroll.viewStart - _lastAppliedCastScrollStart).abs() > 0.05) {
         _lastAppliedCastScrollStart = remoteScroll.viewStart;
@@ -975,6 +1219,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         version?.strummingPattern ?? item.customSong?.strummingPattern;
     final tempoBpm = version?.tempoBpm ?? item.customSong?.tempoBpm;
     final metre = version?.metre ?? item.customSong?.metre;
+    final songCapo =
+        version?.capo ?? (item.customSong?.metadata['capo'] as num?)?.toInt();
     final strummingPattern =
         (strummingRaw != null && strummingRaw.trim().isNotEmpty)
         ? StrummingPattern.parse(
@@ -995,6 +1241,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final overflowActions = PreviewTopBarAction.values
         .where((a) => !pinnedActions.contains(a))
         .toList();
+    final menuActions = _toolbarExpanded
+        ? overflowActions
+        : PreviewTopBarAction.values;
 
     final titleFontSize = item.title.length > 48
         ? 14.5
@@ -1012,6 +1261,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
               activePlaylist.songs.indexWhere(
                 (s) => s.storageKey == _songRef.storageKey,
               ));
+    final nextPlaylistTitle =
+        (activePlaylist != null &&
+            activePlaylistIdx >= 0 &&
+            activePlaylistIdx + 1 < activePlaylist.songs.length)
+        ? library.resolveRef(activePlaylist.songs[activePlaylistIdx + 1])?.title
+        : null;
 
     final presenterSlideLines = cast.isPresenter
         ? slideLineCountForMode(cast.scrollMode)
@@ -1123,6 +1378,38 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                               ),
                                             ),
                                           ),
+                                        if (songCapo != null && songCapo > 0)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 3,
+                                            ),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 1.5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.18,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: Text(
+                                                s.t(
+                                                  'Capo $songCapo',
+                                                  'Kapo $songCapo',
+                                                ),
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  height: 1.15,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                       ],
                                     ),
                                   ),
@@ -1148,6 +1435,191 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                           _toolbarExpanded = !_toolbarExpanded,
                                     ),
                                   ),
+                                  PopupMenuButton<String>(
+                                    iconColor: Colors.white,
+                                    padding: EdgeInsets.zero,
+                                    tooltip: s.t(
+                                      'More options',
+                                      'Więcej opcji',
+                                    ),
+                                    onSelected: (choice) {
+                                      if (choice == 'fullscreen') {
+                                        _setFullscreen(true);
+                                      } else if (choice == 'info') {
+                                        unawaited(
+                                          showSongDetailsDialog(
+                                            context,
+                                            item,
+                                            activeVersion: version,
+                                          ),
+                                        );
+                                      } else if (choice == 'playlist') {
+                                        unawaited(
+                                          showAddToPlaylistDialog(
+                                            context,
+                                            ref,
+                                            item.ref,
+                                          ),
+                                        );
+                                      } else if (choice == 'share') {
+                                        unawaited(
+                                          showShareSongDialog(
+                                            context,
+                                            ref,
+                                            item,
+                                          ),
+                                        );
+                                      } else if (choice == 'edit' &&
+                                          item.customSong != null) {
+                                        unawaited(
+                                          context.push(
+                                            '${AppRoutes.editor}/${Uri.encodeComponent(item.customSong!.id)}',
+                                          ),
+                                        );
+                                      } else if (choice == 'copy' &&
+                                          item.publicSong != null) {
+                                        unawaited(
+                                          savePersonalCopyAndNotify(
+                                            context,
+                                            ref,
+                                            item.publicSong!,
+                                          ),
+                                        );
+                                      } else {
+                                        final parsed =
+                                            PreviewTopBarAction.fromId(choice);
+                                        if (parsed != null) {
+                                          _triggerAction(parsed, item);
+                                        }
+                                      }
+                                    },
+                                    itemBuilder: (context) => [
+                                      for (final action in menuActions)
+                                        PopupMenuItem<String>(
+                                          value: action.id,
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: Icon(
+                                              _actionIcon(action, isFav),
+                                            ),
+                                            title: Text(
+                                              action ==
+                                                      PreviewTopBarAction
+                                                          .favourite
+                                                  ? (isFav
+                                                        ? s.t(
+                                                            'Remove from favourites',
+                                                            'Usuń z ulubionych',
+                                                          )
+                                                        : s.t(
+                                                            'Add to favourites',
+                                                            'Dodaj do ulubionych',
+                                                          ))
+                                                  : previewActionLabel(
+                                                      action,
+                                                      s,
+                                                    ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (menuActions.isNotEmpty)
+                                        const PopupMenuDivider(),
+                                      PopupMenuItem<String>(
+                                        value: 'share',
+                                        child: ListTile(
+                                          dense: true,
+                                          contentPadding: EdgeInsets.zero,
+                                          leading: const Icon(
+                                            Icons.share_outlined,
+                                          ),
+                                          title: Text(
+                                            s.t(
+                                              'Share link',
+                                              'Udostępnij link',
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      PopupMenuItem<String>(
+                                        value: 'playlist',
+                                        child: ListTile(
+                                          dense: true,
+                                          contentPadding: EdgeInsets.zero,
+                                          leading: const Icon(
+                                            Icons.playlist_add,
+                                          ),
+                                          title: Text(
+                                            s.t(
+                                              'Add to playlist',
+                                              'Dodaj do playlisty',
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      if (item.customSong != null)
+                                        PopupMenuItem<String>(
+                                          value: 'edit',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: const Icon(
+                                              Icons.edit_outlined,
+                                            ),
+                                            title: Text(
+                                              s.t(
+                                                'Edit song',
+                                                'Edytuj piosenkę',
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (item.publicSong != null)
+                                        PopupMenuItem<String>(
+                                          value: 'copy',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: const Icon(
+                                              Icons.copy_outlined,
+                                            ),
+                                            title: Text(
+                                              s.t(
+                                                'Save a personal copy',
+                                                'Zapisz własną kopię',
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      PopupMenuItem<String>(
+                                        value: 'fullscreen',
+                                        child: ListTile(
+                                          dense: true,
+                                          contentPadding: EdgeInsets.zero,
+                                          leading: const Icon(Icons.fullscreen),
+                                          title: Text(
+                                            s.t('Fullscreen', 'Pełny ekran'),
+                                          ),
+                                        ),
+                                      ),
+                                      PopupMenuItem<String>(
+                                        value: 'info',
+                                        child: ListTile(
+                                          dense: true,
+                                          contentPadding: EdgeInsets.zero,
+                                          leading: const Icon(
+                                            Icons.info_outline,
+                                          ),
+                                          title: Text(
+                                            s.t(
+                                              'Song info',
+                                              'Informacje o piosence',
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               ),
                             ),
@@ -1161,217 +1633,20 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                               SizedBox(
                                 height: 40,
                                 child: Row(
-                                children: [
-                                  for (final action in pinnedActions)
-                                    Expanded(
-                                      child: Center(
-                                        child: _buildTopBarActionButton(
-                                          action,
-                                          item,
-                                          isFav,
+                                  children: [
+                                    for (final action in pinnedActions)
+                                      Expanded(
+                                        child: Center(
+                                          child: _buildTopBarActionButton(
+                                            action,
+                                            item,
+                                            isFav,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  Expanded(
-                                    child: Center(
-                                      child: PopupMenuButton<String>(
-                                        iconColor: Colors.white,
-                                        padding: EdgeInsets.zero,
-                                        tooltip: s.t(
-                                          'More options',
-                                          'Więcej opcji',
-                                        ),
-                                        onSelected: (choice) {
-                                          if (choice == 'fullscreen') {
-                                            setState(
-                                              () => _isFullscreen = true,
-                                            );
-                                          } else if (choice == 'info') {
-                                            unawaited(
-                                              showSongDetailsDialog(
-                                                context,
-                                                item,
-                                              ),
-                                            );
-                                          } else if (choice == 'playlist') {
-                                            unawaited(
-                                              showAddToPlaylistDialog(
-                                                context,
-                                                ref,
-                                                item.ref,
-                                              ),
-                                            );
-                                          } else if (choice == 'share') {
-                                            unawaited(
-                                              showShareSongDialog(
-                                                context,
-                                                ref,
-                                                item,
-                                              ),
-                                            );
-                                          } else if (choice == 'edit' &&
-                                              item.customSong != null) {
-                                            unawaited(
-                                              context.push(
-                                                '${AppRoutes.editor}/${Uri.encodeComponent(item.customSong!.id)}',
-                                              ),
-                                            );
-                                          } else if (choice == 'copy' &&
-                                              item.publicSong != null) {
-                                            unawaited(
-                                              savePersonalCopyAndNotify(
-                                                context,
-                                                ref,
-                                                item.publicSong!,
-                                              ),
-                                            );
-                                          } else {
-                                            final parsed =
-                                                PreviewTopBarAction.fromId(
-                                                  choice,
-                                                );
-                                            if (parsed != null) {
-                                              _triggerAction(parsed, item);
-                                            }
-                                          }
-                                        },
-                                        itemBuilder: (context) => [
-                                          for (final action in overflowActions)
-                                            PopupMenuItem<String>(
-                                              value: action.id,
-                                              child: ListTile(
-                                                dense: true,
-                                                contentPadding: EdgeInsets.zero,
-                                                leading: Icon(
-                                                  _actionIcon(action, isFav),
-                                                ),
-                                                title: Text(
-                                                  action ==
-                                                          PreviewTopBarAction
-                                                              .favourite
-                                                      ? (isFav
-                                                            ? s.t(
-                                                                'Remove from favourites',
-                                                                'Usuń z ulubionych',
-                                                              )
-                                                            : s.t(
-                                                                'Add to favourites',
-                                                                'Dodaj do ulubionych',
-                                                              ))
-                                                      : previewActionLabel(
-                                                          action,
-                                                          s,
-                                                        ),
-                                                ),
-                                              ),
-                                            ),
-                                          if (overflowActions.isNotEmpty)
-                                            const PopupMenuDivider(),
-                                          PopupMenuItem<String>(
-                                            value: 'share',
-                                            child: ListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              leading: const Icon(
-                                                Icons.share_outlined,
-                                              ),
-                                              title: Text(
-                                                s.t(
-                                                  'Share link',
-                                                  'Udostępnij link',
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          PopupMenuItem<String>(
-                                            value: 'playlist',
-                                            child: ListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              leading: const Icon(
-                                                Icons.playlist_add,
-                                              ),
-                                              title: Text(
-                                                s.t(
-                                                  'Add to playlist',
-                                                  'Dodaj do playlisty',
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          if (item.customSong != null)
-                                            PopupMenuItem<String>(
-                                              value: 'edit',
-                                              child: ListTile(
-                                                dense: true,
-                                                contentPadding: EdgeInsets.zero,
-                                                leading: const Icon(
-                                                  Icons.edit_outlined,
-                                                ),
-                                                title: Text(
-                                                  s.t(
-                                                    'Edit song',
-                                                    'Edytuj piosenkę',
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          if (item.publicSong != null)
-                                            PopupMenuItem<String>(
-                                              value: 'copy',
-                                              child: ListTile(
-                                                dense: true,
-                                                contentPadding: EdgeInsets.zero,
-                                                leading: const Icon(
-                                                  Icons.copy_outlined,
-                                                ),
-                                                title: Text(
-                                                  s.t(
-                                                    'Save a personal copy',
-                                                    'Zapisz własną kopię',
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          PopupMenuItem<String>(
-                                            value: 'fullscreen',
-                                            child: ListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              leading: const Icon(
-                                                Icons.fullscreen,
-                                              ),
-                                              title: Text(
-                                                s.t(
-                                                  'Fullscreen',
-                                                  'Pełny ekran',
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          PopupMenuItem<String>(
-                                            value: 'info',
-                                            child: ListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              leading: const Icon(
-                                                Icons.info_outline,
-                                              ),
-                                              title: Text(
-                                                s.t(
-                                                  'Song info',
-                                                  'Informacje o piosence',
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
                             ],
                           ],
                         ),
@@ -1406,117 +1681,193 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     !strummingPattern.isEmpty)
                   StrummingBarWidget(pattern: strummingPattern),
                 Expanded(
-                  child: showSpectatorSlides
-                      ? _SpectatorSlideView(
+                  child: Stack(
+                    children: [
+                      if (showSpectatorSlides)
+                        _SpectatorSlideView(
                           slideText: spectatorSlideText,
                           fontFamily: settings.fontFamily.fontFamily,
                           baseFontSize: _liveFontSize ?? settings.fontSize,
+                          notation: settings.chordsNotation,
                           onSwitchToFullLyrics: () => setState(
                             () => _spectatorShowFullLyrics = true,
                           ),
                         )
-                      : Stack(
-                          children: [
-                            LyricsCanvasWidget(
-                              controller: _canvasController,
-                              rawContent: rawContent,
-                              separateTabs: version?.tabs,
-                              sourceNotation: sourceNotation,
-                              targetNotation: settings.chordsNotation,
-                              displayStyle: settings.chordsDisplayStyle,
-                              fontFamily: settings.fontFamily,
-                              fontSize: _liveFontSize ?? settings.fontSize,
-                              transposition: _transposition,
+                      else
+                        LyricsCanvasWidget(
+                          controller: _canvasController,
+                          rawContent: rawContent,
+                          separateTabs: version?.tabs,
+                          sourceNotation: sourceNotation,
+                          targetNotation: settings.chordsNotation,
+                          displayStyle: settings.chordsDisplayStyle,
+                          fontFamily: settings.fontFamily,
+                          fontSize: _liveFontSize ?? settings.fontSize,
+                          transposition: _transposition,
+                          forceSharps: settings.forceSharpNotes,
+                          trimWhitespaces: settings.trimWhitespaces,
+                          horizontalScroll: settings.horizontalScroll,
+                          showEyeFocus: settings.autoscrollShowEyeFocus,
+                          slideWindowLines: presenterSlideLines > 0
+                              ? presenterSlideLines
+                              : null,
+                          onFontSizeChanged: (nextSize) {
+                            setState(() => _liveFontSize = nextSize);
+                            _fontSizeSaver.schedule(nextSize);
+                            _showHudMessage(
+                              s.t(
+                                'Font: ${nextSize.round()} pt',
+                                'Czcionka: ${nextSize.round()} pt',
+                              ),
+                            );
+                          },
+                          onChordTap: (chordName) {
+                            if (_autoscrollController.isRunning) {
+                              _autoscrollController.stop();
+                            }
+                            _openChordsSheet(initialChord: chordName);
+                          },
+                          onCanvasTap: () {
+                            if (_autoscrollController.isRunning) {
+                              _autoscrollController.stop();
+                            }
+                          },
+                          onCanvasDoubleTap: _toggleAutoscrollWithHud,
+                          onManualScrollLines: (delta) {
+                            _autoscrollController.onManualScroll(delta);
+                            _broadcastPresenterScroll();
+                            if (widget.isCastLive &&
+                                cast.isSpectator &&
+                                cast.followScroll &&
+                                !_spectatorScrollPaused &&
+                                delta.abs() > 0.15) {
+                              setState(() => _spectatorScrollPaused = true);
+                            }
+                          },
+                          onHorizontalFling: (dir) {
+                            if (_resolvePlaylistStep(dir) != null) {
+                              _openPlaylistSongStep(dir);
+                            } else if (settings.swipeToRandomizeAgain) {
+                              _openAnotherRandomSong(item.ref, showHud: true);
+                            }
+                          },
+                          onPipelineUpdated: (result) {
+                            _lastPipelineResult = result;
+                            final unique = result.uniqueChordNames.toList(
+                              growable: false,
+                            );
+                            final key = detectDisplayKeyLabel(
+                              result,
+                              notation: settings.chordsNotation,
                               forceSharps: settings.forceSharpNotes,
-                              trimWhitespaces: settings.trimWhitespaces,
-                              horizontalScroll: settings.horizontalScroll,
-                              showEyeFocus: settings.autoscrollShowEyeFocus,
-                              slideWindowLines: presenterSlideLines > 0
-                                  ? presenterSlideLines
-                                  : null,
-                              onFontSizeChanged: (nextSize) {
-                                setState(() => _liveFontSize = nextSize);
-                                _fontSizeSaver.schedule(nextSize);
-                              },
-                              onChordTap: (chordName) {
-                                if (_autoscrollController.isRunning) {
-                                  _autoscrollController.stop();
-                                }
-                                _openChordsSheet(initialChord: chordName);
-                              },
-                              onCanvasTap: () {
-                                if (_autoscrollController.isRunning) {
-                                  _autoscrollController.stop();
-                                }
-                              },
-                              onCanvasDoubleTap: _toggleAutoscrollWithHud,
-                              onManualScrollLines: (delta) {
-                                _autoscrollController.onManualScroll(delta);
-                                _broadcastPresenterScroll();
-                              },
-                              onHorizontalFling: (dir) {
-                                if (_resolvePlaylistStep(dir) != null) {
-                                  _openPlaylistSongStep(dir);
-                                } else if (settings.swipeToRandomizeAgain) {
-                                  _openAnotherRandomSong(item.ref);
-                                }
-                              },
-                              onPipelineUpdated: (result) {
-                                _lastPipelineResult = result;
-                                final unique = result.uniqueChordNames.toList(
-                                  growable: false,
-                                );
-                                final keyNote = settings.forceSharpNotes
-                                    ? convertToSharp(
-                                        result.detectedKey.baseMajorNote,
-                                        settings.chordsNotation,
-                                      )
-                                    : result.detectedKey.baseMajorNote;
-                                final key = unique.isEmpty
-                                    ? null
-                                    : ChordNames.formatNoteName(
-                                        settings.chordsNotation,
-                                        keyNote,
-                                        minor: false,
-                                      );
-                                if (!mounted) return;
-                                if (_detectedKeyLabel != key ||
-                                    !listEquals(_uniqueChords, unique)) {
-                                  setState(() {
-                                    _uniqueChords = unique;
-                                    _detectedKeyLabel = key;
-                                  });
-                                }
-                              },
+                            );
+                            if (!mounted) return;
+                            if (_detectedKeyLabel != key ||
+                                !listEquals(_uniqueChords, unique)) {
+                              setState(() {
+                                _uniqueChords = unique;
+                                _detectedKeyLabel = key;
+                              });
+                            }
+                          },
+                        ),
+                      if (!showSpectatorSlides &&
+                          spectatorSlideText != null &&
+                          _spectatorShowFullLyrics)
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: ActionChip(
+                            avatar: const Icon(
+                              Icons.slideshow_outlined,
+                              size: 16,
                             ),
-                            if (spectatorSlideText != null &&
-                                _spectatorShowFullLyrics)
-                              Positioned(
-                                top: 8,
-                                right: 8,
-                                child: ActionChip(
-                                  avatar: const Icon(
-                                    Icons.slideshow_outlined,
-                                    size: 16,
+                            label: Text(
+                              s.t('Slides view', 'Widok slajdów'),
+                            ),
+                            onPressed: () => setState(
+                              () => _spectatorShowFullLyrics = false,
+                            ),
+                          ),
+                        ),
+                      if (!showSpectatorSlides &&
+                          widget.isCastLive &&
+                          cast.isSpectator &&
+                          cast.followScroll &&
+                          _spectatorScrollPaused)
+                        Positioned(
+                          right: 12,
+                          bottom: _hudMessage != null ? 56 : 14,
+                          child: ActionChip(
+                            avatar: const Icon(Icons.sync, size: 16),
+                            label: Text(
+                              s.t(
+                                'Sync to presenter',
+                                'Synchronizuj z prowadzącym',
+                              ),
+                            ),
+                            onPressed: () {
+                              setState(() => _spectatorScrollPaused = false);
+                              final scroll = ref
+                                  .read(castControllerProvider)
+                                  .session
+                                  ?.scroll;
+                              if (scroll != null &&
+                                  _canvasController.lineHeightPx > 0) {
+                                _lastAppliedCastScrollStart = scroll.viewStart;
+                                final targetPx =
+                                    scroll.viewStart *
+                                    _canvasController.lineHeightPx;
+                                _canvasController.scrollByPixels(
+                                  dy: targetPx - _canvasController.scrollY,
+                                );
+                              }
+                            },
+                          ),
+                        ),
+                      if (_hudMessage != null)
+                        Positioned(
+                          left: 24,
+                          right: 24,
+                          bottom: 16,
+                          child: IgnorePointer(
+                            child: Center(
+                              child: Material(
+                                color: colorScheme.inverseSurface.withValues(
+                                  alpha: 0.9,
+                                ),
+                                borderRadius: BorderRadius.circular(20),
+                                elevation: 3,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
                                   ),
-                                  label: Text(
-                                    s.t('Slides view', 'Widok slajdów'),
-                                  ),
-                                  onPressed: () => setState(
-                                    () => _spectatorShowFullLyrics = false,
+                                  child: Text(
+                                    _hudMessage!,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelMedium
+                                        ?.copyWith(
+                                          color: colorScheme.onInverseSurface,
+                                        ),
                                   ),
                                 ),
                               ),
-                          ],
+                            ),
+                          ),
                         ),
+                    ],
+                  ),
                 ),
                 if (_activePanel == _DockedPanel.transpose)
                   TransposeDockedPanel(
                     transposition: _transposition,
                     detectedKeyLabel: _detectedKeyLabel,
+                    capo: songCapo,
                     onTransposeDelta: (d) =>
-                        _applyTransposition(_transposition + d),
-                    onReset: () => _applyTransposition(0),
+                        _applyTransposition(_transposition + d, showHud: false),
+                    onReset: () => _applyTransposition(0, showHud: false),
                     onClose: () =>
                         setState(() => _activePanel = _DockedPanel.none),
                   )
@@ -1559,6 +1910,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     playlistName: activePlaylist.name,
                     currentIndex: activePlaylistIdx,
                     totalCount: activePlaylist.songs.length,
+                    nextSongTitle: nextPlaylistTitle,
+                    onOpenSetlist: () => unawaited(
+                      _showPlaylistSetlistSheet(
+                        activePlaylist,
+                        activePlaylistIdx,
+                        library,
+                      ),
+                    ),
                     onPrevious: activePlaylistIdx > 0
                         ? () => _openPlaylistSongStep(-1)
                         : null,
@@ -1568,41 +1927,42 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                   ),
               ],
             ),
-            if (_hudMessage != null)
-              Positioned(
-                left: 24,
-                right: 24,
-                bottom: 24,
-                child: IgnorePointer(
-                  child: Center(
-                    child: Material(
-                      color: colorScheme.inverseSurface.withValues(alpha: 0.9),
-                      borderRadius: BorderRadius.circular(20),
-                      elevation: 3,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        child: Text(
-                          _hudMessage!,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(color: colorScheme.onInverseSurface),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             if (_isFullscreen)
               Positioned(
                 top: 12,
                 right: 12,
                 child: SafeArea(
-                  child: IconButton.filledTonal(
-                    tooltip: s.t('Exit fullscreen', 'Wyjdź z pełnego ekranu'),
-                    icon: const Icon(Icons.fullscreen_exit),
-                    onPressed: () => setState(() => _isFullscreen = false),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListenableBuilder(
+                        listenable: _autoscrollController,
+                        builder: (context, _) {
+                          final running = _autoscrollController.isRunning;
+                          return ActionChip(
+                            avatar: Icon(
+                              running ? Icons.pause : Icons.play_arrow,
+                              size: 18,
+                            ),
+                            label: Text(
+                              running
+                                  ? s.t('Pause', 'Pauza')
+                                  : s.t('Autoscroll', 'Przewijaj'),
+                            ),
+                            onPressed: _toggleAutoscrollWithHud,
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filledTonal(
+                        tooltip: s.t(
+                          'Exit fullscreen',
+                          'Wyjdź z pełnego ekranu',
+                        ),
+                        icon: const Icon(Icons.fullscreen_exit),
+                        onPressed: () => _setFullscreen(false),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1656,8 +2016,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
               backgroundColor: (isOpen || running) ? selectedBg : null,
             ),
             isSelected: isOpen || running,
-            icon: Icon(
-              running ? Icons.pause_circle_filled : Icons.speed_outlined,
+            icon: Badge(
+              isLabelVisible: running,
+              backgroundColor: activeAccent,
+              smallSize: 8,
+              child: const Icon(Icons.speed_outlined),
             ),
             onPressed: () => _triggerAction(action, item),
           );
@@ -1701,20 +2064,108 @@ class _SpectatorSlideView extends StatelessWidget {
     required this.slideText,
     required this.fontFamily,
     required this.baseFontSize,
+    required this.notation,
     required this.onSwitchToFullLyrics,
   });
 
   final String slideText;
   final String fontFamily;
   final double baseFontSize;
+  final ChordsNotation notation;
   final VoidCallback onSwitchToFullLyrics;
+
+  static final RegExp _bracketChordPattern = RegExp(r'\[([^\[\]]+)\]');
+
+  bool _isRecognizedChordToken(String rawToken, ChordParser parser) {
+    final cleaned = LyricsCanvasWidget.sanitizeTappedChordToken(rawToken);
+    if (cleaned.isEmpty) return false;
+    return parser.parseGeneralChord(cleaned) != null;
+  }
+
+  List<InlineSpan> _buildStyledSpans({
+    required TextStyle normalStyle,
+    required TextStyle chordStyle,
+  }) {
+    final parser = ChordParser(notation);
+    final lines = slideText.split('\n');
+    final spans = <InlineSpan>[];
+
+    for (var i = 0; i < lines.length; i++) {
+      if (i > 0) spans.add(const TextSpan(text: '\n'));
+      final line = lines[i];
+
+      // 1. Inline bracketed chords like `[Am]Hello [G]world`
+      if (_bracketChordPattern.hasMatch(line)) {
+        var cursor = 0;
+        for (final match in _bracketChordPattern.allMatches(line)) {
+          if (match.start > cursor) {
+            spans.add(
+              TextSpan(
+                text: line.substring(cursor, match.start),
+                style: normalStyle,
+              ),
+            );
+          }
+          spans.add(TextSpan(text: match.group(1)!, style: chordStyle));
+          cursor = match.end;
+        }
+        if (cursor < line.length) {
+          spans.add(TextSpan(text: line.substring(cursor), style: normalStyle));
+        }
+        continue;
+      }
+
+      // 2. Chord-only line (e.g. from Chords Above / Chords Only modes)
+      final tokens = line
+          .trim()
+          .split(RegExp(r'\s+'))
+          .where((t) => t.isNotEmpty)
+          .toList();
+      if (tokens.isNotEmpty) {
+        var chordTokens = 0;
+        var nonDecorationTokens = 0;
+        for (final token in tokens) {
+          if (RegExp(r'^[|/\\()xX0-9.,:-]+$').hasMatch(token)) {
+            continue;
+          }
+          nonDecorationTokens++;
+          if (_isRecognizedChordToken(token, parser)) {
+            chordTokens++;
+          }
+        }
+        if (nonDecorationTokens > 0 && chordTokens == nonDecorationTokens) {
+          spans.add(TextSpan(text: line, style: chordStyle));
+          continue;
+        }
+      }
+
+      // 3. Plain lyric line
+      spans.add(TextSpan(text: line, style: normalStyle));
+    }
+    return spans;
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final chordColor = isDark
+        ? const Color(0xFFFF6B6B)
+        : const Color(0xFFD32F2F);
     final slideSize = (baseFontSize * 1.35).clamp(22.0, 44.0);
+    final normalStyle = TextStyle(
+      fontFamily: fontFamily,
+      fontSize: slideSize,
+      height: 1.45,
+      fontWeight: FontWeight.w500,
+      color: colorScheme.onSurface,
+    );
+    final chordStyle = normalStyle.copyWith(
+      fontWeight: FontWeight.bold,
+      color: chordColor,
+    );
 
     return Stack(
       children: [
@@ -1723,17 +2174,15 @@ class _SpectatorSlideView extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 250),
-              child: Text(
-                slideText,
+              child: Text.rich(
+                TextSpan(
+                  children: _buildStyledSpans(
+                    normalStyle: normalStyle,
+                    chordStyle: chordStyle,
+                  ),
+                ),
                 key: ValueKey(slideText),
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: fontFamily,
-                  fontSize: slideSize,
-                  height: 1.45,
-                  fontWeight: FontWeight.w500,
-                  color: colorScheme.onSurface,
-                ),
               ),
             ),
           ),
@@ -1801,6 +2250,8 @@ class _PlaylistNavBar extends StatelessWidget {
     required this.playlistName,
     required this.currentIndex,
     required this.totalCount,
+    this.nextSongTitle,
+    this.onOpenSetlist,
     this.onPrevious,
     this.onNext,
   });
@@ -1808,13 +2259,16 @@ class _PlaylistNavBar extends StatelessWidget {
   final String playlistName;
   final int currentIndex;
   final int totalCount;
+  final String? nextSongTitle;
+  final VoidCallback? onOpenSetlist;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     return Material(
       color: colorScheme.surfaceContainerHigh,
       elevation: 2,
@@ -1834,13 +2288,58 @@ class _PlaylistNavBar extends StatelessWidget {
                 onPressed: onPrevious,
               ),
               Expanded(
-                child: Text(
-                  '$playlistName · ${currentIndex + 1} / $totalCount',
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: onOpenSetlist,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '$playlistName · ${currentIndex + 1} / $totalCount',
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: colorScheme.onSurface,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            if (onOpenSetlist != null) ...[
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.queue_music,
+                                size: 15,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (nextSongTitle != null && nextSongTitle!.isNotEmpty)
+                          Text(
+                            s.t(
+                              'Next: $nextSongTitle',
+                              'Następna: $nextSongTitle',
+                            ),
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),

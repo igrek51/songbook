@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
 import 'package:songbook/core/api/api_providers.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
+import 'package:songbook/core/models/models.dart';
 import 'package:songbook/core/storage/catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
@@ -180,5 +182,279 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(inlineChip);
     await tester.pumpAndSettle();
+
+    // Direct open shows Back/Home button and Copy example works without overflow on 360px phone.
+    expect(find.byTooltip('Back to Songbook'), findsOneWidget);
+    final copyBtn = find.text('Copy example');
+    await tester.scrollUntilVisible(
+      copyBtn,
+      -250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(copyBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(copyBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Example copied to clipboard'), findsOneWidget);
   });
+
+  testWidgets(
+    'Song Editor metadata sheet (+ New folder), chord insert strip, cursor preservation, validation jump, preview pane, and AI helper',
+    (tester) async {
+      await _pumpEditorApp(
+        tester,
+        initialLocation: '${AppRoutes.editor}/new',
+        size: const Size(1100, 840),
+      );
+
+      // Direct open has Home fallback button.
+      expect(find.byTooltip('Back to My Songs'), findsOneWidget);
+
+      // Desktop split preview shows empty placeholder initially.
+      expect(
+        find.text(
+          'Live preview will appear here as you type lyrics and [chords]',
+        ),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(ChoiceChip, 'Chords above'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Inline'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Lyrics only'), findsOneWidget);
+
+      // Metadata summary bar opens modal bottom sheet with inline + New folder.
+      expect(
+        find.text('Add key, tempo, strumming, folder...'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Add key, tempo, strumming, folder...'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.widgetWithText(TextField, 'Key'), 'Am');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Tempo (BPM)'),
+        '120',
+      );
+      await tester.enterText(find.widgetWithText(TextField, 'Capo'), '2');
+
+      // Create a new folder inline from the Folder dropdown.
+      await tester.tap(find.text('Unfiled'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('+ New folder').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Folder name'),
+        'Acoustic',
+      );
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Key: Am · 120 BPM · Capo 2 · Folder: Acoustic'),
+        findsOneWidget,
+      );
+
+      // Enter lyrics with chords -> quick insert strip shows [Am] and [G].
+      final lyricsFinder = find.byWidgetPredicate(
+        (w) =>
+            w is TextField &&
+            (w.decoration?.hintText?.contains("Oh can't you [C]see") ?? false),
+      );
+      await tester.enterText(
+        lyricsFinder,
+        '[Am]Line one\n[G]Line two with mi[C]dword',
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(ActionChip, '[Am]'), findsOneWidget);
+      expect(find.widgetWithText(ActionChip, '[G]'), findsOneWidget);
+
+      // Place cursor near start of line 1 and run Align misplaced mid-word chords -> cursor stays near line 1.
+      final lyricsField = tester.widget<TextField>(lyricsFinder);
+      final ctrl = lyricsField.controller!;
+      ctrl.selection = const TextSelection.collapsed(offset: 4);
+      await tester.pump();
+
+      await tester.tap(find.text('Tools'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Align misplaced mid-word chords'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Align misplaced mid-word chords'));
+      await tester.pumpAndSettle();
+      expect(ctrl.text, contains('[C]midword'));
+      expect(ctrl.selection.baseOffset, lessThan(12));
+
+      // Tap [Am] quick chord chip -> inserts [Am] at cursor.
+      final beforeInsert = ctrl.text;
+      await tester.tap(find.widgetWithText(ActionChip, '[Am]'));
+      await tester.pumpAndSettle();
+      expect(ctrl.text.length, beforeInsert.length + 4);
+
+      // Ctrl+Z undoes insertion, Ctrl+Y redoes it.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(ctrl.text, beforeInsert);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(ctrl.text.length, beforeInsert.length + 4);
+
+      // Validation banner shows 1-based line number for unclosed bracket and jumps cursor on tap.
+      await tester.enterText(lyricsFinder, '[Am]Good line\n[G broken bracket');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Line 2: Missing closing "]"'), findsOneWidget);
+      ctrl.selection = const TextSelection.collapsed(offset: 0);
+      await tester.tap(find.textContaining('Line 2: Missing closing "]"'));
+      await tester.pumpAndSettle();
+      expect(ctrl.selection.baseOffset, '[Am]Good line\n'.length);
+
+      // AI Helper sheet: Apply disabled when empty, Paste button present, Gemini tab shows aistudio hint.
+      await tester.ensureVisible(find.text('AI Helper'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('AI Helper'));
+      await tester.pumpAndSettle();
+      expect(find.text('Paste'), findsOneWidget);
+      final applyBtn = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Apply & validate'),
+      );
+      expect(applyBtn.onPressed, isNull);
+      await tester.tap(find.text('Gemini API (BYOK)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Get a free key at aistudio.google.com'), findsOneWidget);
+      Navigator.of(tester.element(find.text('AI Chord Helper'))).pop();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'My Songs confirms single delete, filters inline, moves multi-select to folder, shows sort checkmarks and open-folder menu',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final userStore = DriftUserDataStore(db);
+      await userStore.upsertCustomSong(
+        CustomSong(
+          id: 's-1',
+          title: 'Campfire Blues',
+          artist: 'Alice',
+          content: '[Am]Singing by the fire',
+          updateTimeMs: 1000,
+        ),
+      );
+      await userStore.upsertCustomSong(
+        CustomSong(
+          id: 's-2',
+          title: 'Starlight Waltz',
+          artist: 'Bob',
+          content: '[C]Dancing under stars',
+          updateTimeMs: 2000,
+        ),
+      );
+      final catalogStore = DriftCatalogStore(db);
+      final router = createAppRouter(initialLocation: AppRoutes.customSongs);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Sort menu shows active checkmark.
+      await tester.tap(find.byTooltip('Sort songs'));
+      await tester.pumpAndSettle();
+      final titleItem = tester.widget<CheckedPopupMenuItem<CustomSongsOrdering>>(
+        find.widgetWithText(
+          CheckedPopupMenuItem<CustomSongsOrdering>,
+          'Sort by title',
+        ),
+      );
+      expect(titleItem.checked, isTrue);
+      await tester.tap(
+        find.widgetWithText(
+          CheckedPopupMenuItem<CustomSongsOrdering>,
+          'Sort by artist',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 2. Inline filter searches by lyrics/title.
+      await tester.tap(find.byTooltip('Filter songs'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'fire');
+      await tester.pumpAndSettle();
+      expect(find.text('Campfire Blues'), findsOneWidget);
+      expect(find.text('Starlight Waltz'), findsNothing);
+      await tester.tap(find.byTooltip('Close filter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Starlight Waltz'), findsOneWidget);
+
+      // 3. Multi-select Move to folder (+ New folder) and open-folder menu.
+      await tester.longPress(find.text('Campfire Blues'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Starlight Waltz'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Move selected to folder'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('+ New folder'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Folder name'),
+        'Setlist',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Setlist'), findsOneWidget);
+      await tester.tap(find.text('Setlist'));
+      await tester.pumpAndSettle();
+      expect(find.text('Campfire Blues'), findsOneWidget);
+
+      // Open-folder menu has Rename, Export ZIP, Delete folder.
+      await tester.tap(find.byTooltip('Folder options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Rename folder'), findsOneWidget);
+      expect(find.text('Export folder as ZIP'), findsOneWidget);
+      expect(find.text('Delete folder'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Rename folder'))).pop();
+      await tester.pumpAndSettle();
+
+      // 4. Single-song delete shows confirmation dialog first.
+      await tester.tap(find.byTooltip('Song options').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete "Campfire Blues"?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Campfire Blues'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Song options').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Campfire Blues'), findsNothing);
+    },
+  );
 }

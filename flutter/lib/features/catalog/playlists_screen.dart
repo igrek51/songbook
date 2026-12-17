@@ -15,6 +15,46 @@ import 'song_actions.dart';
 class PlaylistsScreen extends ConsumerWidget {
   const PlaylistsScreen({super.key});
 
+  Future<void> _confirmDeletePlaylist(
+    BuildContext context,
+    WidgetRef ref,
+    Playlist playlist,
+  ) async {
+    final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(s.t('Delete playlist?', 'Usunąć playlistę?')),
+        content: Text(
+          s.t(
+            'Delete "${playlist.name}"? Songs inside will remain in your library.',
+            'Usunąć "${playlist.name}"? Piosenki pozostaną w bibliotece.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancelLabel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.deleteLabel),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref
+          .read(libraryControllerProvider.notifier)
+          .deletePlaylist(playlist.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
@@ -26,7 +66,7 @@ class PlaylistsScreen extends ConsumerWidget {
         leading: context.canPop()
             ? null
             : IconButton(
-                tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
+                tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
                 icon: const Icon(Icons.home_outlined),
                 onPressed: () => context.go(AppRoutes.top),
               ),
@@ -50,38 +90,17 @@ class PlaylistsScreen extends ConsumerWidget {
       body: library.isLoading
           ? const Center(child: CircularProgressIndicator())
           : playlists.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.queue_music_outlined,
-                      size: 48,
-                      color: Theme.of(context).colorScheme.outline,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      s.t('No playlists yet', 'Brak playlist'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      s.t(
-                        'Group songs for rehearsals, gigs, or campfire sessions.',
-                        'Grupuj piosenki na próby, koncerty lub ogniska.',
-                      ),
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
+          ? EmptyStateView(
+              icon: Icons.queue_music_outlined,
+              title: s.t('No playlists yet', 'Brak playlist'),
+              subtitle: s.t(
+                'Group songs for rehearsals, gigs, or campfire sessions.',
+                'Grupuj piosenki na próby, koncerty lub ogniska.',
               ),
             )
           : ReorderableListView.builder(
+              buildDefaultDragHandles: false,
+              padding: const EdgeInsets.only(bottom: 88),
               itemCount: playlists.length,
               onReorderItem: (oldIndex, newIndex) => unawaited(
                 ref
@@ -119,9 +138,11 @@ class PlaylistsScreen extends ConsumerWidget {
                                   .renamePlaylist(playlist.id, nextName);
                             }
                           } else if (action == 'delete') {
-                            await ref
-                                .read(libraryControllerProvider.notifier)
-                                .deletePlaylist(playlist.id);
+                            await _confirmDeletePlaylist(
+                              context,
+                              ref,
+                              playlist,
+                            );
                           }
                         },
                         itemBuilder: (_) => [
@@ -181,8 +202,40 @@ class PlaylistDetailScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(playlist.name),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              playlist.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            Text(
+              _formatSongCount(s, playlist.songs.length),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Colors.white70,
+              ),
+            ),
+          ],
+        ),
         actions: [
+          IconButton(
+            tooltip: s.t('Rename playlist', 'Zmień nazwę playlisty'),
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () async {
+              final nextName = await showPlaylistNameDialog(
+                context,
+                title: s.t('Rename playlist', 'Zmień nazwę playlisty'),
+                initialValue: playlist.name,
+              );
+              if (nextName != null && nextName.trim().isNotEmpty) {
+                await ref
+                    .read(libraryControllerProvider.notifier)
+                    .renamePlaylist(playlist.id, nextName);
+              }
+            },
+          ),
           if (playlist.songs.isNotEmpty)
             IconButton(
               tooltip: s.t('Share playlist', 'Udostępnij playlistę'),
@@ -202,28 +255,25 @@ class PlaylistDetailScreen extends ConsumerWidget {
         ],
       ),
       body: playlist.songs.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    s.t('This playlist is empty.', 'Ta playlista jest pusta.'),
+          ? EmptyStateView(
+              icon: Icons.queue_music_outlined,
+              title: s.t('This playlist is empty', 'Ta playlista jest pusta'),
+              subtitle: s.t(
+                'Add songs from the catalog or My Songs to build your setlist.',
+                'Dodaj piosenki z katalogu lub Własnych, aby utworzyć listę.',
+              ),
+              actionLabel: s.t('Add songs', 'Dodaj piosenki'),
+              actionIcon: Icons.add,
+              onAction: () => unawaited(
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PlaylistFillScreen(playlistId: playlist.id),
                   ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            PlaylistFillScreen(playlistId: playlist.id),
-                      ),
-                    ),
-                    icon: const Icon(Icons.add),
-                    label: Text(s.t('Add songs', 'Dodaj piosenki')),
-                  ),
-                ],
+                ),
               ),
             )
           : ReorderableListView.builder(
+              buildDefaultDragHandles: false,
               itemCount: playlist.songs.length,
               onReorderItem: (oldIndex, newIndex) => unawaited(
                 ref
@@ -233,11 +283,18 @@ class PlaylistDetailScreen extends ConsumerWidget {
               itemBuilder: (context, index) {
                 final songRef = playlist.songs[index];
                 final resolved = library.resolveRef(songRef);
+                final colorScheme = Theme.of(context).colorScheme;
                 return ListTile(
                   key: ValueKey<String>('${songRef.storageKey}#$index'),
-                  leading: ReorderableDragStartListener(
-                    index: index,
-                    child: const Icon(Icons.drag_handle),
+                  leading: Icon(
+                    resolved == null
+                        ? Icons.broken_image_outlined
+                        : (resolved.isCustom
+                              ? Icons.edit_note
+                              : Icons.music_note_outlined),
+                    color: resolved == null
+                        ? colorScheme.outline
+                        : colorScheme.primary,
                   ),
                   title: Text(
                     resolved?.title ??
@@ -260,18 +317,72 @@ class PlaylistDetailScreen extends ConsumerWidget {
                             'Usunięta z katalogu lub jeszcze niezsynchronizowana',
                           ),
                   ),
-                  trailing: IconButton(
-                    tooltip: s.t('Remove from playlist', 'Usuń z playlisty'),
-                    icon: const Icon(Icons.close),
-                    onPressed: () {
-                      final next = List<SongRef>.of(playlist.songs)
-                        ..removeAt(index);
-                      unawaited(
-                        ref
-                            .read(libraryControllerProvider.notifier)
-                            .setPlaylistSongs(playlist.id, next),
-                      );
-                    },
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: s.t('Remove from playlist', 'Usuń z playlisty'),
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          final removedIndex = index;
+                          final removedRef = songRef;
+                          final removedTitle =
+                              resolved?.title ?? removedRef.songId;
+                          final next = List<SongRef>.of(playlist.songs)
+                            ..removeAt(removedIndex);
+                          final notifier = ref.read(
+                            libraryControllerProvider.notifier,
+                          );
+                          unawaited(
+                            notifier.setPlaylistSongs(playlist.id, next),
+                          );
+                          ScaffoldMessenger.of(context)
+                            ..clearSnackBars()
+                            ..showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  s.t(
+                                    'Removed "$removedTitle" from playlist',
+                                    'Usunięto "$removedTitle" z playlisty',
+                                  ),
+                                ),
+                                action: SnackBarAction(
+                                  label: s.t('Undo', 'Cofnij'),
+                                  onPressed: () {
+                                    final currentPl = ref
+                                        .read(libraryControllerProvider)
+                                        .playlists
+                                        .where((p) => p.id == playlist.id)
+                                        .firstOrNull;
+                                    if (currentPl == null) return;
+                                    final restored = List<SongRef>.of(
+                                      currentPl.songs,
+                                    );
+                                    final insertAt = removedIndex.clamp(
+                                      0,
+                                      restored.length,
+                                    );
+                                    restored.insert(insertAt, removedRef);
+                                    unawaited(
+                                      notifier.setPlaylistSongs(
+                                        playlist.id,
+                                        restored,
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            );
+                        },
+                      ),
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 4),
+                          child: Icon(Icons.drag_handle),
+                        ),
+                      ),
+                    ],
                   ),
                   onTap: resolved == null
                       ? null
@@ -301,12 +412,14 @@ class PlaylistFillScreen extends ConsumerStatefulWidget {
 }
 
 class _PlaylistFillScreenState extends ConsumerState<PlaylistFillScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
   Timer? _debounce;
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -316,6 +429,12 @@ class _PlaylistFillScreenState extends ConsumerState<PlaylistFillScreen> {
       if (!mounted) return;
       setState(() => _query = value);
     });
+  }
+
+  void _clearQuery() {
+    _debounce?.cancel();
+    _searchCtrl.clear();
+    setState(() => _query = '');
   }
 
   @override
@@ -346,46 +465,99 @@ class _PlaylistFillScreenState extends ConsumerState<PlaylistFillScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          s.t('Add to ${playlist.name}', 'Dodaj do: ${playlist.name}'),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              s.t('Add to ${playlist.name}', 'Dodaj do: ${playlist.name}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            Text(
+              s.t(
+                '${playlist.songs.length} selected',
+                'Wybrano: ${playlist.songs.length}',
+              ),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Colors.white70,
+              ),
+            ),
+          ],
         ),
+        actions: [
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(s.doneLabel),
+          ),
+        ],
       ),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.all(12),
-            child: TextField(
-              onChanged: _onQueryChanged,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
-                hintText: s.t('Filter songs...', 'Filtruj piosenki...'),
-                border: const OutlineInputBorder(),
-                isDense: true,
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _searchCtrl,
+              builder: (context, value, _) => TextField(
+                controller: _searchCtrl,
+                onChanged: _onQueryChanged,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: s.t('Filter songs...', 'Filtruj piosenki...'),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  suffixIcon: value.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: s.t('Clear search', 'Wyczyść wyszukiwanie'),
+                          icon: const Icon(Icons.clear),
+                          onPressed: _clearQuery,
+                        ),
+                ),
               ),
             ),
           ),
           const Divider(height: 1),
           Expanded(
-            child: ListView.separated(
-              itemCount: items.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final item = items[index];
-                final checked = selectedKeys.contains(item.ref.storageKey);
-                return CheckboxListTile(
-                  value: checked,
-                  title: Text(item.title),
-                  subtitle: item.artistDisplay.isNotEmpty
-                      ? Text(item.artistDisplay)
-                      : null,
-                  onChanged: (_) => unawaited(
-                    ref
-                        .read(libraryControllerProvider.notifier)
-                        .toggleSongInPlaylist(playlist.id, item.ref),
+            child: items.isEmpty
+                ? EmptyStateView(
+                    icon: Icons.search_off_outlined,
+                    title: s.t('No matching songs', 'Brak pasujących piosenek'),
+                    subtitle: s.t(
+                      'Try a different search term or clear the filter.',
+                      'Spróbuj innej frazy lub wyczyść filtr.',
+                    ),
+                    actionLabel: _query.isNotEmpty
+                        ? s.t('Clear search', 'Wyczyść wyszukiwanie')
+                        : null,
+                    actionIcon: Icons.clear,
+                    onAction: _query.isNotEmpty ? _clearQuery : null,
+                  )
+                : ListView.separated(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      final checked = selectedKeys.contains(
+                        item.ref.storageKey,
+                      );
+                      return CheckboxListTile(
+                        value: checked,
+                        title: Text(item.title),
+                        subtitle: item.artistDisplay.isNotEmpty
+                            ? Text(item.artistDisplay)
+                            : null,
+                        onChanged: (_) => unawaited(
+                          ref
+                              .read(libraryControllerProvider.notifier)
+                              .toggleSongInPlaylist(playlist.id, item.ref),
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
         ],
       ),

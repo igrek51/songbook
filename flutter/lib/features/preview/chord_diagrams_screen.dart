@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/enums.dart';
 import '../../l10n/app_strings.dart';
@@ -56,6 +58,8 @@ class _SongChordsSheetBody extends ConsumerStatefulWidget {
 
 class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
   late String _selectedChord;
+  final ScrollController _chordsStripController = ScrollController();
+  final Map<String, GlobalKey> _chordChipKeys = {};
 
   @override
   void initState() {
@@ -67,7 +71,34 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
     } else {
       _selectedChord = '';
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollSelectedChordIntoView(animate: false);
+    });
   }
+
+  @override
+  void dispose() {
+    _chordsStripController.dispose();
+    super.dispose();
+  }
+
+  void _scrollSelectedChordIntoView({bool animate = true}) {
+    if (!mounted) return;
+    final key = _chordChipKeys[_selectedChord];
+    final chipContext = key?.currentContext;
+    if (chipContext == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        chipContext,
+        alignment: 0.5,
+        duration: animate ? const Duration(milliseconds: 220) : Duration.zero,
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  GlobalKey _keyForChord(String chord) =>
+      _chordChipKeys.putIfAbsent(chord, GlobalKey.new);
 
   @override
   Widget build(BuildContext context) {
@@ -156,21 +187,33 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                 ),
               ),
               if (chords.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final chord in chords)
-                      ChoiceChip(
-                        label: Text(chord),
-                        selected: _selectedChord == chord,
-                        onSelected: (_) =>
-                            setState(() => _selectedChord = chord),
-                      ),
-                  ],
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 44,
+                  child: ListView.separated(
+                    controller: _chordsStripController,
+                    scrollDirection: Axis.horizontal,
+                    itemCount: chords.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (context, index) {
+                      final chord = chords[index];
+                      return Center(
+                        key: _keyForChord(chord),
+                        child: ChoiceChip(
+                          label: Text(chord),
+                          selected: _selectedChord == chord,
+                          onSelected: (_) {
+                            setState(() => _selectedChord = chord);
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              _scrollSelectedChordIntoView();
+                            });
+                          },
+                        ),
+                      );
+                    },
+                  ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 Center(
                   child: ChordDiagramViewer(
                     chordName: _selectedChord,
@@ -219,6 +262,13 @@ class ChordDiagramsScreen extends ConsumerWidget {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
+          leading: Navigator.of(context).canPop()
+              ? null
+              : IconButton(
+                  tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
+                  icon: const Icon(Icons.home_outlined),
+                  onPressed: () => context.go(AppRoutes.top),
+                ),
           title: Text(s.drawerChordDiagrams),
           actions: [
             if (settings.chordsInstrument != ChordsInstrument.piano)
@@ -297,9 +347,52 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
     Note.b,
   ];
 
+  final TextEditingController _searchController = TextEditingController();
   Note _selectedRoot = Note.c;
   String? _selectedEnglishChord;
   String _filterQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<String> _searchAcrossAllRoots({
+    required ChordsInstrument instrument,
+    required ChordsNotation notation,
+    required bool forceSharp,
+    required String query,
+  }) {
+    final exact = <String>[];
+    final startsWith = <String>[];
+    final contains = <String>[];
+    final seen = <String>{};
+
+    for (final root in _chromaticRoots) {
+      for (final eng in ChordDiagramsRepository.listChordsForRoot(
+        instrument,
+        root,
+      )) {
+        if (!seen.add(eng)) continue;
+        final engLower = eng.toLowerCase();
+        final dispLower = ChordDiagramsRepository.toDisplayChordName(
+          eng,
+          targetNotation: notation,
+          forceSharp: forceSharp,
+        ).toLowerCase();
+
+        if (engLower == query || dispLower == query) {
+          exact.add(eng);
+        } else if (engLower.startsWith(query) || dispLower.startsWith(query)) {
+          startsWith.add(eng);
+        } else if (engLower.contains(query) || dispLower.contains(query)) {
+          contains.add(eng);
+        }
+      }
+    }
+    return [...exact, ...startsWith, ...contains];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -309,25 +402,16 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
     );
     final instrument = settings.chordsInstrument;
     final notation = settings.chordsNotation;
-
-    final allRootChords = ChordDiagramsRepository.listChordsForRoot(
-      instrument,
-      _selectedRoot,
-    );
     final query = _filterQuery.trim().toLowerCase();
+
     final filtered = query.isEmpty
-        ? allRootChords
-        : allRootChords
-              .where((eng) {
-                final disp = ChordDiagramsRepository.toDisplayChordName(
-                  eng,
-                  targetNotation: notation,
-                  forceSharp: settings.forceSharpNotes,
-                );
-                return eng.toLowerCase().contains(query) ||
-                    disp.toLowerCase().contains(query);
-              })
-              .toList(growable: false);
+        ? ChordDiagramsRepository.listChordsForRoot(instrument, _selectedRoot)
+        : _searchAcrossAllRoots(
+            instrument: instrument,
+            notation: notation,
+            forceSharp: settings.forceSharpNotes,
+            query: query,
+          );
 
     final activeEnglish =
         (_selectedEnglishChord != null &&
@@ -343,136 +427,217 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
             forceSharp: settings.forceSharpNotes,
           );
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final inst in ChordsInstrument.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(instrumentLabel(inst, s)),
-                      selected: instrument == inst,
-                      onSelected: (_) {
-                        setState(() => _selectedEnglishChord = null);
-                        unawaited(
-                          ref
-                              .read(libraryControllerProvider.notifier)
-                              .updateSettings(
-                                settings.copyWith(chordsInstrument: inst),
-                              ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        SizedBox(
-          height: 44,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            children: [
-              for (final note in _chromaticRoots)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(
-                      ChordDiagramsRepository.toDisplayChordName(
-                        ChordDiagramsRepository
-                            .canonicalEnglishRoots[note.noteIndex],
-                        targetNotation: notation,
-                        forceSharp: settings.forceSharpNotes,
-                      ),
-                    ),
-                    selected: _selectedRoot == note,
-                    onSelected: (_) => setState(() {
-                      _selectedRoot = note;
-                      _selectedEnglishChord = null;
-                    }),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-          child: TextField(
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search, size: 20),
-              hintText: s.t(
-                'Filter variants (e.g. maj7, sus4, add9)...',
-                'Filtruj warianty (np. maj7, sus4, add9)...',
-              ),
-              isDense: true,
-              border: const OutlineInputBorder(),
-            ),
-            onChanged: (v) => setState(() => _filterQuery = v),
-          ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (activeDisplay != null)
-                Card(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Center(
-                      child: ChordDiagramViewer(
-                        chordName: activeDisplay,
-                        instrument: instrument,
-                        sourceNotation: notation,
-                        diagramStyle: settings.chordDiagramStyle,
-                        forceSharp: settings.forceSharpNotes,
-                      ),
-                    ),
-                  ),
-                ),
-              if (filtered.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(
-                    child: Text(
-                      s.t(
-                        'No chord variants match that filter.',
-                        'Brak wariantów chwytów pasujących do filtra.',
-                      ),
-                    ),
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final eng in filtered)
-                      ChoiceChip(
-                        label: Text(
-                          ChordDiagramsRepository.toDisplayChordName(
-                            eng,
-                            targetNotation: notation,
-                            forceSharp: settings.forceSharpNotes,
+    Widget buildInstrumentStrip() => Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final inst in ChordsInstrument.values)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(instrumentLabel(inst, s)),
+                  selected: instrument == inst,
+                  onSelected: (_) {
+                    setState(() => _selectedEnglishChord = null);
+                    unawaited(
+                      ref
+                          .read(libraryControllerProvider.notifier)
+                          .updateSettings(
+                            settings.copyWith(chordsInstrument: inst),
                           ),
-                        ),
-                        selected: eng == activeEnglish,
-                        onSelected: (_) =>
-                            setState(() => _selectedEnglishChord = eng),
-                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    Widget buildRootStrip() => SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        children: [
+          for (final note in _chromaticRoots)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                label: Text(
+                  ChordDiagramsRepository.toDisplayChordName(
+                    ChordDiagramsRepository
+                        .canonicalEnglishRoots[note.noteIndex],
+                    targetNotation: notation,
+                    forceSharp: settings.forceSharpNotes,
+                  ),
+                ),
+                selected: query.isEmpty && _selectedRoot == note,
+                onSelected: (_) {
+                  _searchController.clear();
+                  setState(() {
+                    _selectedRoot = note;
+                    _selectedEnglishChord = null;
+                    _filterQuery = '';
+                  });
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+
+    Widget buildSearchField() => Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      child: TextField(
+        controller: _searchController,
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.search, size: 20),
+          hintText: s.t(
+            'Search chords (e.g. Am7, F#m, maj7, sus4)...',
+            'Szukaj chwytów (np. Am7, F#m, maj7, sus4)...',
+          ),
+          isDense: true,
+          border: const OutlineInputBorder(),
+          suffixIcon: _filterQuery.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: s.t('Clear search', 'Wyczyść wyszukiwanie'),
+                  icon: const Icon(Icons.clear, size: 18),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() {
+                      _filterQuery = '';
+                      _selectedEnglishChord = null;
+                    });
+                  },
+                ),
+        ),
+        onChanged: (v) => setState(() {
+          _filterQuery = v;
+          _selectedEnglishChord = null;
+        }),
+      ),
+    );
+
+    Widget buildDiagramCard({EdgeInsets margin = const EdgeInsets.only(bottom: 16)}) {
+      if (activeDisplay == null) return const SizedBox.shrink();
+      return Card(
+        margin: margin,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Center(
+            child: ChordDiagramViewer(
+              chordName: activeDisplay,
+              instrument: instrument,
+              sourceNotation: notation,
+              diagramStyle: settings.chordDiagramStyle,
+              forceSharp: settings.forceSharpNotes,
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget buildVariantsGrid() {
+      if (filtered.isEmpty) {
+        return Padding(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: Text(
+              s.t(
+                'No chord variants match that filter.',
+                'Brak wariantów chwytów pasujących do filtra.',
+              ),
+            ),
+          ),
+        );
+      }
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final eng in filtered)
+            ChoiceChip(
+              label: Text(
+                ChordDiagramsRepository.toDisplayChordName(
+                  eng,
+                  targetNotation: notation,
+                  forceSharp: settings.forceSharpNotes,
+                ),
+              ),
+              selected: eng == activeEnglish,
+              onSelected: (_) => setState(() => _selectedEnglishChord = eng),
+            ),
+        ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 720;
+        if (!isWide) {
+          return Column(
+            children: [
+              buildInstrumentStrip(),
+              buildRootStrip(),
+              buildSearchField(),
+              const Divider(height: 1),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (activeDisplay != null) buildDiagramCard(),
+                    buildVariantsGrid(),
                   ],
                 ),
+              ),
             ],
-          ),
-        ),
-      ],
+          );
+        }
+
+        return Column(
+          children: [
+            buildInstrumentStrip(),
+            const Divider(height: 1),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 340,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: activeDisplay != null
+                          ? buildDiagramCard(margin: EdgeInsets.zero)
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 8),
+                        buildRootStrip(),
+                        buildSearchField(),
+                        const Divider(height: 1),
+                        Expanded(
+                          child: ListView(
+                            padding: const EdgeInsets.all(16),
+                            children: [buildVariantsGrid()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -485,12 +650,34 @@ class _ChordDetectorTab extends ConsumerStatefulWidget {
 }
 
 class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
-  ChordsInstrument _instrument = ChordsInstrument.guitar;
-  int _startFret = 1;
   static const int _visibleFrets = 5;
+  static const Set<int> _singleInlayFrets = {3, 5, 7, 9};
 
-  // Default to C major open shape on guitar so the detector is immediately informative.
-  late List<int> _frets = [-1, 3, 2, 0, 1, 0];
+  late ChordsInstrument _instrument;
+  int _startFret = 1;
+  late List<int> _frets;
+
+  @override
+  void initState() {
+    super.initState();
+    final preferred = ref
+        .read(libraryControllerProvider)
+        .settings
+        .chordsInstrument;
+    _instrument = preferred == ChordsInstrument.piano
+        ? ChordsInstrument.guitar
+        : preferred;
+    _frets = _defaultShapeFor(_instrument);
+  }
+
+  List<int> _defaultShapeFor(ChordsInstrument inst) {
+    return switch (inst) {
+      ChordsInstrument.guitar => [-1, 3, 2, 0, 1, 0], // C major
+      ChordsInstrument.ukulele => [0, 0, 0, 3], // C major
+      ChordsInstrument.mandolin => [0, 2, 3, 0], // C major
+      ChordsInstrument.piano => [-1, 3, 2, 0, 1, 0],
+    };
+  }
 
   void _switchInstrument(ChordsInstrument next) {
     if (next == _instrument) return;
@@ -518,7 +705,13 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
     });
   }
 
-  void _clearAll() {
+  void _openAll() {
+    setState(() {
+      _frets = List<int>.filled(_frets.length, 0);
+    });
+  }
+
+  void _muteAll() {
     setState(() {
       _frets = List<int>.filled(_frets.length, -1);
     });
@@ -540,257 +733,390 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final dotColor = isDark ? const Color(0xFFFF6B6B) : const Color(0xFFD32F2F);
+    final endFret = _startFret + _visibleFrets - 1;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    Widget buildControlsRow() => Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.spaceBetween,
       children: [
         Wrap(
           spacing: 8,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          alignment: WrapAlignment.spaceBetween,
           children: [
-            Wrap(
-              spacing: 8,
-              children: [
-                ChoiceChip(
-                  label: Text(instrumentLabel(ChordsInstrument.guitar, s)),
-                  selected: _instrument == ChordsInstrument.guitar,
-                  onSelected: (_) =>
-                      _switchInstrument(ChordsInstrument.guitar),
-                ),
-                ChoiceChip(
-                  label: Text(instrumentLabel(ChordsInstrument.ukulele, s)),
-                  selected: _instrument == ChordsInstrument.ukulele,
-                  onSelected: (_) =>
-                      _switchInstrument(ChordsInstrument.ukulele),
-                ),
-                ChoiceChip(
-                  label: Text(instrumentLabel(ChordsInstrument.mandolin, s)),
-                  selected: _instrument == ChordsInstrument.mandolin,
-                  onSelected: (_) =>
-                      _switchInstrument(ChordsInstrument.mandolin),
-                ),
-              ],
+            ChoiceChip(
+              label: Text(instrumentLabel(ChordsInstrument.guitar, s)),
+              selected: _instrument == ChordsInstrument.guitar,
+              onSelected: (_) => _switchInstrument(ChordsInstrument.guitar),
             ),
-            TextButton.icon(
-              onPressed: _clearAll,
-              icon: const Icon(Icons.clear_all, size: 18),
-              label: Text(s.clearLabel),
+            ChoiceChip(
+              label: Text(instrumentLabel(ChordsInstrument.ukulele, s)),
+              selected: _instrument == ChordsInstrument.ukulele,
+              onSelected: (_) => _switchInstrument(ChordsInstrument.ukulele),
+            ),
+            ChoiceChip(
+              label: Text(instrumentLabel(ChordsInstrument.mandolin, s)),
+              selected: _instrument == ChordsInstrument.mandolin,
+              onSelected: (_) => _switchInstrument(ChordsInstrument.mandolin),
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  matches.isEmpty
-                      ? s.t(
-                          'Tap frets below to detect a chord',
-                          'Dotknij progi poniżej, aby wykryć chwyt',
-                        )
-                      : s.t('Detected chords', 'Wykryte chwyty'),
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+        Wrap(
+          spacing: 4,
+          children: [
+            TextButton.icon(
+              onPressed: _openAll,
+              icon: const Icon(Icons.radio_button_unchecked, size: 16),
+              label: Text(s.t('Open all', 'Otwórz wszystkie')),
+            ),
+            TextButton.icon(
+              onPressed: _muteAll,
+              icon: const Icon(Icons.clear_all, size: 18),
+              label: Text(s.t('Mute all', 'Wycisz wszystkie')),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    Widget buildDetectedCard() => Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              matches.isEmpty
+                  ? s.t(
+                      'Tap frets below to detect a chord',
+                      'Dotknij progi poniżej, aby wykryć chwyt',
+                    )
+                  : s.t('Detected chords', 'Wykryte chwyty'),
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (matches.isEmpty)
+              Text(
+                s.t(
+                  'Mark at least 2 strings on the fretboard.',
+                  'Zaznacz co najmniej 2 struny na gryfie.',
                 ),
-                const SizedBox(height: 8),
-                if (matches.isEmpty)
-                  Text(
-                    s.t(
-                      'Mark at least 2 strings on the fretboard.',
-                      'Zaznacz co najmniej 2 struny na gryfie.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              )
+            else ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final m in matches)
+                    ActionChip(
+                      avatar: m.isExactVoicingMatch
+                          ? const Icon(Icons.check_circle, size: 16)
+                          : null,
+                      label: Text(
+                        m.displayName,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      onPressed: () => unawaited(
+                        showSongChordsSheet(
+                          context,
+                          ref,
+                          uniqueChords: [
+                            for (final cand in matches) cand.displayName,
+                          ],
+                          initialChord: m.displayName,
+                        ),
+                      ),
                     ),
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  )
-                else ...[
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final m in matches)
-                        ActionChip(
-                          avatar: m.isExactVoicingMatch
-                              ? const Icon(Icons.check_circle, size: 16)
-                              : null,
-                          label: Text(
-                            m.displayName,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          onPressed: () => unawaited(
-                            showSongChordsSheet(
-                              context,
-                              ref,
-                              uniqueChords: [
-                                for (final cand in matches) cand.displayName,
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                s.t(
+                  'Notes: ${matches.first.soundingNotes.join(' · ')}',
+                  'Dźwięki: ${matches.first.soundingNotes.join(' · ')}',
+                ),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    Widget buildFretboardSection() => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                s.t(
+                  'Frets $_startFret-$endFret',
+                  'Progi $_startFret-$endFret',
+                ),
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: s.t('Lower frets', 'Niższe progi'),
+                    icon: const Icon(Icons.chevron_left),
+                    onPressed: _startFret > 1
+                        ? () => setState(
+                            () => _startFret = (_startFret - 1).clamp(1, 12),
+                          )
+                        : null,
+                  ),
+                  IconButton(
+                    tooltip: s.t('Higher frets', 'Wyższe progi'),
+                    icon: const Icon(Icons.chevron_right),
+                    onPressed: _startFret < 12
+                        ? () => setState(
+                            () => _startFret = (_startFret + 1).clamp(1, 12),
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          // String open/muted toggle row + out-of-window indicators
+          Row(
+            children: [
+              const SizedBox(width: 34),
+              for (var str = 0; str < spec.stringCount; str++)
+                Expanded(
+                  child: Builder(
+                    builder: (context) {
+                      final fret = _frets[str];
+                      final isAboveWindow = fret > 0 && fret < _startFret;
+                      final isBelowWindow = fret > endFret;
+                      final indicatorText = fret < 0
+                          ? '×'
+                          : (fret == 0
+                                ? '○'
+                                : (isAboveWindow
+                                      ? '↑$fret'
+                                      : (isBelowWindow ? '$fret↓' : '$fret')));
+                      return Tooltip(
+                        message: isAboveWindow
+                            ? s.t(
+                                'Fretted at fret $fret (above visible frets)',
+                                'Próg $fret (powyżej widocznych progów)',
+                              )
+                            : (isBelowWindow
+                                  ? s.t(
+                                      'Fretted at fret $fret (below visible frets)',
+                                      'Próg $fret (poniżej widocznych progów)',
+                                    )
+                                  : s.t(
+                                      'Toggle open / muted',
+                                      'Przełącz pustą / wytłumioną strunę',
+                                    )),
+                        child: InkWell(
+                          key: ValueKey<String>('detector_string_open_$str'),
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => _toggleOpenMuted(str),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Column(
+                              children: [
+                                Text(
+                                  indicatorText,
+                                  style: TextStyle(
+                                    fontSize: (isAboveWindow || isBelowWindow)
+                                        ? 14
+                                        : 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: fret < 0
+                                        ? colorScheme.outline
+                                        : (fret > 0
+                                              ? dotColor
+                                              : colorScheme.onSurface),
+                                  ),
+                                ),
+                                Text(
+                                  spec.stringLabels[str],
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                ),
                               ],
-                              initialChord: m.displayName,
                             ),
                           ),
                         ),
-                    ],
+                      );
+                    },
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    s.t(
-                      'Notes: ${matches.first.soundingNotes.join(' · ')}',
-                      'Dźwięki: ${matches.first.soundingNotes.join(' · ')}',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ],
-            ),
+                ),
+            ],
           ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              s.t(
-                'Frets $_startFret-${_startFret + _visibleFrets - 1}',
-                'Progi $_startFret-${_startFret + _visibleFrets - 1}',
-              ),
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: s.t('Lower frets', 'Niższe progi'),
-                  icon: const Icon(Icons.chevron_left),
-                  onPressed: _startFret > 1
-                      ? () => setState(() => _startFret = (_startFret - 1).clamp(1, 12))
-                      : null,
-                ),
-                IconButton(
-                  tooltip: s.t('Higher frets', 'Wyższe progi'),
-                  icon: const Icon(Icons.chevron_right),
-                  onPressed: _startFret < 12
-                      ? () => setState(() => _startFret = (_startFret + 1).clamp(1, 12))
-                      : null,
-                ),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        // String open/muted toggle row
-        Row(
-          children: [
-            const SizedBox(width: 34),
-            for (var str = 0; str < spec.stringCount; str++)
-              Expanded(
-                child: InkWell(
-                  key: ValueKey<String>('detector_string_open_$str'),
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => _toggleOpenMuted(str),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Column(
-                      children: [
-                        Text(
-                          _frets[str] < 0
-                              ? '×'
-                              : (_frets[str] == 0 ? '○' : '${_frets[str]}'),
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: _frets[str] < 0
-                                ? colorScheme.outline
-                                : (_frets[str] > 0
-                                      ? dotColor
-                                      : colorScheme.onSurface),
+          // Nut / top bar
+          Container(
+            margin: const EdgeInsets.only(left: 34),
+            height: _startFret == 1 ? 4 : 1.5,
+            color: colorScheme.onSurface,
+          ),
+          // Interactive fret rows with subtle inlays on frets 3, 5, 7, 9, 12
+          for (var row = 0; row < _visibleFrets; row++)
+            Builder(
+              builder: (context) {
+                final fretNum = _startFret + row;
+                final isSingleInlay = _singleInlayFrets.contains(fretNum);
+                final isDoubleInlay = fretNum == 12;
+                final inlayColor = colorScheme.outlineVariant.withValues(
+                  alpha: 0.35,
+                );
+                return Container(
+                  height: 52,
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: colorScheme.outlineVariant),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 34,
+                        child: Center(
+                          child: Text(
+                            '$fretNum',
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(color: colorScheme.onSurfaceVariant),
                           ),
                         ),
-                        Text(
-                          spec.stringLabels[str],
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-        // Nut / top bar
-        Container(
-          margin: const EdgeInsets.only(left: 34),
-          height: _startFret == 1 ? 4 : 1.5,
-          color: colorScheme.onSurface,
-        ),
-        // Interactive fret rows
-        for (var row = 0; row < _visibleFrets; row++)
-          Builder(
-            builder: (context) {
-              final fretNum = _startFret + row;
-              return Container(
-                height: 52,
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: colorScheme.outlineVariant),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 34,
-                      child: Center(
-                        child: Text(
-                          '$fretNum',
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(color: colorScheme.onSurfaceVariant),
-                        ),
                       ),
-                    ),
-                    for (var str = 0; str < spec.stringCount; str++)
                       Expanded(
-                        child: InkWell(
-                          key: ValueKey<String>('detector_cell_${str}_$fretNum'),
-                          onTap: () => _toggleFret(str, fretNum),
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Container(
-                                width: 1.8,
-                                color: colorScheme.outlineVariant,
-                              ),
-                              if (_frets[str] == fretNum)
-                                Container(
-                                  width: 26,
-                                  height: 26,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            if (isSingleInlay)
+                              IgnorePointer(
+                                child: Container(
+                                  width: 11,
+                                  height: 11,
                                   decoration: BoxDecoration(
-                                    color: dotColor,
+                                    color: inlayColor,
                                     shape: BoxShape.circle,
                                   ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    '$fretNum',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
+                                ),
+                              )
+                            else if (isDoubleInlay)
+                              IgnorePointer(
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceEvenly,
+                                  children: [
+                                    Container(
+                                      width: 11,
+                                      height: 11,
+                                      decoration: BoxDecoration(
+                                        color: inlayColor,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    Container(
+                                      width: 11,
+                                      height: 11,
+                                      decoration: BoxDecoration(
+                                        color: inlayColor,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            Row(
+                              children: [
+                                for (var str = 0; str < spec.stringCount; str++)
+                                  Expanded(
+                                    child: InkWell(
+                                      key: ValueKey<String>(
+                                        'detector_cell_${str}_$fretNum',
+                                      ),
+                                      onTap: () => _toggleFret(str, fretNum),
+                                      child: Stack(
+                                        alignment: Alignment.center,
+                                        children: [
+                                          Container(
+                                            width: 1.8,
+                                            color: colorScheme.outlineVariant,
+                                          ),
+                                          if (_frets[str] == fretNum)
+                                            Container(
+                                              width: 26,
+                                              height: 26,
+                                              decoration: BoxDecoration(
+                                                color: dotColor,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              alignment: Alignment.center,
+                                              child: Text(
+                                                '$fretNum',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                            ],
-                          ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                  ],
-                ),
-              );
-            },
-          ),
-      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 720;
+        if (!isWide) {
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              buildControlsRow(),
+              const SizedBox(height: 12),
+              buildDetectedCard(),
+              const SizedBox(height: 12),
+              Center(child: buildFretboardSection()),
+            ],
+          );
+        }
+
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            buildControlsRow(),
+            const SizedBox(height: 16),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                buildFretboardSection(),
+                const SizedBox(width: 20),
+                Expanded(child: buildDetectedCard()),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }

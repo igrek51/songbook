@@ -1,14 +1,18 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
+import '../../core/models/models.dart';
+import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import 'catalog_search_engine.dart';
 import 'library_controller.dart';
 import 'song_actions.dart';
+import 'string_simplifier.dart';
 
 class ActiveShellTabNotifier extends Notifier<int> {
   @override
@@ -94,13 +98,20 @@ class TopSongsScreen extends ConsumerWidget {
         : library.resolveRef(library.history.first.songRef);
 
     if (songs.isEmpty) {
-      return _EmptyLibraryView(
+      return EmptyStateView(
         icon: Icons.filter_list_off,
         title: s.t('No songs shown', 'Brak wyświetlanych piosenek'),
         subtitle: s.t(
-          'Tap the language filter icon above to include more languages.',
-          'Kliknij ikonę filtra języków powyżej, aby włączyć więcej języków.',
+          'Your language filter hides all songs in this view.',
+          'Filtr języków ukrywa wszystkie piosenki w tym widoku.',
         ),
+        actionLabel: library.excludedLanguages.isNotEmpty
+            ? s.t('Filter languages', 'Filtruj języki')
+            : null,
+        actionIcon: Icons.filter_list,
+        onAction: library.excludedLanguages.isNotEmpty
+            ? () => unawaited(showLanguageFilterSheet(context, ref))
+            : null,
       );
     }
 
@@ -242,18 +253,22 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
     );
     final keys = CatalogSearchEngine.extractAvailableKeys(library.allItems);
     final tags = CatalogSearchEngine.extractAvailableTags(library.allItems);
+    final lyricsSearchEnabled = library.settings.songLyricsSearch;
     final effectiveFilter = _filter.copyWith(
-      includeLyricsSearch: library.settings.songLyricsSearch,
+      includeLyricsSearch: lyricsSearchEnabled,
     );
+    final effectiveExcluded = _filter.language != null
+        ? const <String>{}
+        : library.excludedLanguages;
     final artistResults = CatalogSearchEngine.searchArtists(
       library.allItems,
       effectiveFilter,
-      excludedLanguages: library.excludedLanguages,
+      excludedLanguages: effectiveExcluded,
     );
     final songResults = CatalogSearchEngine.search(
       library.allItems,
       effectiveFilter,
-      excludedLanguages: library.excludedLanguages,
+      excludedLanguages: effectiveExcluded,
     );
 
     final colorScheme = Theme.of(context).colorScheme;
@@ -275,10 +290,15 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
               onChanged: _onQueryChanged,
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
-                hintText: s.t(
-                  'Search songs, artists, or lyrics...',
-                  'Szukaj piosenek, artystów lub tekstu...',
-                ),
+                hintText: lyricsSearchEnabled
+                    ? s.t(
+                        'Search songs, artists, or lyrics...',
+                        'Szukaj piosenek, artystów lub tekstu...',
+                      )
+                    : s.t(
+                        'Search songs or artists...',
+                        'Szukaj piosenek lub artystów...',
+                      ),
                 border: const OutlineInputBorder(),
                 isDense: true,
                 suffixIcon: value.text.isEmpty
@@ -303,6 +323,20 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: FilterChip(
+                  label: Text(s.t('Lyrics', 'Tekst')),
+                  selected: lyricsSearchEnabled,
+                  onSelected: (v) => unawaited(
+                    ref
+                        .read(libraryControllerProvider.notifier)
+                        .updateSettings(
+                          library.settings.copyWith(songLyricsSearch: v),
+                        ),
+                  ),
+                ),
+              ),
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: FilterChip(
@@ -339,27 +373,39 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
               if (keys.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: ActionChip(
+                  child: InputChip(
                     avatar: const Icon(Icons.music_note, size: 16),
                     label: Text(
                       _filter.key == null
                           ? s.t('Key', 'Tonacja')
                           : s.t('Key: ${_filter.key}', 'Tonacja: ${_filter.key}'),
                     ),
-                    onPressed: () => _pickKey(keys),
+                    selected: _filter.key != null,
+                    onPressed: () => unawaited(_pickKey(keys)),
+                    onDeleted: _filter.key != null
+                        ? () => setState(
+                            () => _filter = _filter.copyWith(clearKey: true),
+                          )
+                        : null,
                   ),
                 ),
               if (tags.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: ActionChip(
+                  child: InputChip(
                     avatar: const Icon(Icons.label_outline, size: 16),
                     label: Text(
                       _filter.tag == null
                           ? s.t('Tag', 'Tag')
                           : s.t('Tag: ${_filter.tag}', 'Tag: ${_filter.tag}'),
                     ),
-                    onPressed: () => _pickTag(tags),
+                    selected: _filter.tag != null,
+                    onPressed: () => unawaited(_pickTag(tags)),
+                    onDeleted: _filter.tag != null
+                        ? () => setState(
+                            () => _filter = _filter.copyWith(clearTag: true),
+                          )
+                        : null,
                   ),
                 ),
               if (_filter.hasActiveFilters)
@@ -387,13 +433,39 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
         const Divider(height: 1),
         Expanded(
           child: totalEntries == 0
-              ? Center(
-                  child: Text(
-                    s.t(
-                      'No matching songs found.',
-                      'Nie znaleziono pasujących piosenek.',
-                    ),
-                  ),
+              ? EmptyStateView(
+                  icon: Icons.search_off_outlined,
+                  title: s.t('No matching songs', 'Brak pasujących piosenek'),
+                  subtitle: _filter.hasActiveFilters
+                      ? s.t(
+                          'Try adjusting your search or resetting active filters.',
+                          'Spróbuj zmienić frazę lub zresetować aktywne filtry.',
+                        )
+                      : s.t(
+                          'Try a different title, artist, or keyword.',
+                          'Spróbuj innego tytułu, artysty lub słowa kluczowego.',
+                        ),
+                  actionLabel: _filter.hasActiveFilters
+                      ? s.t('Reset filters', 'Resetuj filtry')
+                      : (_filter.query.isNotEmpty
+                            ? s.t('Clear search', 'Wyczyść wyszukiwanie')
+                            : null),
+                  actionIcon: _filter.hasActiveFilters
+                      ? Icons.filter_alt_off_outlined
+                      : Icons.clear,
+                  onAction: _filter.hasActiveFilters
+                      ? () => setState(
+                          () => _filter = SongSearchFilter(query: _filter.query),
+                        )
+                      : (_filter.query.isNotEmpty
+                            ? () {
+                                _controller.clear();
+                                _debounce?.cancel();
+                                setState(
+                                  () => _filter = _filter.copyWith(query: ''),
+                                );
+                              }
+                            : null),
                 )
               : ListView.separated(
                   key: const PageStorageKey<String>('tab_search_list'),
@@ -447,23 +519,55 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   }
 
   Future<void> _pickKey(List<String> keys) async {
-    final chosen = await showDialog<String?>(
+    final chosen = await showModalBottomSheet<String?>(
       context: context,
-      builder: (dialogContext) {
-        final s = AppStrings.of(dialogContext);
-        return SimpleDialog(
-          title: Text(s.t('Filter by key', 'Filtruj według tonacji')),
-          children: [
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(''),
-              child: Text(s.t('Any key', 'Dowolna tonacja')),
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final s = AppStrings.of(sheetContext);
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.t('Filter by key', 'Filtruj według tonacji'),
+                        style: Theme.of(sheetContext).textTheme.titleMedium,
+                      ),
+                    ),
+                    if (_filter.key != null)
+                      TextButton(
+                        onPressed: () => Navigator.of(sheetContext).pop(''),
+                        child: Text(s.t('Any key', 'Dowolna')),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      label: Text(s.t('Any key', 'Dowolna')),
+                      selected: _filter.key == null,
+                      onSelected: (_) => Navigator.of(sheetContext).pop(''),
+                    ),
+                    for (final k in keys)
+                      ChoiceChip(
+                        label: Text(k),
+                        selected: _filter.key == k,
+                        onSelected: (_) => Navigator.of(sheetContext).pop(k),
+                      ),
+                  ],
+                ),
+              ],
             ),
-            for (final k in keys)
-              SimpleDialogOption(
-                onPressed: () => Navigator.of(dialogContext).pop(k),
-                child: Text(k),
-              ),
-          ],
+          ),
         );
       },
     );
@@ -476,23 +580,66 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   }
 
   Future<void> _pickTag(List<String> tags) async {
-    final chosen = await showDialog<String?>(
+    final chosen = await showModalBottomSheet<String?>(
       context: context,
-      builder: (dialogContext) {
-        final s = AppStrings.of(dialogContext);
-        return SimpleDialog(
-          title: Text(s.t('Filter by tag', 'Filtruj według tagu')),
-          children: [
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(''),
-              child: Text(s.t('Any tag', 'Dowolny tag')),
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final s = AppStrings.of(sheetContext);
+        final colorScheme = Theme.of(sheetContext).colorScheme;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.65,
             ),
-            for (final t in tags)
-              SimpleDialogOption(
-                onPressed: () => Navigator.of(dialogContext).pop(t),
-                child: Text(t),
-              ),
-          ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          s.t('Filter by tag', 'Filtruj według tagu'),
+                          style: Theme.of(sheetContext).textTheme.titleMedium,
+                        ),
+                      ),
+                      if (_filter.tag != null)
+                        TextButton(
+                          onPressed: () => Navigator.of(sheetContext).pop(''),
+                          child: Text(s.clearLabel),
+                        ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      ListTile(
+                        title: Text(s.t('Any tag', 'Dowolny tag')),
+                        trailing: _filter.tag == null
+                            ? Icon(Icons.check, color: colorScheme.primary)
+                            : null,
+                        onTap: () => Navigator.of(sheetContext).pop(''),
+                      ),
+                      for (final t in tags)
+                        ListTile(
+                          title: Text(t),
+                          trailing: _filter.tag == t
+                              ? Icon(Icons.check, color: colorScheme.primary)
+                              : null,
+                          onTap: () => Navigator.of(sheetContext).pop(t),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
@@ -505,11 +652,258 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   }
 }
 
-class ArtistsScreen extends ConsumerWidget {
+class ArtistsScreen extends ConsumerStatefulWidget {
   const ArtistsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ArtistsScreen> createState() => _ArtistsScreenState();
+}
+
+class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  final math.Random _random = math.Random();
+  String _artistQuery = '';
+  bool _sortByPopular = false;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  List<SongListItem> _sortedArtistSongs(List<SongListItem> songs) {
+    if (!_sortByPopular) return songs;
+    final copy = List<SongListItem>.of(songs);
+    copy.sort((a, b) {
+      final byRank = (b.rank ?? -1.0).compareTo(a.rank ?? -1.0);
+      if (byRank != 0) return byRank;
+      return StringSimplifier.compareStrings(a.title, b.title);
+    });
+    return copy;
+  }
+
+  Widget _buildArtistDetailPane({
+    required BuildContext context,
+    required AppStrings s,
+    required ArtistGroup group,
+    required bool showBackButton,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final displayedSongs = _sortedArtistSongs(group.songs);
+    return Column(
+      children: [
+        Material(
+          color: colorScheme.surfaceContainerLow,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(showBackButton ? 4 : 16, 6, 8, 6),
+            child: Row(
+              children: [
+                if (showBackButton)
+                  IconButton(
+                    tooltip: s.t('All artists', 'Wszyscy artyści'),
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () =>
+                        ref.read(selectedArtistProvider.notifier).clear(),
+                  ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        group.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        _formatSongCount(s, group.songs.length),
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ActionChip(
+                  avatar: Icon(
+                    _sortByPopular
+                        ? Icons.trending_up
+                        : Icons.sort_by_alpha,
+                    size: 16,
+                  ),
+                  label: Text(
+                    _sortByPopular
+                        ? s.t('Popular', 'Popularne')
+                        : 'A-Z',
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () =>
+                      setState(() => _sortByPopular = !_sortByPopular),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: s.t(
+                    'Shuffle artist songs',
+                    'Losowa piosenka artysty',
+                  ),
+                  icon: const Icon(Icons.shuffle),
+                  onPressed: displayedSongs.isEmpty
+                      ? null
+                      : () {
+                          final picked =
+                              displayedSongs[_random.nextInt(
+                                displayedSongs.length,
+                              )];
+                          unawaited(openSong(context, ref, picked.ref));
+                        },
+                ),
+              ],
+            ),
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: ListView.separated(
+            itemCount: displayedSongs.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, index) =>
+                SongListTile(item: displayedSongs[index]),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildArtistsListPane({
+    required BuildContext context,
+    required AppStrings s,
+    required List<ArtistGroup> groups,
+    required String? selectedArtist,
+    required bool isWide,
+    required Set<String> excludedLanguages,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final simplifiedQuery = StringSimplifier.simplify(_artistQuery).trim();
+    final filteredGroups = simplifiedQuery.isEmpty
+        ? groups
+        : groups
+              .where(
+                (g) => StringSimplifier.simplify(
+                  g.name,
+                ).contains(simplifiedQuery),
+              )
+              .toList(growable: false);
+
+    if (groups.isEmpty) {
+      return EmptyStateView(
+        icon: Icons.people_outline,
+        title: s.t('No artists shown', 'Brak wyświetlanych artystów'),
+        subtitle: s.t(
+          'Your language filter hides all artists in this view.',
+          'Filtr języków ukrywa wszystkich artystów w tym widoku.',
+        ),
+        actionLabel: excludedLanguages.isNotEmpty
+            ? s.t('Filter languages', 'Filtruj języki')
+            : null,
+        actionIcon: Icons.filter_list,
+        onAction: excludedLanguages.isNotEmpty
+            ? () => unawaited(showLanguageFilterSheet(context, ref))
+            : null,
+      );
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+          child: TextField(
+            controller: _searchCtrl,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: s.t('Filter artists...', 'Filtruj artystów...'),
+              border: const OutlineInputBorder(),
+              isDense: true,
+              suffixIcon: _artistQuery.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: s.t('Clear filter', 'Wyczyść filtr'),
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _artistQuery = '');
+                      },
+                    ),
+            ),
+            onChanged: (v) => setState(() => _artistQuery = v),
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: filteredGroups.isEmpty
+              ? EmptyStateView(
+                  icon: Icons.person_search_outlined,
+                  title: s.t('No matching artists', 'Brak pasujących artystów'),
+                  subtitle: s.t(
+                    'Try a different name or clear the artist filter.',
+                    'Spróbuj innej nazwy lub wyczyść filtr artystów.',
+                  ),
+                  actionLabel: s.t('Clear filter', 'Wyczyść filtr'),
+                  actionIcon: Icons.clear,
+                  onAction: () {
+                    _searchCtrl.clear();
+                    setState(() => _artistQuery = '');
+                  },
+                )
+              : ListView.separated(
+                  key: const PageStorageKey<String>('tab_artists_list'),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  itemCount: filteredGroups.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final group = filteredGroups[index];
+                    final isSelected = isWide && selectedArtist == group.name;
+                    return ListTile(
+                      selected: isSelected,
+                      selectedTileColor: colorScheme.secondaryContainer
+                          .withValues(alpha: 0.45),
+                      leading: Icon(
+                        Icons.person_outline,
+                        color: colorScheme.primary,
+                      ),
+                      title: Text(group.name),
+                      trailing: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${group.songs.length}',
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                color: colorScheme.onSecondaryContainer,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ),
+                      onTap: () => ref
+                          .read(selectedArtistProvider.notifier)
+                          .select(group.name),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final selectedArtist = ref.watch(selectedArtistProvider);
@@ -521,85 +915,69 @@ class ArtistsScreen extends ConsumerWidget {
       library.allItems,
       excludedLanguages: library.excludedLanguages,
     );
+    final isWide = MediaQuery.sizeOf(context).width >= 840;
 
+    ArtistGroup? selectedGroup;
     if (selectedArtist != null) {
-      final selectedGroup =
+      selectedGroup =
           groups.where((g) => g.name == selectedArtist).firstOrNull ??
           CatalogSearchEngine.groupByArtist(
             library.allItems,
           ).where((g) => g.name == selectedArtist).firstOrNull;
-      if (selectedGroup != null) {
-        return Column(
-          children: [
-            Material(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              child: ListTile(
-                leading: IconButton(
-                  tooltip: s.t('All artists', 'Wszyscy artyści'),
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () =>
-                      ref.read(selectedArtistProvider.notifier).clear(),
-                ),
-                title: Text(
-                  selectedGroup.name,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                trailing: Text('${selectedGroup.songs.length}'),
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ListView.separated(
-                itemCount: selectedGroup.songs.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, index) =>
-                    SongListTile(item: selectedGroup.songs[index]),
-              ),
-            ),
-          ],
-        );
-      }
     }
 
-    if (groups.isEmpty) {
-      return _EmptyLibraryView(
-        icon: Icons.people_outline,
-        title: s.t('No artists shown', 'Brak wyświetlanych artystów'),
-        subtitle: s.t(
-          'Tap the language filter icon above to include more languages.',
-          'Kliknij ikonę filtra języków powyżej, aby włączyć więcej języków.',
-        ),
+    if (isWide) {
+      return Row(
+        children: [
+          SizedBox(
+            width: 320,
+            child: _buildArtistsListPane(
+              context: context,
+              s: s,
+              groups: groups,
+              selectedArtist: selectedArtist,
+              isWide: true,
+              excludedLanguages: library.excludedLanguages,
+            ),
+          ),
+          const VerticalDivider(width: 1, thickness: 1),
+          Expanded(
+            child: selectedGroup != null
+                ? _buildArtistDetailPane(
+                    context: context,
+                    s: s,
+                    group: selectedGroup,
+                    showBackButton: false,
+                  )
+                : EmptyStateView(
+                    icon: Icons.people_outline,
+                    title: s.t('Select an artist', 'Wybierz artystę'),
+                    subtitle: s.t(
+                      'Choose an artist from the list to browse their songs.',
+                      'Wybierz artystę z listy, aby przeglądać jego piosenki.',
+                    ),
+                  ),
+          ),
+        ],
       );
     }
 
-    final colorScheme = Theme.of(context).colorScheme;
-    return ListView.separated(
-      key: const PageStorageKey<String>('tab_artists_list'),
-      itemCount: groups.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final group = groups[index];
-        return ListTile(
-          leading: Icon(Icons.person_outline, color: colorScheme.primary),
-          title: Text(group.name),
-          trailing: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: colorScheme.secondaryContainer,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              '${group.songs.length}',
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: colorScheme.onSecondaryContainer,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          onTap: () =>
-              ref.read(selectedArtistProvider.notifier).select(group.name),
-        );
-      },
+    if (selectedGroup != null) {
+      return _buildArtistDetailPane(
+        context: context,
+        s: s,
+        group: selectedGroup,
+        showBackButton: true,
+      );
+    }
+
+    return _buildArtistsListPane(
+      context: context,
+      s: s,
+      groups: groups,
+      selectedArtist: selectedArtist,
+      isWide: false,
+      excludedLanguages: library.excludedLanguages,
     );
   }
 }
@@ -620,43 +998,63 @@ class LatestSongsScreen extends ConsumerWidget {
       excludedLanguages: library.excludedLanguages,
     );
     final sync = library.syncState;
+    final colorScheme = Theme.of(context).colorScheme;
+    final hasError = library.syncError != null;
 
     return Column(
       children: [
         Material(
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          color: colorScheme.surfaceContainerLow,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Row(
               children: [
+                Icon(
+                  hasError
+                      ? Icons.cloud_off_outlined
+                      : Icons.library_music_outlined,
+                  size: 18,
+                  color: hasError
+                      ? colorScheme.error
+                      : colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        s.t(
-                          'Song Catalog v${sync.catalogVersion}',
-                          'Katalog piosenek v${sync.catalogVersion}',
-                        ),
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                      Text(
-                        library.syncError ??
-                            s.t(
-                              '${library.publicSongs.length} songs · rev ${sync.lastRevision}',
-                              '${_formatPolishSongs(library.publicSongs.length)} · rew. ${sync.lastRevision}',
-                            ),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: library.syncError != null
-                              ? Theme.of(context).colorScheme.error
-                              : Theme.of(context).colorScheme.onSurfaceVariant,
+                        hasError
+                            ? s.t(
+                                'Could not sync catalog',
+                                'Nie udało się zsynchronizować katalogu',
+                              )
+                            : s.t(
+                                'Official catalog · ${_formatSongCount(s, library.publicSongs.length)}',
+                                'Oficjalny katalog · ${_formatPolishSongs(library.publicSongs.length)}',
+                              ),
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: hasError
+                              ? colorScheme.error
+                              : colorScheme.onSurface,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      if (!hasError && sync.catalogVersion > 0)
+                        Text(
+                          s.t(
+                            'Version ${sync.catalogVersion}',
+                            'Wersja ${sync.catalogVersion}',
+                          ),
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
                     ],
                   ),
                 ),
+                const SizedBox(width: 8),
                 FilledButton.tonalIcon(
                   onPressed: library.isSyncing
                       ? null
@@ -667,15 +1065,15 @@ class LatestSongsScreen extends ConsumerWidget {
                         ),
                   icon: library.isSyncing
                       ? const SizedBox(
-                          width: 16,
-                          height: 16,
+                          width: 15,
+                          height: 15,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.sync, size: 18),
+                      : const Icon(Icons.sync, size: 17),
                   label: Text(
                     library.isSyncing
                         ? s.t('Syncing...', 'Synchronizacja...')
-                        : s.t('Refresh', 'Odśwież'),
+                        : (hasError ? s.retryLabel : s.t('Refresh', 'Odśwież')),
                   ),
                 ),
               ],
@@ -688,28 +1086,47 @@ class LatestSongsScreen extends ConsumerWidget {
             onRefresh: () =>
                 ref.read(libraryControllerProvider.notifier).syncCatalog(),
             child: songs.isEmpty
-                ? ListView(
-                    children: [
-                      const SizedBox(height: 120),
-                      Center(
-                        child: Text(
-                          library.excludedLanguages.isNotEmpty
+                ? LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
+                        ),
+                        child: EmptyStateView(
+                          icon: library.excludedLanguages.isNotEmpty
+                              ? Icons.filter_list_off
+                              : Icons.new_releases_outlined,
+                          title: s.t(
+                            'No songs shown',
+                            'Brak wyświetlanych piosenek',
+                          ),
+                          subtitle: library.excludedLanguages.isNotEmpty
                               ? s.t(
                                   'No songs match the active language filter.',
                                   'Brak piosenek pasujących do aktywnego filtra języków.',
                                 )
                               : s.t(
-                                  'No songs available.',
-                                  'Brak dostępnych piosenek.',
+                                  'Pull down to check for catalog updates.',
+                                  'Pociągnij w dół, aby sprawdzić aktualizacje katalogu.',
                                 ),
+                          actionLabel: library.excludedLanguages.isNotEmpty
+                              ? s.t('Filter languages', 'Filtruj języki')
+                              : null,
+                          actionIcon: Icons.filter_list,
+                          onAction: library.excludedLanguages.isNotEmpty
+                              ? () => unawaited(
+                                  showLanguageFilterSheet(context, ref),
+                                )
+                              : null,
                         ),
                       ),
-                    ],
+                    ),
                   )
-                    : ListView.separated(
-                        key: const PageStorageKey<String>('tab_latest_list'),
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        itemCount: songs.length,
+                : ListView.separated(
+                    key: const PageStorageKey<String>('tab_latest_list'),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    itemCount: songs.length,
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, index) =>
                         SongListTile(item: songs[index]),
@@ -721,45 +1138,120 @@ class LatestSongsScreen extends ConsumerWidget {
   }
 }
 
-class FavouritesScreen extends ConsumerWidget {
+enum _FavouritesSort { recent, title, artist }
+
+class FavouritesScreen extends ConsumerStatefulWidget {
   const FavouritesScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FavouritesScreen> createState() => _FavouritesScreenState();
+}
+
+class _FavouritesScreenState extends ConsumerState<FavouritesScreen> {
+  final math.Random _random = math.Random();
+  _FavouritesSort _sort = _FavouritesSort.recent;
+
+  @override
+  Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
-    final favs = library.favourites;
+    final rawFavs = library.favourites;
+    final resolvedEntries = <(SongRef, SongListItem?)>[
+      for (final favRef in rawFavs) (favRef, library.resolveRef(favRef)),
+    ];
+
+    if (_sort == _FavouritesSort.title) {
+      resolvedEntries.sort((a, b) {
+        final tA = a.$2?.title ?? a.$1.songId;
+        final tB = b.$2?.title ?? b.$1.songId;
+        return StringSimplifier.compareStrings(tA, tB);
+      });
+    } else if (_sort == _FavouritesSort.artist) {
+      resolvedEntries.sort((a, b) {
+        final artA = a.$2?.artistDisplay ?? '';
+        final artB = b.$2?.artistDisplay ?? '';
+        final byArtist = StringSimplifier.compareStrings(artA, artB);
+        if (byArtist != 0) return byArtist;
+        final tA = a.$2?.title ?? a.$1.songId;
+        final tB = b.$2?.title ?? b.$1.songId;
+        return StringSimplifier.compareStrings(tA, tB);
+      });
+    }
+
+    final playableFavs = [
+      for (final entry in resolvedEntries)
+        if (entry.$2 != null) entry.$2!,
+    ];
 
     return Scaffold(
       appBar: AppBar(
         leading: context.canPop()
             ? null
             : IconButton(
-                tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
+                tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
                 icon: const Icon(Icons.home_outlined),
                 onPressed: () => context.go(AppRoutes.top),
               ),
         title: Text(s.drawerFavourites),
+        actions: [
+          if (rawFavs.isNotEmpty) ...[
+            PopupMenuButton<_FavouritesSort>(
+              tooltip: s.t('Sort favourites', 'Sortuj ulubione'),
+              icon: const Icon(Icons.sort),
+              onSelected: (next) => setState(() => _sort = next),
+              itemBuilder: (menuContext) => [
+                CheckedPopupMenuItem<_FavouritesSort>(
+                  value: _FavouritesSort.recent,
+                  checked: _sort == _FavouritesSort.recent,
+                  child: Text(s.t('Recently added', 'Ostatnio dodane')),
+                ),
+                CheckedPopupMenuItem<_FavouritesSort>(
+                  value: _FavouritesSort.title,
+                  checked: _sort == _FavouritesSort.title,
+                  child: Text(s.t('Title (A-Z)', 'Tytuł (A-Z)')),
+                ),
+                CheckedPopupMenuItem<_FavouritesSort>(
+                  value: _FavouritesSort.artist,
+                  checked: _sort == _FavouritesSort.artist,
+                  child: Text(s.t('Artist (A-Z)', 'Artysta (A-Z)')),
+                ),
+              ],
+            ),
+            IconButton(
+              tooltip: s.t('Shuffle favourites', 'Losuj z ulubionych'),
+              icon: const Icon(Icons.shuffle),
+              onPressed: playableFavs.isEmpty
+                  ? null
+                  : () {
+                      final picked =
+                          playableFavs[_random.nextInt(playableFavs.length)];
+                      unawaited(openSong(context, ref, picked.ref));
+                    },
+            ),
+          ],
+        ],
       ),
       body: library.isLoading
           ? const Center(child: CircularProgressIndicator())
-          : favs.isEmpty
-          ? _EmptyLibraryView(
+          : resolvedEntries.isEmpty
+          ? EmptyStateView(
               icon: Icons.star_outline,
               title: s.t('No favourites yet', 'Brak ulubionych'),
               subtitle: s.t(
                 'Tap the star on any song to keep it handy here.',
                 'Kliknij gwiazdkę przy piosence, aby mieć ją tutaj pod ręką.',
               ),
+              actionLabel: s.t('Browse songs', 'Przeglądaj piosenki'),
+              actionIcon: Icons.music_note_outlined,
+              onAction: () => context.go(AppRoutes.top),
             )
           : ListView.separated(
-              itemCount: favs.length,
+              itemCount: resolvedEntries.length,
               separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, index) {
-                final favRef = favs[index];
-                final resolved = library.resolveRef(favRef);
+                final (favRef, resolved) = resolvedEntries[index];
                 if (resolved != null) {
-                  return SongListTile(item: resolved);
+                  return SongListTile(item: resolved, showUnstarUndo: true);
                 }
                 return ListTile(
                   leading: const Icon(Icons.broken_image_outlined),
@@ -778,11 +1270,29 @@ class FavouritesScreen extends ConsumerWidget {
                   trailing: IconButton(
                     tooltip: s.t('Remove', 'Usuń'),
                     icon: const Icon(Icons.delete_outline),
-                    onPressed: () => unawaited(
-                      ref
-                          .read(libraryControllerProvider.notifier)
-                          .toggleFavourite(favRef),
-                    ),
+                    onPressed: () {
+                      final notifier = ref.read(
+                        libraryControllerProvider.notifier,
+                      );
+                      unawaited(notifier.toggleFavourite(favRef));
+                      ScaffoldMessenger.of(context)
+                        ..clearSnackBars()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              s.t(
+                                'Removed from favourites',
+                                'Usunięto z ulubionych',
+                              ),
+                            ),
+                            action: SnackBarAction(
+                              label: s.t('Undo', 'Cofnij'),
+                              onPressed: () =>
+                                  unawaited(notifier.toggleFavourite(favRef)),
+                            ),
+                          ),
+                        );
+                    },
                   ),
                 );
               },
@@ -791,21 +1301,123 @@ class FavouritesScreen extends ConsumerWidget {
   }
 }
 
+enum _HistoryBucket { today, yesterday, earlier }
+
 class OpenHistoryScreen extends ConsumerWidget {
   const OpenHistoryScreen({super.key});
+
+  Future<void> _confirmClearHistory(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(s.t('Clear open history?', 'Wyczyścić historię?')),
+        content: Text(
+          s.t(
+            'This will remove all recently opened songs from your history list.',
+            'Spowoduje to usunięcie wszystkich ostatnio otwieranych piosenek z historii.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancelLabel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.t('Clear history', 'Wyczyść historię')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref.read(libraryControllerProvider.notifier).clearHistory();
+    }
+  }
+
+  Future<void> _removeHistoryEntry(WidgetRef ref, SongRef target) async {
+    final store = ref.read(userDataStoreProvider);
+    final remaining = (await store.getHistory())
+        .where((e) => e.songRef.storageKey != target.storageKey)
+        .toList(growable: false);
+    await store.clearHistory();
+    for (final entry in remaining.reversed) {
+      await store.recordSongOpen(entry.songRef, entry.timestampMs);
+    }
+    await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+  }
+
+  _HistoryBucket _bucketFor(DateTime now, int timestampMs) {
+    if (timestampMs <= 0) return _HistoryBucket.earlier;
+    final local = DateTime.fromMillisecondsSinceEpoch(timestampMs).toLocal();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final yesterdayStart = todayStart.subtract(const Duration(days: 1));
+    if (!local.isBefore(todayStart)) return _HistoryBucket.today;
+    if (!local.isBefore(yesterdayStart)) return _HistoryBucket.yesterday;
+    return _HistoryBucket.earlier;
+  }
+
+  String _bucketLabel(AppStrings s, _HistoryBucket bucket) {
+    return switch (bucket) {
+      _HistoryBucket.today => s.t('Today', 'Dzisiaj'),
+      _HistoryBucket.yesterday => s.t('Yesterday', 'Wczoraj'),
+      _HistoryBucket.earlier => s.t('Earlier', 'Wcześniej'),
+    };
+  }
+
+  String _formatRelativeTimestamp(AppStrings s, DateTime now, int timestampMs) {
+    if (timestampMs <= 0) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch(timestampMs).toLocal();
+    final diff = now.difference(dt);
+    if (diff.inSeconds < 60 && !diff.isNegative) {
+      return s.t('Just now', 'Teraz');
+    }
+    if (diff.inMinutes < 60 && !diff.isNegative) {
+      return s.t('${diff.inMinutes}m ago', '${diff.inMinutes} min');
+    }
+    if (diff.inHours < 24 && !diff.isNegative) {
+      return s.t('${diff.inHours}h ago', '${diff.inHours} godz.');
+    }
+    if (diff.inDays < 7 && !diff.isNegative) {
+      return s.t('${diff.inDays}d ago', '${diff.inDays} dn.');
+    }
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(dt.day)}.${two(dt.month)}.${dt.year}';
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final history = library.history;
+    final colorScheme = Theme.of(context).colorScheme;
+    final now = DateTime.now();
+
+    final rows = <Object>[];
+    _HistoryBucket? lastBucket;
+    for (final entry in history) {
+      final bucket = _bucketFor(now, entry.timestampMs);
+      if (bucket != lastBucket) {
+        rows.add(bucket);
+        lastBucket = bucket;
+      }
+      rows.add(entry);
+    }
 
     return Scaffold(
       appBar: AppBar(
         leading: context.canPop()
             ? null
             : IconButton(
-                tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
+                tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
                 icon: const Icon(Icons.home_outlined),
                 onPressed: () => context.go(AppRoutes.top),
               ),
@@ -815,40 +1427,88 @@ class OpenHistoryScreen extends ConsumerWidget {
             IconButton(
               tooltip: s.t('Clear history', 'Wyczyść historię'),
               icon: const Icon(Icons.delete_sweep_outlined),
-              onPressed: () => unawaited(
-                ref.read(libraryControllerProvider.notifier).clearHistory(),
-              ),
+              onPressed: () => unawaited(_confirmClearHistory(context, ref)),
             ),
         ],
       ),
       body: library.isLoading
           ? const Center(child: CircularProgressIndicator())
           : history.isEmpty
-          ? _EmptyLibraryView(
+          ? EmptyStateView(
               icon: Icons.history,
               title: s.t('No recent songs', 'Brak ostatnich piosenek'),
               subtitle: s.t(
                 'Songs you open will appear here for quick access.',
                 'Otwierane piosenki pojawią się tutaj dla szybkiego dostępu.',
               ),
+              actionLabel: s.t('Browse songs', 'Przeglądaj piosenki'),
+              actionIcon: Icons.music_note_outlined,
+              onAction: () => context.go(AppRoutes.top),
             )
-          : ListView.separated(
-              itemCount: history.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
+          : ListView.builder(
+              itemCount: rows.length,
               itemBuilder: (context, index) {
-                final entry = history[index];
-                final resolved = library.resolveRef(entry.songRef);
-                if (resolved != null) {
-                  return SongListTile(item: resolved);
-                }
-                return ListTile(
-                  leading: const Icon(Icons.history),
-                  title: Text(
-                    s.t(
-                      'Unavailable song (${entry.songRef.songId})',
-                      'Niedostępna piosenka (${entry.songRef.songId})',
+                final row = rows[index];
+                if (row is _HistoryBucket) {
+                  return Container(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+                    color: colorScheme.surfaceContainerLow,
+                    child: Text(
+                      _bucketLabel(s, row),
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
+                  );
+                }
+                final entry = row as HistoryEntry;
+                final resolved = library.resolveRef(entry.songRef);
+                final timeLabel = _formatRelativeTimestamp(
+                  s,
+                  now,
+                  entry.timestampMs,
+                );
+                final tile = resolved != null
+                    ? SongListTile(item: resolved, trailingMeta: timeLabel)
+                    : ListTile(
+                        leading: const Icon(Icons.broken_image_outlined),
+                        title: Text(
+                          s.t(
+                            'Unavailable song (${entry.songRef.songId})',
+                            'Niedostępna piosenka (${entry.songRef.songId})',
+                          ),
+                        ),
+                        subtitle: Text(
+                          s.t(
+                            'Removed from catalog or not yet synced',
+                            'Usunięta z katalogu lub jeszcze niezsynchronizowana',
+                          ),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (timeLabel.isNotEmpty)
+                              Text(
+                                timeLabel,
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            IconButton(
+                              tooltip: s.t('Remove', 'Usuń'),
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => unawaited(
+                                _removeHistoryEntry(ref, entry.songRef),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [tile, const Divider(height: 1)],
                 );
               },
             ),
@@ -878,42 +1538,4 @@ String _formatArtistCount(AppStrings s, int count) {
     '$count artist${count == 1 ? '' : 's'}',
     count == 1 ? '1 artysta' : '$count artystów',
   );
-}
-
-class _EmptyLibraryView extends StatelessWidget {
-  const _EmptyLibraryView({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: theme.colorScheme.outline),
-            const SizedBox(height: 12),
-            Text(title, style: theme.textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,14 +54,22 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
       length: 2,
       vsync: this,
       initialIndex: widget.initialTab.clamp(0, 1),
-    );
+    )..addListener(_onTabChanged);
     unawaited(_loadInbox());
     unawaited(_loadProposals());
   }
 
+  void _onTabChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   @override
   void dispose() {
-    _tabController.dispose();
+    _tabController
+      ..removeListener(_onTabChanged)
+      ..dispose();
     super.dispose();
   }
 
@@ -83,8 +93,9 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
           .setCount(page.unreadTotal);
     } catch (e) {
       if (!mounted) return;
+      final s = AppStrings.of(context);
       setState(() {
-        _inboxError = e.toString();
+        _inboxError = _formatAccountError(s, e);
         _loadingInbox = false;
       });
     }
@@ -104,8 +115,9 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
       });
     } catch (e) {
       if (!mounted) return;
+      final s = AppStrings.of(context);
       setState(() {
-        _proposalsError = e.toString();
+        _proposalsError = _formatAccountError(s, e);
         _loadingProposals = false;
       });
     }
@@ -346,11 +358,13 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
           _buildProposalsTab(colorScheme),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openNewThreadDialog,
-        icon: const Icon(Icons.edit_outlined),
-        label: Text(s.t('New message', 'Nowa wiadomość')),
-      ),
+      floatingActionButton: _tabController.index == 0
+          ? FloatingActionButton.extended(
+              onPressed: _openNewThreadDialog,
+              icon: const Icon(Icons.edit_outlined),
+              label: Text(s.t('New message', 'Nowa wiadomość')),
+            )
+          : null,
     );
   }
 
@@ -427,96 +441,114 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
         ),
         const Divider(height: 1),
         Expanded(
-          child: _threads.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.forum_outlined,
-                          size: 48,
-                          color: colorScheme.outline,
+          child: RefreshIndicator(
+            onRefresh: _loadInbox,
+            child: _threads.isEmpty
+                ? LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
                         ),
-                        const SizedBox(height: 12),
-                        Text(
-                          s.t('No conversations yet', 'Brak rozmów'),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          s.t(
-                            'Report a bug, request a missing song, or send general feedback. You can read replies right here.',
-                            'Zgłoś błąd, poproś o brakującą piosenkę lub wyślij opinię. Odpowiedzi przeczytasz tutaj.',
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.forum_outlined,
+                                  size: 48,
+                                  color: colorScheme.outline,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  s.t('No conversations yet', 'Brak rozmów'),
+                                  style: Theme.of(context).textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  s.t(
+                                    'Report a bug, request a missing song, or send general feedback. You can read replies right here.',
+                                    'Zgłoś błąd, poproś o brakującą piosenkę lub wyślij opinię. Odpowiedzi przeczytasz tutaj.',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                            ),
                           ),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: colorScheme.onSurfaceVariant),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 84),
-                  itemCount: _threads.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, idx) {
-                    final thread = _threads[idx];
-                    return ListTile(
-                      leading: Badge(
-                        isLabelVisible: thread.unreadCount > 0,
-                        label: Text('${thread.unreadCount}'),
-                        child: Icon(
-                          thread.isClosed
-                              ? Icons.mark_chat_read_outlined
-                              : Icons.chat_bubble_outline,
-                          color: thread.unreadCount > 0
-                              ? colorScheme.primary
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      title: Text(
-                        thread.subject.isEmpty
-                            ? _categoryLabel(s, thread.category)
-                            : thread.subject,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: thread.unreadCount > 0
-                            ? const TextStyle(fontWeight: FontWeight.w600)
-                            : null,
-                      ),
-                      subtitle: Text(
-                        thread.lastMessagePreview?.isNotEmpty == true
-                            ? thread.lastMessagePreview!
-                            : '${_categoryLabel(s, thread.category)} · ${_threadStatusLabel(s, thread.status)}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            formatShortDateTime(
-                              thread.updatedAt ?? thread.createdAt,
-                            ),
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(color: colorScheme.onSurfaceVariant),
+                  )
+                : ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.only(bottom: 84),
+                    itemCount: _threads.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, idx) {
+                      final thread = _threads[idx];
+                      return ListTile(
+                        leading: Badge(
+                          isLabelVisible: thread.unreadCount > 0,
+                          label: Text('${thread.unreadCount}'),
+                          child: Icon(
+                            thread.isClosed
+                                ? Icons.mark_chat_read_outlined
+                                : Icons.chat_bubble_outline,
+                            color: thread.unreadCount > 0
+                                ? colorScheme.primary
+                                : colorScheme.onSurfaceVariant,
                           ),
-                          if (thread.isClosed)
+                        ),
+                        title: Text(
+                          thread.subject.isEmpty
+                              ? _categoryLabel(s, thread.category)
+                              : thread.subject,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: thread.unreadCount > 0
+                              ? const TextStyle(fontWeight: FontWeight.w600)
+                              : null,
+                        ),
+                        subtitle: Text(
+                          thread.lastMessagePreview?.isNotEmpty == true
+                              ? thread.lastMessagePreview!
+                              : '${_categoryLabel(s, thread.category)} · ${_threadStatusLabel(s, thread.status)}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
                             Text(
-                              s.t('Closed', 'Zamknięty'),
+                              formatShortDateTime(
+                                thread.updatedAt ?? thread.createdAt,
+                              ),
                               style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(color: colorScheme.outline),
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
                             ),
-                        ],
-                      ),
-                      onTap: () => unawaited(_openThread(thread)),
-                    );
-                  },
-                ),
+                            if (thread.isClosed)
+                              Text(
+                                s.t('Closed', 'Zamknięty'),
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(color: colorScheme.outline),
+                              ),
+                          ],
+                        ),
+                        onTap: () => unawaited(_openThread(thread)),
+                      );
+                    },
+                  ),
+          ),
         ),
       ],
     );
@@ -567,69 +599,91 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
       );
     }
 
-    if (_proposals.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.publish_outlined,
-                size: 48,
-                color: colorScheme.outline,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                s.t('No song proposals yet', 'Brak propozycji piosenek'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                s.t(
-                  'Open any song in My Songs and choose "Propose to catalog" to submit a new song or an improvement.',
-                  'Otwórz dowolną piosenkę we Własnych i wybierz "Zaproponuj do katalogu", aby wysłać nową piosenkę lub poprawkę.',
+    return RefreshIndicator(
+      onRefresh: _loadProposals,
+      child: _proposals.isEmpty
+          ? LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.publish_outlined,
+                            size: 48,
+                            color: colorScheme.outline,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            s.t(
+                              'No song proposals yet',
+                              'Brak propozycji piosenek',
+                            ),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            s.t(
+                              'Open any song in My Songs and choose "Propose to catalog" to submit a new song or an improvement.',
+                              'Otwórz dowolną piosenkę we Własnych i wybierz "Zaproponuj do katalogu", aby wysłać nową piosenkę lub poprawkę.',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
               ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return ListView.separated(
-      padding: const EdgeInsets.only(bottom: 84),
-      itemCount: _proposals.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, idx) {
-        final p = _proposals[idx];
-        return ListTile(
-          leading: Icon(
-            p.originalSongId != null
-                ? Icons.difference_outlined
-                : Icons.music_note_outlined,
-            color: colorScheme.primary,
-          ),
-          title: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-            [
-              if (p.artist.isNotEmpty) p.artist,
-              if (p.originalSongId != null)
-                s.t('Update to catalog song', 'Poprawka piosenki z katalogu'),
-              if (p.reviewerNote != null && p.reviewerNote!.isNotEmpty)
-                s.t('Note: ${p.reviewerNote}', 'Uwaga: ${p.reviewerNote}'),
-            ].join(' · '),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: _ProposalStatusChip(status: p.status),
-          onTap: () => _showProposalDetails(p),
-        );
-      },
+            )
+          : ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 32),
+              itemCount: _proposals.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, idx) {
+                final p = _proposals[idx];
+                return ListTile(
+                  leading: Icon(
+                    p.originalSongId != null
+                        ? Icons.difference_outlined
+                        : Icons.music_note_outlined,
+                    color: colorScheme.primary,
+                  ),
+                  title: Text(
+                    p.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    [
+                      if (p.artist.isNotEmpty) p.artist,
+                      if (p.originalSongId != null)
+                        s.t(
+                          'Update to catalog song',
+                          'Poprawka piosenki z katalogu',
+                        ),
+                      if (p.reviewerNote != null && p.reviewerNote!.isNotEmpty)
+                        s.t(
+                          'Note: ${p.reviewerNote}',
+                          'Uwaga: ${p.reviewerNote}',
+                        ),
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: _ProposalStatusChip(status: p.status),
+                  onTap: () => _showProposalDetails(p),
+                );
+              },
+            ),
     );
   }
 }
@@ -747,7 +801,7 @@ class _NewFeedbackThreadDialogState
       if (!mounted) return;
       setState(() {
         _sending = false;
-        _error = e.toString();
+        _error = _formatAccountError(s, e);
       });
     }
   }
@@ -851,6 +905,7 @@ class _FeedbackThreadDetailScreen extends ConsumerStatefulWidget {
 class _FeedbackThreadDetailScreenState
     extends ConsumerState<_FeedbackThreadDetailScreen> {
   final TextEditingController _replyCtrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
   FeedbackThread? _thread;
   bool _loading = true;
   bool _sending = false;
@@ -865,10 +920,29 @@ class _FeedbackThreadDetailScreenState
   @override
   void dispose() {
     _replyCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _loadThread() async {
+  void _scrollToBottom({bool animate = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollCtrl.hasClients) return;
+      final target = _scrollCtrl.position.maxScrollExtent;
+      if (animate) {
+        unawaited(
+          _scrollCtrl.animateTo(
+            target,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+          ),
+        );
+      } else {
+        _scrollCtrl.jumpTo(target);
+      }
+    });
+  }
+
+  Future<void> _loadThread({bool animateToBottom = false}) async {
     setState(() {
       _loading = true;
       _error = null;
@@ -887,10 +961,12 @@ class _FeedbackThreadDetailScreenState
         _thread = thread;
         _loading = false;
       });
+      _scrollToBottom(animate: animateToBottom);
     } catch (e) {
       if (!mounted) return;
+      final s = AppStrings.of(context);
       setState(() {
-        _error = e.toString();
+        _error = _formatAccountError(s, e);
         _loading = false;
       });
     }
@@ -907,13 +983,14 @@ class _FeedbackThreadDetailScreenState
           .replyFeedbackThread(widget.threadId, text);
       if (!mounted) return;
       _replyCtrl.clear();
-      await _loadThread();
+      await _loadThread(animateToBottom: true);
     } catch (e) {
       if (mounted) {
+        final msg = _formatAccountError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              s.t('Reply failed: $e', 'Nie udało się wysłać odpowiedzi: $e'),
+              s.t('Reply failed: $msg', 'Nie udało się wysłać odpowiedzi: $msg'),
             ),
           ),
         );
@@ -925,6 +1002,7 @@ class _FeedbackThreadDetailScreenState
 
   Future<void> _deleteThread() async {
     final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -941,6 +1019,10 @@ class _FeedbackThreadDetailScreenState
             child: Text(s.cancelLabel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+            ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(s.deleteLabel),
           ),
@@ -955,10 +1037,11 @@ class _FeedbackThreadDetailScreenState
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
+        final msg = _formatAccountError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              s.t('Delete failed: $e', 'Nie udało się usunąć: $e'),
+              s.t('Delete failed: $msg', 'Nie udało się usunąć: $msg'),
             ),
           ),
         );
@@ -982,7 +1065,7 @@ class _FeedbackThreadDetailScreenState
           IconButton(
             tooltip: s.t('Refresh', 'Odśwież'),
             icon: const Icon(Icons.refresh),
-            onPressed: _loadThread,
+            onPressed: () => unawaited(_loadThread()),
           ),
           IconButton(
             tooltip: s.t('Delete thread', 'Usuń wątek'),
@@ -997,64 +1080,113 @@ class _FeedbackThreadDetailScreenState
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text(_error!, textAlign: TextAlign.center),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.cloud_off_outlined,
+                      size: 44,
+                      color: colorScheme.outline,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      s.t(
+                        'Could not load conversation',
+                        'Nie udało się wczytać rozmowy',
+                      ),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton.icon(
+                      onPressed: _loadThread,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(s.retryLabel),
+                    ),
+                  ],
+                ),
               ),
             )
           : Column(
               children: [
                 Expanded(
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(14),
-                    itemCount: thread?.messages.length ?? 0,
-                    itemBuilder: (context, idx) {
-                      final msg = thread!.messages[idx];
-                      final isAdmin = msg.isFromAdmin;
-                      return Align(
-                        alignment: isAdmin
-                            ? Alignment.centerLeft
-                            : Alignment.centerRight,
-                        child: Container(
-                          constraints: const BoxConstraints(maxWidth: 420),
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: isAdmin
-                                ? colorScheme.secondaryContainer
-                                : colorScheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                isAdmin
-                                    ? (msg.authorName.isNotEmpty
-                                          ? '${msg.authorName} (Admin)'
-                                          : s.t(
-                                              'Songbook Admin',
-                                              'Admin Śpiewnika',
-                                            ))
-                                    : s.t('You', 'Ty'),
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                              const SizedBox(height: 4),
-                              SelectableText(msg.body),
-                              if (msg.createdAt != null) ...[
-                                const SizedBox(height: 4),
+                  child: RefreshIndicator(
+                    onRefresh: _loadThread,
+                    child: ListView.builder(
+                      controller: _scrollCtrl,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(14),
+                      itemCount: thread?.messages.length ?? 0,
+                      itemBuilder: (context, idx) {
+                        final msg = thread!.messages[idx];
+                        final isAdmin = msg.isFromAdmin;
+                        final bubbleFg = isAdmin
+                            ? colorScheme.onSecondaryContainer
+                            : colorScheme.onPrimaryContainer;
+                        return Align(
+                          alignment: isAdmin
+                              ? Alignment.centerLeft
+                              : Alignment.centerRight,
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: isAdmin
+                                  ? colorScheme.secondaryContainer
+                                  : colorScheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  formatShortDateTime(msg.createdAt),
+                                  isAdmin
+                                      ? (msg.authorName.isNotEmpty
+                                            ? '${msg.authorName} (Admin)'
+                                            : s.t(
+                                                'Songbook Admin',
+                                                'Admin Śpiewnika',
+                                              ))
+                                      : s.t('You', 'Ty'),
                                   style: Theme.of(context).textTheme.labelSmall
                                       ?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
+                                        color: bubbleFg,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                 ),
+                                const SizedBox(height: 4),
+                                SelectableText(
+                                  msg.body,
+                                  style: TextStyle(color: bubbleFg),
+                                ),
+                                if (msg.createdAt != null) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    formatShortDateTime(msg.createdAt),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          color: bubbleFg.withValues(
+                                            alpha: 0.72,
+                                          ),
+                                        ),
+                                  ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
                 if (thread != null && !thread.isClosed)
@@ -1067,33 +1199,65 @@ class _FeedbackThreadDetailScreenState
                         child: Row(
                           children: [
                             Expanded(
-                              child: TextField(
-                                controller: _replyCtrl,
-                                minLines: 1,
-                                maxLines: 4,
-                                decoration: InputDecoration(
-                                  hintText: s.t(
-                                    'Write a reply...',
-                                    'Napisz odpowiedź...',
+                              child: Focus(
+                                onKeyEvent: (_, event) {
+                                  if (event is KeyDownEvent &&
+                                      (event.logicalKey ==
+                                              LogicalKeyboardKey.enter ||
+                                          event.logicalKey ==
+                                              LogicalKeyboardKey.numpadEnter) &&
+                                      (HardwareKeyboard
+                                              .instance
+                                              .isControlPressed ||
+                                          HardwareKeyboard
+                                              .instance
+                                              .isMetaPressed)) {
+                                    if (!_sending &&
+                                        _replyCtrl.text.trim().isNotEmpty) {
+                                      unawaited(_sendReply());
+                                    }
+                                    return KeyEventResult.handled;
+                                  }
+                                  return KeyEventResult.ignored;
+                                },
+                                child: TextField(
+                                  controller: _replyCtrl,
+                                  minLines: 1,
+                                  maxLines: 4,
+                                  decoration: InputDecoration(
+                                    hintText: s.t(
+                                      'Write a reply...',
+                                      'Napisz odpowiedź...',
+                                    ),
+                                    border: const OutlineInputBorder(),
+                                    isDense: true,
                                   ),
-                                  border: const OutlineInputBorder(),
-                                  isDense: true,
                                 ),
                               ),
                             ),
                             const SizedBox(width: 8),
-                            IconButton.filled(
-                              tooltip: s.t('Send reply', 'Wyślij odpowiedź'),
-                              onPressed: _sending ? null : _sendReply,
-                              icon: _sending
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.send),
+                            ValueListenableBuilder<TextEditingValue>(
+                              valueListenable: _replyCtrl,
+                              builder: (context, value, _) {
+                                final canSend =
+                                    !_sending && value.text.trim().isNotEmpty;
+                                return IconButton.filled(
+                                  tooltip: s.t(
+                                    'Send reply',
+                                    'Wyślij odpowiedź',
+                                  ),
+                                  onPressed: canSend ? _sendReply : null,
+                                  icon: _sending
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.send),
+                                );
+                              },
                             ),
                           ],
                         ),
@@ -1258,7 +1422,7 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
       if (!mounted) return;
       setState(() {
         _submitting = false;
-        _error = e.toString();
+        _error = _formatAccountError(s, e);
       });
     }
   }
@@ -1448,4 +1612,63 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
       ],
     );
   }
+}
+
+String _formatAccountError(AppStrings s, Object error) {
+  if (error is DioException) {
+    switch (error.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+      case DioExceptionType.transformTimeout:
+        return s.t(
+          'Connection timed out. Please try again.',
+          'Przekroczono czas połączenia. Spróbuj ponownie.',
+        );
+      case DioExceptionType.connectionError:
+        return s.t(
+          'Unable to reach server. Check your internet connection.',
+          'Brak połączenia z serwerem. Sprawdź połączenie z internetem.',
+        );
+      case DioExceptionType.cancel:
+        return s.t('Request was cancelled.', 'Żądanie zostało anulowane.');
+      case DioExceptionType.badResponse:
+        final status = error.response?.statusCode;
+        final data = error.response?.data;
+        if (data is Map) {
+          final detail = data['detail'] ?? data['message'] ?? data['error'];
+          if (detail is String && detail.trim().isNotEmpty) {
+            return detail.trim();
+          }
+        }
+        if (status == 429) {
+          return s.t(
+            'Too many requests. Please wait a moment and try again.',
+            'Zbyt wiele zapytań. Poczekaj chwilę i spróbuj ponownie.',
+          );
+        }
+        if (status != null) {
+          return s.t(
+            'Server returned an error (HTTP $status).',
+            'Serwer zwrócił błąd (HTTP $status).',
+          );
+        }
+      case DioExceptionType.badCertificate:
+      case DioExceptionType.unknown:
+        return s.t(
+          'Network error occurred. Please try again.',
+          'Wystąpił błąd sieci. Spróbuj ponownie.',
+        );
+    }
+  }
+  final raw = error.toString().trim();
+  for (final prefix in const ['Exception: ', 'StateError: ', 'Bad state: ']) {
+    if (raw.startsWith(prefix)) {
+      final clean = raw.substring(prefix.length).trim();
+      if (clean.isNotEmpty) return clean;
+    }
+  }
+  return raw.isEmpty
+      ? s.t('Unexpected error occurred.', 'Wystąpił nieoczekiwany błąd.')
+      : raw;
 }

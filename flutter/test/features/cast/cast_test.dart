@@ -17,7 +17,9 @@ import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/cast/cast_controller.dart';
+import 'package:songbook/features/cast/cast_preview_bar.dart';
 import 'package:songbook/features/cast/cast_service.dart';
+import 'package:songbook/features/shares/qr_code_dialog.dart';
 import 'package:songbook/platform/secure_kv.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -421,5 +423,275 @@ void main() {
     expect(state.isInRoom, isFalse);
     expect(state.status, CastConnectionStatus.disconnected);
     expect(state.error, 'This SongCast room has ended or expired.');
+  });
+
+  testWidgets('SongCast hub hides restore button when empty, confirms promotion, opens QR dialog, and shows chronological chat', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final db = SongbookDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final catalogStore = DriftCatalogStore(db);
+    final wsController = StreamController<Object?>.broadcast();
+    addTearDown(wsController.close);
+
+    var promoteCalls = 0;
+    final kv = InMemorySecureKvStore();
+
+    final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+    dio.httpClientAdapter = _MockCastAdapter((opts) async {
+      if (opts.path == '/cast') {
+        return (200, {
+          'short_id': '809102',
+          'public_member_id': 'owner-1',
+          'member_name': 'Host',
+          'rejoined': false,
+        });
+      }
+      if (opts.path == '/cast/809102') {
+        return (200, {
+          'short_id': '809102',
+          'create_timestamp': 1700000000,
+          'update_timestamp': 1700000010,
+          'ttl': 3600,
+          'members': [
+            {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+            {'public_member_id': 'guest-1', 'name': 'Alice', 'type': 'guest'},
+          ],
+          'song': null,
+          'playlist': null,
+          'scroll': null,
+          'chat_messages': [
+            for (var i = 1; i <= 7; i++)
+              {
+                'timestamp': 1700000000 + i,
+                'author': 'Alice',
+                'text': 'Chat msg $i',
+              },
+          ],
+          'song_transposition': 0,
+        });
+      }
+      if (opts.path == '/cast/809102/member/guest-1/promote') {
+        promoteCalls++;
+        return (200, const <String, Object?>{});
+      }
+      if (opts.path == '/cast/809102/drop') {
+        return (200, const <String, Object?>{});
+      }
+      throw StateError('Unexpected ${opts.path}');
+    });
+
+    final castService = CastService(
+      dio: dio,
+      webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+    );
+    final router = createAppRouter(initialLocation: AppRoutes.cast);
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          secureKvStoreProvider.overrideWithValue(kv),
+          catalogSeedLoaderProvider.overrideWithValue(
+            _NoopSeedLoader(catalogStore),
+          ),
+          castServiceProvider.overrideWithValue(castService),
+          appRouterProvider.overrideWithValue(router),
+        ],
+        child: const SongbookApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Fresh KV: Restore button is hidden!
+    expect(find.textContaining('Restore'), findsNothing);
+
+    // Start room -> shows large formatted room code, Share link, QR code.
+    await tester.tap(find.text('Start presenting'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('#809 102'), findsOneWidget);
+    expect(find.text('Share link'), findsOneWidget);
+    expect(find.text('QR code'), findsOneWidget);
+
+    // Open QR code dialog.
+    await tester.tap(find.text('QR code'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QrCodeWidget), findsOneWidget);
+    expect(
+      find.text('https://songbook.igrek.dev/c/809102'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    // Promote confirmation dialog: Cancel does NOT promote.
+    await tester.tap(find.byIcon(Icons.upgrade));
+    await tester.pumpAndSettle();
+    expect(find.text('Promote to Presenter?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(promoteCalls, 0);
+
+    // Confirming Promote DOES promote.
+    await tester.tap(find.byIcon(Icons.upgrade));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Promote'));
+    await tester.pumpAndSettle();
+    expect(promoteCalls, 1);
+
+    // Scroll to chat card and verify chronological order (oldest above newest, all 7 present).
+    await tester.scrollUntilVisible(
+      find.text('Room Chat'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chat msg 7', findRichText: true), findsOneWidget);
+    // Scroll chat list up to confirm oldest message is present too (not truncated to top 5).
+    final chatListFinder = find.descendant(
+      of: find.ancestor(
+        of: find.text('Room Chat'),
+        matching: find.byType(Card),
+      ),
+      matching: find.byType(Scrollable),
+    );
+    await tester.drag(chatListFinder.first, const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chat msg 1', findRichText: true), findsOneWidget);
+
+    // Leave room -> lobby now offers "Restore room #809102".
+    await tester.tap(find.text('Leave'));
+    await tester.pumpAndSettle();
+    expect(find.text('Restore room #809102'), findsOneWidget);
+  });
+
+  testWidgets('CastDockedPanel links header to hub, hides unused track buttons, labels Sync, and prevents duplicate spectator saves', (
+    tester,
+  ) async {
+    final db = SongbookDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final wsController = StreamController<Object?>.broadcast();
+    addTearDown(wsController.close);
+
+    var role = 'owner';
+    final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+    dio.httpClientAdapter = _MockCastAdapter((opts) async {
+      if (opts.path == '/cast') {
+        return (200, {
+          'short_id': '112233',
+          'public_member_id': 'me-1',
+          'member_name': 'Player',
+          'rejoined': false,
+        });
+      }
+      if (opts.path == '/cast/112233') {
+        return (200, {
+          'short_id': '112233',
+          'create_timestamp': 1700000000,
+          'update_timestamp': 1700000010,
+          'ttl': 3600,
+          'members': [
+            {'public_member_id': 'me-1', 'name': 'Player', 'type': role},
+          ],
+          'song': {
+            'id': 'song-99',
+            'chosen_by': 'host-1',
+            'title': 'Live Tune',
+            'artist': 'Jam Band',
+            'content': '[G]Hello live',
+            'chords_notation_id': 3,
+          },
+          'playlist': null,
+          'scroll': null,
+          'chat_messages': <Object?>[],
+          'song_transposition': 0,
+        });
+      }
+      if (opts.path == '/cast/112233/drop') {
+        return (200, const <String, Object?>{});
+      }
+      throw StateError('Unexpected ${opts.path}');
+    });
+
+    final castService = CastService(
+      dio: dio,
+      webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+    );
+
+    var hubOpens = 0;
+    late WidgetRef capturedRef;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+          catalogSeedLoaderProvider.overrideWithValue(
+            _NoopSeedLoader(DriftCatalogStore(db)),
+          ),
+          castServiceProvider.overrideWithValue(castService),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) {
+                capturedRef = ref;
+                return CastDockedPanel(
+                  onClose: () {},
+                  onOpenHub: () => hubOpens++,
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Join as Presenter with NO playlist attached.
+    await tester.runAsync(
+      () => capturedRef.read(castControllerProvider.notifier).createRoom(),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('SongCast #112233 · Presenter'), findsOneWidget);
+    expect(find.byIcon(Icons.skip_previous), findsNothing);
+    expect(find.byIcon(Icons.skip_next), findsNothing);
+    expect(find.text('Sync:'), findsOneWidget);
+
+    // Tapping header opens hub.
+    await tester.tap(find.text('SongCast #112233 · Presenter'));
+    await tester.pumpAndSettle();
+    expect(hubOpens, 1);
+
+    // Switch role to Spectator and refresh session.
+    role = 'guest';
+    await tester.runAsync(
+      () => capturedRef.read(castControllerProvider.notifier).refreshSession(),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Save song'), findsOneWidget);
+    await tester.tap(find.text('Save song'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saved'), findsOneWidget);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    // Attempting a second tap on disabled Saved button does not create duplicates.
+    await tester.tap(find.text('Saved'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+
+    final savedSongs = (await tester.runAsync(
+      () => DriftUserDataStore(db).getCustomSongs(),
+    ))!;
+    expect(savedSongs, hasLength(1));
+    expect(savedSongs.single.title, 'Live Tune');
   });
 }

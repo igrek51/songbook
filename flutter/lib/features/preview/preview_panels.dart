@@ -72,6 +72,7 @@ class TransposeDockedPanel extends StatelessWidget {
     required this.onReset,
     required this.onClose,
     this.detectedKeyLabel,
+    this.capo,
   });
 
   final int transposition;
@@ -79,6 +80,7 @@ class TransposeDockedPanel extends StatelessWidget {
   final VoidCallback onReset;
   final VoidCallback onClose;
   final String? detectedKeyLabel;
+  final int? capo;
 
   @override
   Widget build(BuildContext context) {
@@ -128,6 +130,25 @@ class TransposeDockedPanel extends StatelessWidget {
                         ),
                       ),
                     ),
+                  if (capo != null && capo! > 0) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.tertiaryContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        s.t('Capo $capo', 'Kapo $capo'),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onTertiaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
                   const Spacer(),
                   IconButton(
                     tooltip: s.t(
@@ -144,46 +165,136 @@ class TransposeDockedPanel extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => onTransposeDelta(-5),
-                      child: const Text('-5'),
+                    child: Tooltip(
+                      message: s.t(
+                        'Transpose down 5 semitones',
+                        'Transponuj w dół o 5 półtonów',
+                      ),
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
+                        onPressed: () => onTransposeDelta(-5),
+                        child: const Text('-5'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: FilledButton.tonal(
-                      onPressed: () => onTransposeDelta(-1),
-                      child: const Text('-1'),
+                    child: Tooltip(
+                      message: s.t(
+                        'Transpose down 1 semitone',
+                        'Transponuj w dół o 1 półton',
+                      ),
+                      child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
+                        onPressed: () => onTransposeDelta(-1),
+                        child: const Text('-1'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: TextButton(
-                      onPressed: transposition == 0 ? null : onReset,
-                      child: Text(
-                        offsetLabel,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
+                    child: Tooltip(
+                      message: transposition == 0
+                          ? s.t('Original pitch', 'Oryginalna tonacja')
+                          : s.t(
+                              'Reset transposition to 0',
+                              'Resetuj transpozycję do 0',
+                            ),
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
+                        onPressed: transposition == 0 ? null : onReset,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                offsetLabel,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              if (transposition != 0) ...[
+                                const SizedBox(width: 2),
+                                Icon(
+                                  Icons.refresh,
+                                  size: 14,
+                                  color: colorScheme.primary,
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: FilledButton.tonal(
-                      onPressed: () => onTransposeDelta(1),
-                      child: const Text('+1'),
+                    child: Tooltip(
+                      message: s.t(
+                        'Transpose up 1 semitone',
+                        'Transponuj w górę o 1 półton',
+                      ),
+                      child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
+                        onPressed: () => onTransposeDelta(1),
+                        child: const Text('+1'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => onTransposeDelta(5),
-                      child: const Text('+5'),
+                    child: Tooltip(
+                      message: s.t(
+                        'Transpose up 5 semitones',
+                        'Transponuj w górę o 5 półtonów',
+                      ),
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                        ),
+                        onPressed: () => onTransposeDelta(5),
+                        child: const Text('+5'),
+                      ),
                     ),
                   ),
                 ],
               ),
+              if (transposition < 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.music_note_outlined,
+                        size: 14,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          s.t(
+                            'Capo ${-transposition} = original pitch',
+                            'Kapodaster ${-transposition} = oryginalna tonacja',
+                          ),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),
@@ -244,40 +355,57 @@ class AutoscrollDockedPanel extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Icon(
-                        Icons.speed_outlined,
-                        size: 18,
-                        color: colorScheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        s.t('Autoscroll', 'Autoprzewijanie'),
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.speed_outlined,
+                              size: 18,
+                              color: colorScheme.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                s.t('Autoscroll', 'Autoprzewijanie'),
+                                style: theme.textTheme.titleSmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: snap.isRunning
+                                      ? colorScheme.primaryContainer
+                                      : colorScheme.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  statusText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: snap.isRunning
+                                        ? colorScheme.onPrimaryContainer
+                                        : colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        decoration: BoxDecoration(
-                          color: snap.isRunning
-                              ? colorScheme.primaryContainer
-                              : colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          statusText,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: snap.isRunning
-                                ? colorScheme.onPrimaryContainer
-                                : colorScheme.onSurfaceVariant,
-                          ),
-                        ),
                       ),
-                      const Spacer(),
                       if (snap.isWaiting)
                         TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
                           onPressed: controller.skipInitialPause,
                           child: Text(s.t('Start now', 'Start teraz')),
                         ),
@@ -305,7 +433,22 @@ class AutoscrollDockedPanel extends StatelessWidget {
                               : s.t('Start', 'Start'),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: s.t('Slower (-0.02)', 'Wolniej (-0.02)'),
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.remove, size: 18),
+                        onPressed: snap.speed > 0.0201
+                            ? () => controller.setSpeed(
+                                (snap.speed - 0.02).clamp(0.02, 1.0),
+                              )
+                            : null,
+                      ),
                       Expanded(
                         child: Slider(
                           value: snap.speed.clamp(0.02, 1.0),
@@ -314,8 +457,23 @@ class AutoscrollDockedPanel extends StatelessWidget {
                           onChanged: (val) => controller.setSpeed(val),
                         ),
                       ),
+                      IconButton(
+                        tooltip: s.t('Faster (+0.02)', 'Szybciej (+0.02)'),
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.add, size: 18),
+                        onPressed: snap.speed < 0.9999
+                            ? () => controller.setSpeed(
+                                (snap.speed + 0.02).clamp(0.02, 1.0),
+                              )
+                            : null,
+                      ),
                       SizedBox(
-                        width: 58,
+                        width: 54,
                         child: Text(
                           '${snap.speed.toStringAsFixed(2)} /s',
                           textAlign: TextAlign.end,
@@ -331,8 +489,8 @@ class AutoscrollDockedPanel extends StatelessWidget {
                       Expanded(
                         child: Text(
                           s.t(
-                            'Remember speed for this song',
-                            'Zapamiętaj prędkość dla tej piosenki',
+                            'Save speed per song',
+                            'Zapisuj prędkość dla każdej piosenki',
                           ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
@@ -359,8 +517,10 @@ class AutoscrollDockedPanel extends StatelessWidget {
 /// the song.
 Future<void> showPreviewQuickSettingsSheet(
   BuildContext context,
-  WidgetRef ref,
-) async {
+  WidgetRef ref, {
+  VoidCallback? onToggleFullscreen,
+  bool isFullscreen = false,
+}) async {
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -372,7 +532,11 @@ Future<void> showPreviewQuickSettingsSheet(
         minChildSize: 0.4,
         maxChildSize: 0.92,
         builder: (context, scrollController) {
-          return _QuickSettingsSheetContent(scrollController: scrollController);
+          return _QuickSettingsSheetContent(
+            scrollController: scrollController,
+            onToggleFullscreen: onToggleFullscreen,
+            isFullscreen: isFullscreen,
+          );
         },
       );
     },
@@ -380,9 +544,17 @@ Future<void> showPreviewQuickSettingsSheet(
 }
 
 class _QuickSettingsSheetContent extends ConsumerWidget {
-  const _QuickSettingsSheetContent({required this.scrollController});
+  const _QuickSettingsSheetContent({
+    required this.scrollController,
+    this.onToggleFullscreen,
+    this.isFullscreen = false,
+  });
 
   final ScrollController scrollController;
+  final VoidCallback? onToggleFullscreen;
+  final bool isFullscreen;
+
+  static const int _maxPinnedShortcuts = 6;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -392,6 +564,8 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
     );
     final themeMode = ref.watch(themeModeProvider);
     final theme = Theme.of(context);
+    final atMaxShortcuts =
+        settings.previewTopBarActions.length >= _maxPinnedShortcuts;
 
     void update(AppSettings next) {
       unawaited(
@@ -403,9 +577,31 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
       controller: scrollController,
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
       children: [
-        Text(
-          s.t('Quick Settings', 'Szybkie ustawienia'),
-          style: theme.textTheme.titleLarge,
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                s.t('Quick Settings', 'Szybkie ustawienia'),
+                style: theme.textTheme.titleLarge,
+              ),
+            ),
+            if (onToggleFullscreen != null)
+              FilledButton.tonalIcon(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  onToggleFullscreen!();
+                },
+                icon: Icon(
+                  isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                  size: 18,
+                ),
+                label: Text(
+                  isFullscreen
+                      ? s.t('Exit fullscreen', 'Wyjdź')
+                      : s.t('Fullscreen', 'Pełny ekran'),
+                ),
+              ),
+          ],
         ),
         const SizedBox(height: 16),
         Text(
@@ -486,10 +682,10 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           ],
         ),
         Slider(
-          value: settings.fontSize.clamp(12.0, 36.0),
+          value: settings.fontSize.clamp(12.0, 40.0),
           min: 12,
-          max: 36,
-          divisions: 24,
+          max: 40,
+          divisions: 28,
           onChanged: (v) => update(settings.copyWith(fontSize: v)),
         ),
         Text(
@@ -568,12 +764,24 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
               update(settings.copyWith(autoscrollShowEyeFocus: v)),
         ),
         const Divider(height: 24),
-        Text(
-          s.t(
-            'Top bar shortcuts (up to 4)',
-            'Skróty na pasku górnym (maks. 4)',
-          ),
-          style: theme.textTheme.labelLarge,
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                s.t(
+                  'Top bar shortcuts (up to $_maxPinnedShortcuts)',
+                  'Skróty na pasku górnym (maks. $_maxPinnedShortcuts)',
+                ),
+                style: theme.textTheme.labelLarge,
+              ),
+            ),
+            Text(
+              '${settings.previewTopBarActions.length}/$_maxPinnedShortcuts',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -581,25 +789,51 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           runSpacing: 6,
           children: [
             for (final action in PreviewTopBarAction.values)
-              FilterChip(
-                label: Text(previewActionLabel(action, s)),
-                selected: settings.previewTopBarActions.contains(action),
-                onSelected: (selected) {
-                  final next = List<PreviewTopBarAction>.of(
-                    settings.previewTopBarActions,
+              Builder(
+                builder: (context) {
+                  final isSelected = settings.previewTopBarActions.contains(
+                    action,
                   );
-                  if (selected) {
-                    if (!next.contains(action) && next.length < 4) {
-                      next.add(action);
-                    }
-                  } else if (next.length > 1) {
-                    next.remove(action);
-                  }
-                  update(settings.copyWith(previewTopBarActions: next));
+                  final disabled = atMaxShortcuts && !isSelected;
+                  return FilterChip(
+                    label: Text(previewActionLabel(action, s)),
+                    selected: isSelected,
+                    onSelected: disabled
+                        ? null
+                        : (selected) {
+                            final next = List<PreviewTopBarAction>.of(
+                              settings.previewTopBarActions,
+                            );
+                            if (selected) {
+                              if (!next.contains(action) &&
+                                  next.length < _maxPinnedShortcuts) {
+                                next.add(action);
+                              }
+                            } else if (next.length > 1) {
+                              next.remove(action);
+                            }
+                            update(
+                              settings.copyWith(previewTopBarActions: next),
+                            );
+                          },
+                  );
                 },
               ),
           ],
         ),
+        if (atMaxShortcuts)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              s.t(
+                'Maximum $_maxPinnedShortcuts shortcuts selected. Deselect one to add another.',
+                'Wybrano maks. $_maxPinnedShortcuts skrótów. Odznacz jeden, aby dodać inny.',
+              ),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
       ],
     );
   }

@@ -14,9 +14,13 @@ import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
+import '../catalog/song_actions.dart';
+import '../preview/chord_diagrams_screen.dart';
 import '../preview/lyrics_canvas.dart';
+import '../preview/preview_panels.dart';
 import '../preview/strumming_bar.dart';
 import 'legacy_share_codec.dart';
+import 'qr_code_dialog.dart';
 import 'share_service.dart';
 
 /// Creates a 30-day unified share link for a song and shows a clean copy dialog.
@@ -112,6 +116,19 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
     final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final platformBridge = ref.watch(platformBridgeProvider);
+    final supportsNativeShare = platformBridge.supportsNativeFilePicker;
+
+    void copyAndClose() {
+      final url = _created!.url;
+      unawaited(Clipboard.setData(ClipboardData(text: url)));
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.t('Share link copied', 'Skopiowano link')),
+        ),
+      );
+    }
 
     return AlertDialog(
       title: Text(widget.title),
@@ -168,43 +185,58 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
         ),
         if (_created != null) ...[
           OutlinedButton.icon(
-            onPressed: () {
-              unawaited(Clipboard.setData(ClipboardData(text: _created!.url)));
-              Navigator.of(context).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(s.t('Share link copied', 'Skopiowano link')),
+            onPressed: () => unawaited(
+              showQrCodeDialog(
+                context,
+                title: widget.title,
+                data: _created!.url,
+                subtitle: s.t(
+                  'Scan with a phone camera to open this shared link.',
+                  'Zeskanuj aparatem telefonu, aby otworzyć ten link.',
                 ),
-              );
-            },
-            icon: const Icon(Icons.copy, size: 18),
-            label: Text(s.t('Copy link', 'Kopiuj link')),
+              ),
+            ),
+            icon: const Icon(Icons.qr_code_2, size: 18),
+            label: Text(s.t('QR code', 'Kod QR')),
           ),
-          FilledButton.icon(
-            onPressed: () async {
-              final url = _created!.url;
-              final shared = await ref
-                  .read(platformBridgeProvider)
-                  .shareText(text: url, subject: widget.title);
-              if (!shared) {
-                await Clipboard.setData(ClipboardData(text: url));
-              }
-              if (context.mounted) {
-                Navigator.of(context).pop();
+          if (supportsNativeShare) ...[
+            OutlinedButton.icon(
+              onPressed: copyAndClose,
+              icon: const Icon(Icons.copy, size: 18),
+              label: Text(s.t('Copy link', 'Kopiuj link')),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                final url = _created!.url;
+                final shared = await platformBridge.shareText(
+                  text: url,
+                  subject: widget.title,
+                );
                 if (!shared) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        s.t('Share link copied', 'Skopiowano link'),
-                      ),
-                    ),
-                  );
+                  await Clipboard.setData(ClipboardData(text: url));
                 }
-              }
-            },
-            icon: const Icon(Icons.share, size: 18),
-            label: Text(s.shareLabel),
-          ),
+                if (context.mounted) {
+                  Navigator.of(context).pop();
+                  if (!shared) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          s.t('Share link copied', 'Skopiowano link'),
+                        ),
+                      ),
+                    );
+                  }
+                }
+              },
+              icon: const Icon(Icons.share, size: 18),
+              label: Text(s.shareLabel),
+            ),
+          ] else
+            FilledButton.icon(
+              onPressed: copyAndClose,
+              icon: const Icon(Icons.copy, size: 18),
+              label: Text(s.t('Copy link', 'Kopiuj link')),
+            ),
         ],
       ],
     );
@@ -247,14 +279,38 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
   bool _loading = true;
   _ShareError? _error;
   ShareResolution? _resolution;
-  SharedSongData? _previewingPlaylistSong;
+  int? _previewingPlaylistIndex;
   bool _savingSong = false;
   bool _savingPlaylist = false;
   bool _playlistSaved = false;
   final Set<String> _savedSongKeys = <String>{};
+  int _transposition = 0;
+  bool _showTransposeBar = false;
+  double? _localFontSize;
+  List<String> _uniqueChords = const [];
+  String? _detectedKeyLabel;
 
   String _songSaveKey(SharedSongData song) =>
       '${song.shortId ?? ''}|${song.catalogSongId ?? ''}|${song.title}|${song.artistDisplay}';
+
+  void _selectPlaylistEntry(int? index) {
+    _canvasController.resetScroll();
+    setState(() {
+      _previewingPlaylistIndex = index;
+      _transposition = 0;
+      _uniqueChords = const [];
+      _detectedKeyLabel = null;
+    });
+  }
+
+  List<int> _availablePlaylistIndices(ResolvedSharedPlaylist playlist) {
+    return [
+      for (var i = 0; i < playlist.entries.length; i++)
+        if (!playlist.entries[i].unavailable &&
+            playlist.entries[i].song != null)
+          i,
+    ];
+  }
 
   @override
   void initState() {
@@ -267,7 +323,13 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.shortId != oldWidget.shortId ||
         widget.legacyEncodedData != oldWidget.legacyEncodedData) {
-      _previewingPlaylistSong = null;
+      _canvasController.resetScroll();
+      _previewingPlaylistIndex = null;
+      _transposition = 0;
+      _showTransposeBar = false;
+      _localFontSize = null;
+      _uniqueChords = const [];
+      _detectedKeyLabel = null;
       _playlistSaved = false;
       _savedSongKeys.clear();
       unawaited(_load());
@@ -357,6 +419,19 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
               'Zapisano "${song.title}" we Własnych',
             ),
           ),
+          action: SnackBarAction(
+            label: s.openLabel,
+            onPressed: () {
+              if (!mounted) return;
+              unawaited(
+                openSong(
+                  context,
+                  ref,
+                  SongRef(songId: custom.id, isCustom: true),
+                ),
+              );
+            },
+          ),
         ),
       );
     } finally {
@@ -375,6 +450,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
       final refs = <SongRef>[];
       var savedCustomCount = 0;
 
+      final newlySavedKeys = <String>{};
       for (final entry in playlist.entries) {
         if (entry.unavailable || entry.song == null) continue;
         if (entry.type == 'catalog' && entry.song!.catalogSongId != null) {
@@ -387,6 +463,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
           );
           await notifier.saveCustomSong(custom, recordHistorySnapshot: false);
           refs.add(SongRef(songId: custom.id, isCustom: true));
+          newlySavedKeys.add(_songSaveKey(entry.song!));
           savedCustomCount++;
         }
       }
@@ -414,6 +491,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
       setState(() {
         _playlistSaved = true;
         _savingPlaylist = false;
+        _savedSongKeys.addAll(newlySavedKeys);
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -424,6 +502,13 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
               'Zapisano playlistę "${playlist.name}" (${_polishSongsCount(refs.length)}'
                   '${savedCustomCount > 0 ? ', $savedCustomCount dodano do Własnych' : ''})',
             ),
+          ),
+          action: SnackBarAction(
+            label: s.openLabel,
+            onPressed: () {
+              if (!mounted) return;
+              unawaited(context.push(AppRoutes.playlists));
+            },
           ),
         ),
       );
@@ -525,8 +610,17 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
       );
     }
 
+    final sharedPlaylist = _resolution!.playlist;
+    final previewingPlaylistSong =
+        (sharedPlaylist != null &&
+            _previewingPlaylistIndex != null &&
+            _previewingPlaylistIndex! >= 0 &&
+            _previewingPlaylistIndex! < sharedPlaylist.entries.length)
+        ? sharedPlaylist.entries[_previewingPlaylistIndex!].song
+        : null;
     final activeSong =
-        _previewingPlaylistSong ?? (_resolution!.isSong ? _resolution!.song : null);
+        previewingPlaylistSong ??
+        (_resolution!.isSong ? _resolution!.song : null);
 
     if (activeSong != null) {
       final strumming =
@@ -539,14 +633,29 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
             )
           : null;
 
+      final availableIndices = sharedPlaylist != null
+          ? _availablePlaylistIndices(sharedPlaylist)
+          : const <int>[];
+      final currentAvailPos =
+          (_previewingPlaylistIndex != null && availableIndices.isNotEmpty)
+          ? availableIndices.indexOf(_previewingPlaylistIndex!)
+          : -1;
+      final prevPlaylistIndex = currentAvailPos > 0
+          ? availableIndices[currentAvailPos - 1]
+          : null;
+      final nextPlaylistIndex =
+          (currentAvailPos >= 0 &&
+              currentAvailPos + 1 < availableIndices.length)
+          ? availableIndices[currentAvailPos + 1]
+          : null;
+
       return Scaffold(
         appBar: AppBar(
-          leading: _previewingPlaylistSong != null
+          leading: previewingPlaylistSong != null
               ? IconButton(
                   tooltip: s.t('Back to playlist', 'Wróć do playlisty'),
                   icon: const Icon(Icons.arrow_back),
-                  onPressed: () =>
-                      setState(() => _previewingPlaylistSong = null),
+                  onPressed: () => _selectPlaylistEntry(null),
                 )
               : homeLeading,
           title: Column(
@@ -566,6 +675,21 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                 ),
             ],
           ),
+          actions: [
+            IconButton(
+              tooltip: s.t('Transpose', 'Transpozycja'),
+              isSelected: _showTransposeBar,
+              icon: Badge(
+                isLabelVisible: _transposition != 0,
+                label: Text(
+                  _transposition > 0 ? '+$_transposition' : '$_transposition',
+                ),
+                child: const Icon(Icons.exposure),
+              ),
+              onPressed: () =>
+                  setState(() => _showTransposeBar = !_showTransposeBar),
+            ),
+          ],
         ),
         body: Column(
           children: [
@@ -580,7 +704,10 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        _formatExpiry(s, activeSong.expiresAt),
+                        _formatExpiry(
+                          s,
+                          activeSong.expiresAt ?? sharedPlaylist?.expiresAt,
+                        ),
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
                     ),
@@ -617,13 +744,82 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                 targetNotation: settings.chordsNotation,
                 displayStyle: settings.chordsDisplayStyle,
                 fontFamily: settings.fontFamily,
-                fontSize: settings.fontSize,
-                transposition: 0,
+                fontSize: _localFontSize ?? settings.fontSize,
+                transposition: _transposition,
                 forceSharps: settings.forceSharpNotes,
                 horizontalScroll: settings.horizontalScroll,
                 showEyeFocus: false,
+                onFontSizeChanged: (next) =>
+                    setState(() => _localFontSize = next.clamp(12.0, 48.0)),
+                onChordTap: (chord) => unawaited(
+                  showSongChordsSheet(
+                    context,
+                    ref,
+                    uniqueChords: _uniqueChords,
+                    initialChord: chord,
+                  ),
+                ),
+                onHorizontalFling: (dir) {
+                  if (dir > 0 && nextPlaylistIndex != null) {
+                    _selectPlaylistEntry(nextPlaylistIndex);
+                  } else if (dir < 0 && prevPlaylistIndex != null) {
+                    _selectPlaylistEntry(prevPlaylistIndex);
+                  }
+                },
+                onPipelineUpdated: (result) {
+                  final unique = result.uniqueChordNames.toList(
+                    growable: false,
+                  );
+                  final keyNote = settings.forceSharpNotes
+                      ? convertToSharp(
+                          result.detectedKey.baseMajorNote,
+                          settings.chordsNotation,
+                        )
+                      : result.detectedKey.baseMajorNote;
+                  final key = unique.isEmpty
+                      ? null
+                      : ChordNames.formatNoteName(
+                          settings.chordsNotation,
+                          keyNote,
+                          minor: false,
+                        );
+                  if (!mounted) return;
+                  if (unique.length != _uniqueChords.length ||
+                      key != _detectedKeyLabel ||
+                      !_listEquals(unique, _uniqueChords)) {
+                    setState(() {
+                      _uniqueChords = unique;
+                      _detectedKeyLabel = key;
+                    });
+                  }
+                },
               ),
             ),
+            if (_showTransposeBar)
+              TransposeDockedPanel(
+                transposition: _transposition,
+                detectedKeyLabel: _detectedKeyLabel,
+                onTransposeDelta: (d) => setState(
+                  () => _transposition = (_transposition + d).remainder(12),
+                ),
+                onReset: () => setState(() => _transposition = 0),
+                onClose: () => setState(() => _showTransposeBar = false),
+              )
+            else if (previewingPlaylistSong != null &&
+                sharedPlaylist != null &&
+                availableIndices.length > 1 &&
+                currentAvailPos >= 0)
+              _SharedPlaylistNavBar(
+                playlistName: sharedPlaylist.name,
+                currentPosition: currentAvailPos,
+                totalCount: availableIndices.length,
+                onPrevious: prevPlaylistIndex != null
+                    ? () => _selectPlaylistEntry(prevPlaylistIndex)
+                    : null,
+                onNext: nextPlaylistIndex != null
+                    ? () => _selectPlaylistEntry(nextPlaylistIndex)
+                    : null,
+              ),
           ],
         ),
       );
@@ -714,6 +910,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                   );
                 }
                 final song = entry.song!;
+                final isSaved = _savedSongKeys.contains(_songSaveKey(song));
                 return ListTile(
                   leading: Icon(
                     entry.type == 'catalog'
@@ -726,16 +923,96 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                       ? Text(song.artistDisplay)
                       : null,
                   trailing: IconButton(
-                    tooltip: s.t('Save to My Songs', 'Zapisz we Własnych'),
-                    icon: const Icon(Icons.save_alt),
-                    onPressed: () => unawaited(_saveSharedSong(song)),
+                    tooltip: isSaved
+                        ? s.t('Saved', 'Zapisano')
+                        : s.t('Save to My Songs', 'Zapisz we Własnych'),
+                    icon: Icon(
+                      isSaved ? Icons.check : Icons.save_alt,
+                      color: isSaved ? colorScheme.primary : null,
+                    ),
+                    onPressed: (_savingSong || isSaved)
+                        ? null
+                        : () => unawaited(_saveSharedSong(song)),
                   ),
-                  onTap: () => setState(() => _previewingPlaylistSong = song),
+                  onTap: () => _selectPlaylistEntry(index),
                 );
               },
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  static bool _listEquals(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+}
+
+class _SharedPlaylistNavBar extends StatelessWidget {
+  const _SharedPlaylistNavBar({
+    required this.playlistName,
+    required this.currentPosition,
+    required this.totalCount,
+    this.onPrevious,
+    this.onNext,
+  });
+
+  final String playlistName;
+  final int currentPosition;
+  final int totalCount;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.surfaceContainerHigh,
+      elevation: 2,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: s.t(
+                  'Previous song in playlist',
+                  'Poprzednia piosenka na playliście',
+                ),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.skip_previous),
+                onPressed: onPrevious,
+              ),
+              Expanded(
+                child: Text(
+                  '$playlistName · ${currentPosition + 1} / $totalCount',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: s.t(
+                  'Next song in playlist',
+                  'Następna piosenka na playliście',
+                ),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.skip_next),
+                onPressed: onNext,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

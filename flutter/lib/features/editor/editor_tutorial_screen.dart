@@ -1,5 +1,10 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/router.dart';
 import '../../core/models/enums.dart';
 import '../../l10n/app_strings.dart';
 import '../preview/preview_panels.dart';
@@ -38,6 +43,13 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: context.canPop()
+            ? null
+            : IconButton(
+                tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go(AppRoutes.top),
+              ),
         title: Text(
           s.t('Chord Format Guide', 'Poradnik formatowania chwytów'),
         ),
@@ -95,9 +107,16 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
                       color: colorScheme.surface,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Text(
-                      _badExample,
-                      style: TextStyle(fontFamily: 'RobotoMono', fontSize: 12),
+                    child: const SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Text(
+                        _badExample,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontFamily: 'RobotoMono',
+                          fontSize: 12,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -148,9 +167,45 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
                       color: colorScheme.surface,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const SelectableText(
-                      _goodExample,
-                      style: TextStyle(fontFamily: 'RobotoMono', fontSize: 12.5),
+                    child: const SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SelectableText(
+                        _goodExample,
+                        style: TextStyle(
+                          fontFamily: 'RobotoMono',
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () {
+                        unawaited(
+                          Clipboard.setData(
+                            const ClipboardData(text: _goodExample),
+                          ),
+                        );
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              s.t(
+                                'Example copied to clipboard',
+                                'Skopiowano przykład do schowka',
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_outlined, size: 16),
+                      label: Text(
+                        s.t('Copy example', 'Kopiuj przykład'),
+                      ),
                     ),
                   ),
                 ],

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -73,6 +74,7 @@ enum _SettingsCategory {
 
 class _SearchableSettingEntry {
   const _SearchableSettingEntry({
+    required this.keyId,
     required this.title,
     required this.titlePl,
     required this.subtitle,
@@ -81,6 +83,7 @@ class _SearchableSettingEntry {
     required this.category,
   });
 
+  final String keyId;
   final String title;
   final String titlePl;
   final String subtitle;
@@ -91,6 +94,16 @@ class _SearchableSettingEntry {
 
 const List<_SearchableSettingEntry> _searchableEntries = [
   _SearchableSettingEntry(
+    keyId: 'app_language',
+    title: 'App language',
+    titlePl: 'Język aplikacji',
+    subtitle: 'Switch interface between English, Polish, or System default',
+    subtitlePl: 'Zmień język interfejsu: angielski, polski lub systemowy',
+    keywords: 'app language locale interface english polish język aplikacji polski angielski',
+    category: _SettingsCategory.display,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'theme',
     title: 'Theme (Dark / Light / System)',
     titlePl: 'Motyw (Ciemny / Jasny / Systemowy)',
     subtitle: 'Choose app appearance',
@@ -99,6 +112,7 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.display,
   ),
   _SearchableSettingEntry(
+    keyId: 'pure_black',
     title: 'Pure black (AMOLED)',
     titlePl: 'Czysta czerń (AMOLED)',
     subtitle: 'Use true black surfaces in dark mode',
@@ -107,6 +121,7 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.display,
   ),
   _SearchableSettingEntry(
+    keyId: 'font',
     title: 'Font family & size',
     titlePl: 'Czcionka i rozmiar',
     subtitle: 'Adjust lyrics and editor typography',
@@ -115,6 +130,7 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.display,
   ),
   _SearchableSettingEntry(
+    keyId: 'chords_display_style',
     title: 'Chords display style',
     titlePl: 'Styl wyświetlania chwytów',
     subtitle: 'Chords above, inline, aligned right, chords/lyrics only',
@@ -123,14 +139,16 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.display,
   ),
   _SearchableSettingEntry(
-    title: 'Preview top bar shortcuts',
-    titlePl: 'Skróty górnego paska podglądu',
-    subtitle: 'Customize up to 4 buttons in song preview',
-    subtitlePl: 'Wybierz do 4 przycisków na pasku podglądu piosenki',
-    keywords: 'toolbar top bar buttons random transpose autoscroll pasek skróty',
+    keyId: 'horizontal_scroll',
+    title: 'Horizontal scroll',
+    titlePl: 'Przewijanie poziome',
+    subtitle: 'Keep long lyric lines unwrapped instead of wrapping',
+    subtitlePl: 'Nie zawijaj długich wersów, przewijaj poziomo',
+    keywords: 'horizontal scroll wrap lines long lyrics przewijanie poziome zawijanie wersy',
     category: _SettingsCategory.display,
   ),
   _SearchableSettingEntry(
+    keyId: 'keep_screen_on',
     title: 'Keep screen on',
     titlePl: 'Nie wygaszaj ekranu',
     subtitle: 'Prevent screen sleep while reading songs',
@@ -139,6 +157,34 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.display,
   ),
   _SearchableSettingEntry(
+    keyId: 'trim_whitespaces',
+    title: 'Trim extra whitespace',
+    titlePl: 'Przycinaj zbędne spacje',
+    subtitle: 'Clean up trailing spaces and tabs when rendering lyrics',
+    subtitlePl: 'Usuwaj końcowe spacje i tabulatory podczas wyświetlania tekstu',
+    keywords: 'trim whitespace spaces tabs formatting spacje tabulatory przycinaj',
+    category: _SettingsCategory.display,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'start_screen',
+    title: 'Start screen',
+    titlePl: 'Ekran startowy',
+    subtitle: 'Choose which screen opens when launching Songbook',
+    subtitlePl: 'Wybierz ekran otwierany po uruchomieniu aplikacji',
+    keywords: 'start home initial launch screen tab ekran startowy domyślny',
+    category: _SettingsCategory.display,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'top_bar_shortcuts',
+    title: 'Preview top bar shortcuts',
+    titlePl: 'Skróty górnego paska podglądu',
+    subtitle: 'Customize up to 4 buttons in song preview',
+    subtitlePl: 'Wybierz do 4 przycisków na pasku podglądu piosenki',
+    keywords: 'toolbar top bar buttons random transpose autoscroll pasek skróty',
+    category: _SettingsCategory.display,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'chord_notation',
     title: 'Chord notation',
     titlePl: 'Notacja chwytów',
     subtitle: 'English (B, F#), German (H, F#), German (H, Fis), Dutch (B, Fis), Solfege, Japanese',
@@ -147,14 +193,7 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.chords,
   ),
   _SearchableSettingEntry(
-    title: 'Instrument & fretboard diagrams',
-    titlePl: 'Instrument i diagramy chwytów',
-    subtitle: 'Guitar, ukulele, mandolin, piano, vertical or horizontal',
-    subtitlePl: 'Gitara, ukulele, mandolina, pianino, pionowe lub poziome',
-    keywords: 'guitar ukulele mandolin piano diagrams orientation gitara pianino diagramy',
-    category: _SettingsCategory.chords,
-  ),
-  _SearchableSettingEntry(
+    keyId: 'force_sharps',
     title: 'Force sharp notes',
     titlePl: 'Wymuszaj krzyżyki (#)',
     subtitle: 'Prefer F# and C# over Gb and Db',
@@ -163,6 +202,25 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.chords,
   ),
   _SearchableSettingEntry(
+    keyId: 'instrument',
+    title: 'Instrument & fretboard diagrams',
+    titlePl: 'Instrument i diagramy chwytów',
+    subtitle: 'Guitar, ukulele, mandolin, piano, vertical or horizontal',
+    subtitlePl: 'Gitara, ukulele, mandolina, pianino, pionowe lub poziome',
+    keywords: 'guitar ukulele mandolin piano diagrams orientation gitara pianino diagramy',
+    category: _SettingsCategory.chords,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'restore_transposition',
+    title: 'Restore transposition per song',
+    titlePl: 'Zapamiętuj transpozycję piosenek',
+    subtitle: 'Remember your transpose offset for each song',
+    subtitlePl: 'Zapamiętaj wybraną transpozycję osobno dla każdej piosenki',
+    keywords: 'restore remember transposition transpose offset key transpozycja zapamiętuj',
+    category: _SettingsCategory.chords,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'autoscroll_speed',
     title: 'Autoscroll speed & behavior',
     titlePl: 'Prędkość i zachowanie autoprzewijania',
     subtitle: 'Default speed, per-song speed, auto-start, eye guide',
@@ -171,6 +229,7 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.autoscroll,
   ),
   _SearchableSettingEntry(
+    keyId: 'hardware_controls',
     title: 'Volume keys & headset button',
     titlePl: 'Przyciski głośności i słuchawek',
     subtitle: 'Control scrolling and next song with hardware keys',
@@ -179,6 +238,16 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.autoscroll,
   ),
   _SearchableSettingEntry(
+    keyId: 'swipe_random',
+    title: 'Swipe for random song',
+    titlePl: 'Przesunięcie losuje piosenkę',
+    subtitle: 'Horizontal swipe opens another random song outside playlists',
+    subtitlePl: 'Przesunięcie w bok otwiera kolejną losową piosenkę poza playlistami',
+    keywords: 'swipe gesture random next song przesunięcie gest losowa losuj',
+    category: _SettingsCategory.autoscroll,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'language_filter',
     title: 'Language filter & catalog sync',
     titlePl: 'Filtr języków i synchronizacja katalogu',
     subtitle: 'Hide languages, sync official songs, full-text lyrics search',
@@ -187,6 +256,7 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.catalog,
   ),
   _SearchableSettingEntry(
+    keyId: 'account_nickname',
     title: 'Account nickname & device ID',
     titlePl: 'Nick konta i ID urządzenia',
     subtitle: 'Manage anonymous device account or delete server data',
@@ -195,6 +265,7 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.backup,
   ),
   _SearchableSettingEntry(
+    keyId: 'portable_backup',
     title: 'Portable JSON & v1 .bak backup',
     titlePl: 'Kopia zapasowa JSON i v1 .bak',
     subtitle: 'Export, merge, restore backups, or import Android v1 .bak',
@@ -203,6 +274,16 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.backup,
   ),
   _SearchableSettingEntry(
+    keyId: 'local_folder_backup',
+    title: 'Local folder backup',
+    titlePl: 'Automatyczna kopia w folderze lokalnym',
+    subtitle: 'Save automatic rolling backups to a local device folder',
+    subtitlePl: 'Zapisuj automatyczne kopie zapasowe w wybranym folderze na urządzeniu',
+    keywords: 'local folder saf syncthing auto backup directory folder lokalny kopia automatyczna',
+    category: _SettingsCategory.backup,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'chord_format_guide',
     title: 'Chord format guide',
     titlePl: 'Poradnik formatowania chwytów',
     subtitle: 'Learn how to format inline chords and tabs',
@@ -211,6 +292,16 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.about,
   ),
   _SearchableSettingEntry(
+    keyId: 'keyboard_shortcuts',
+    title: 'Keyboard shortcuts',
+    titlePl: 'Skróty klawiszowe',
+    subtitle: 'Desktop, Web, and Android TV key bindings',
+    subtitlePl: 'Skróty klawiszowe na komputer, przeglądarkę i Android TV',
+    keywords: 'keyboard shortcuts hotkeys keybindings tv desktop skróty klawiszowe klawiatura',
+    category: _SettingsCategory.about,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'admin_secret',
     title: 'Admin login & secret commands',
     titlePl: 'Logowanie admina i tajne komendy',
     subtitle: 'Sign in with a scoped admin token or run power commands',
@@ -231,6 +322,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
+  _SettingsCategory _selectedCategory = _SettingsCategory.display;
+  String? _highlightKey;
+  int _highlightNonce = 0;
 
   @override
   void dispose() {
@@ -238,20 +332,71 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
-  void _openCategory(_SettingsCategory category) {
+  void _openCategory(
+    _SettingsCategory category, {
+    required bool isWide,
+    String? highlightKey,
+  }) {
+    if (isWide) {
+      setState(() {
+        _selectedCategory = category;
+        _highlightKey = highlightKey;
+        if (highlightKey != null) {
+          _highlightNonce++;
+        }
+      });
+      return;
+    }
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) => _SettingsCategoryPage(category: category),
+          builder: (_) => _SettingsCategoryPage(
+            category: category,
+            highlightKey: highlightKey,
+          ),
         ),
       ),
     );
+  }
+
+  Widget _buildCategoryBody(
+    _SettingsCategory category, {
+    String? highlightKey,
+    int highlightNonce = 0,
+  }) {
+    return switch (category) {
+      _SettingsCategory.display => _DisplaySettingsBody(
+        highlightKey: highlightKey,
+        highlightNonce: highlightNonce,
+      ),
+      _SettingsCategory.chords => _ChordsSettingsBody(
+        highlightKey: highlightKey,
+        highlightNonce: highlightNonce,
+      ),
+      _SettingsCategory.autoscroll => _AutoscrollSettingsBody(
+        highlightKey: highlightKey,
+        highlightNonce: highlightNonce,
+      ),
+      _SettingsCategory.catalog => _CatalogSettingsBody(
+        highlightKey: highlightKey,
+        highlightNonce: highlightNonce,
+      ),
+      _SettingsCategory.backup => _BackupAccountSettingsBody(
+        highlightKey: highlightKey,
+        highlightNonce: highlightNonce,
+      ),
+      _SettingsCategory.about => _AboutHelpSettingsBody(
+        highlightKey: highlightKey,
+        highlightNonce: highlightNonce,
+      ),
+    };
   }
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
+    final isWide = MediaQuery.sizeOf(context).width >= 840;
     final trimmed = _query.trim().toLowerCase();
     final matches = trimmed.isEmpty
         ? const <_SearchableSettingEntry>[]
@@ -270,104 +415,167 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               )
               .toList(growable: false);
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: context.canPop()
-            ? null
-            : IconButton(
-                tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
-                icon: const Icon(Icons.home_outlined),
-                onPressed: () => context.go(AppRoutes.top),
-              ),
-        title: Text(s.settingsTitle),
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-            child: TextField(
-              controller: _searchCtrl,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
-                hintText: s.searchSettingsHint,
-                border: const OutlineInputBorder(),
-                isDense: true,
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: s.t('Clear search', 'Wyczyść wyszukiwanie'),
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
-              ),
-              onChanged: (v) => setState(() => _query = v),
+    final masterPane = Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          child: TextField(
+            controller: _searchCtrl,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: s.searchSettingsHint,
+              border: const OutlineInputBorder(),
+              isDense: true,
+              suffixIcon: _query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: s.t('Clear search', 'Wyczyść wyszukiwanie'),
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _query = '');
+                      },
+                    ),
             ),
+            onChanged: (v) => setState(() => _query = v),
           ),
-          const Divider(height: 1),
-          Expanded(
-            child: trimmed.isNotEmpty
-                ? (matches.isEmpty
-                      ? Center(
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: trimmed.isNotEmpty
+              ? (matches.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
                           child: Text(
                             s.t(
                               'No settings matching "$_query"',
                               'Brak ustawień pasujących do "$_query"',
                             ),
+                            textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(color: colorScheme.onSurfaceVariant),
                           ),
-                        )
-                      : ListView.separated(
-                          itemCount: matches.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, idx) {
-                            final item = matches[idx];
-                            return ListTile(
-                              leading: Icon(
-                                item.category.icon,
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: matches.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, idx) {
+                          final item = matches[idx];
+                          return ListTile(
+                            leading: Icon(
+                              item.category.icon,
+                              color: colorScheme.primary,
+                            ),
+                            title: Text(s.t(item.title, item.titlePl)),
+                            subtitle: Text(
+                              '${s.categoryTitle(item.category.name)} · ${s.t(item.subtitle, item.subtitlePl)}',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => _openCategory(
+                              item.category,
+                              isWide: isWide,
+                              highlightKey: item.keyId,
+                            ),
+                          );
+                        },
+                      ))
+              : ListView.separated(
+                  itemCount: _SettingsCategory.values.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, idx) {
+                    final cat = _SettingsCategory.values[idx];
+                    final isSelected = isWide && _selectedCategory == cat;
+                    return ListTile(
+                      selected: isSelected,
+                      selectedTileColor: colorScheme.secondaryContainer
+                          .withValues(alpha: 0.45),
+                      leading: CircleAvatar(
+                        backgroundColor: colorScheme.secondaryContainer,
+                        foregroundColor: colorScheme.onSecondaryContainer,
+                        child: Icon(cat.icon, size: 20),
+                      ),
+                      title: Text(s.categoryTitle(cat.name)),
+                      subtitle: Text(s.categorySubtitle(cat.name)),
+                      trailing: isWide ? null : const Icon(Icons.chevron_right),
+                      onTap: () => _openCategory(cat, isWide: isWide),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: context.canPop()
+            ? null
+            : IconButton(
+                tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go(AppRoutes.top),
+              ),
+        title: Text(s.settingsTitle),
+      ),
+      body: isWide
+          ? Row(
+              children: [
+                SizedBox(width: 340, child: masterPane),
+                const VerticalDivider(width: 1, thickness: 1),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Material(
+                        color: colorScheme.surfaceContainerLow,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                _selectedCategory.icon,
+                                size: 20,
                                 color: colorScheme.primary,
                               ),
-                              title: Text(s.t(item.title, item.titlePl)),
-                              subtitle: Text(
-                                '${s.categoryTitle(item.category.name)} · ${s.t(item.subtitle, item.subtitlePl)}',
+                              const SizedBox(width: 10),
+                              Text(
+                                s.categoryTitle(_selectedCategory.name),
+                                style: Theme.of(context).textTheme.titleMedium,
                               ),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => _openCategory(item.category),
-                            );
-                          },
-                        ))
-                : ListView.separated(
-                    itemCount: _SettingsCategory.values.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, idx) {
-                      final cat = _SettingsCategory.values[idx];
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: colorScheme.secondaryContainer,
-                          foregroundColor: colorScheme.onSecondaryContainer,
-                          child: Icon(cat.icon, size: 20),
+                            ],
+                          ),
                         ),
-                        title: Text(s.categoryTitle(cat.name)),
-                        subtitle: Text(s.categorySubtitle(cat.name)),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => _openCategory(cat),
-                      );
-                    },
+                      ),
+                      const Divider(height: 1),
+                      Expanded(
+                        child: _buildCategoryBody(
+                          _selectedCategory,
+                          highlightKey: _highlightKey,
+                          highlightNonce: _highlightNonce,
+                        ),
+                      ),
+                    ],
                   ),
-          ),
-        ],
-      ),
+                ),
+              ],
+            )
+          : masterPane,
     );
   }
 }
 
 class _SettingsCategoryPage extends ConsumerWidget {
-  const _SettingsCategoryPage({required this.category});
+  const _SettingsCategoryPage({
+    required this.category,
+    this.highlightKey,
+  });
 
   final _SettingsCategory category;
+  final String? highlightKey;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -375,19 +583,180 @@ class _SettingsCategoryPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(s.categoryTitle(category.name))),
       body: switch (category) {
-        _SettingsCategory.display => const _DisplaySettingsBody(),
-        _SettingsCategory.chords => const _ChordsSettingsBody(),
-        _SettingsCategory.autoscroll => const _AutoscrollSettingsBody(),
-        _SettingsCategory.catalog => const _CatalogSettingsBody(),
-        _SettingsCategory.backup => const _BackupAccountSettingsBody(),
-        _SettingsCategory.about => const _AboutHelpSettingsBody(),
+        _SettingsCategory.display => _DisplaySettingsBody(
+          highlightKey: highlightKey,
+        ),
+        _SettingsCategory.chords => _ChordsSettingsBody(
+          highlightKey: highlightKey,
+        ),
+        _SettingsCategory.autoscroll => _AutoscrollSettingsBody(
+          highlightKey: highlightKey,
+        ),
+        _SettingsCategory.catalog => _CatalogSettingsBody(
+          highlightKey: highlightKey,
+        ),
+        _SettingsCategory.backup => _BackupAccountSettingsBody(
+          highlightKey: highlightKey,
+        ),
+        _SettingsCategory.about => _AboutHelpSettingsBody(
+          highlightKey: highlightKey,
+        ),
       },
     );
   }
 }
 
+class _HighlightableSetting extends StatefulWidget {
+  const _HighlightableSetting({
+    required this.id,
+    required this.highlightKey,
+    this.highlightNonce = 0,
+    required this.child,
+  });
+
+  final String id;
+  final String? highlightKey;
+  final int highlightNonce;
+  final Widget child;
+
+  @override
+  State<_HighlightableSetting> createState() => _HighlightableSettingState();
+}
+
+class _HighlightableSettingState extends State<_HighlightableSetting> {
+  bool _highlighted = false;
+  Timer? _fadeTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.highlightKey == widget.id) {
+      _triggerHighlight();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _HighlightableSetting oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.highlightKey == widget.id &&
+        (oldWidget.highlightKey != widget.highlightKey ||
+            oldWidget.highlightNonce != widget.highlightNonce)) {
+      _triggerHighlight();
+    }
+  }
+
+  void _triggerHighlight() {
+    _fadeTimer?.cancel();
+    setState(() => _highlighted = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          context,
+          duration: const Duration(milliseconds: 280),
+          alignment: 0.25,
+        ),
+      );
+    });
+    _fadeTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) {
+        setState(() => _highlighted = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _fadeTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = Theme.of(
+      context,
+    ).colorScheme.primaryContainer.withValues(alpha: 0.35);
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(
+        end: _highlighted ? tint : Colors.transparent,
+      ),
+      duration: const Duration(milliseconds: 350),
+      builder: (context, color, child) => Material(
+        type: color == null || color.a == 0
+            ? MaterialType.transparency
+            : MaterialType.canvas,
+        color: color == null || color.a == 0 ? null : color,
+        child: child,
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+Future<T?> _showOptionPickerSheet<T>({
+  required BuildContext context,
+  required String title,
+  required List<T> options,
+  required T selected,
+  required String Function(T) labelBuilder,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheetContext) {
+      final colorScheme = Theme.of(sheetContext).colorScheme;
+      return SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.7,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                child: Text(
+                  title,
+                  style: Theme.of(sheetContext).textTheme.titleMedium,
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final option in options)
+                      ListTile(
+                        leading: Icon(
+                          option == selected
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          color: option == selected
+                              ? colorScheme.primary
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        title: Text(labelBuilder(option)),
+                        selected: option == selected,
+                        onTap: () => Navigator.of(sheetContext).pop(option),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class _DisplaySettingsBody extends ConsumerWidget {
-  const _DisplaySettingsBody();
+  const _DisplaySettingsBody({this.highlightKey, this.highlightNonce = 0});
+
+  final String? highlightKey;
+  final int highlightNonce;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -402,231 +771,307 @@ class _DisplaySettingsBody extends ConsumerWidget {
       );
     }
 
+    Widget wrap(String id, Widget child) => _HighlightableSetting(
+      id: id,
+      highlightKey: highlightKey,
+      highlightNonce: highlightNonce,
+      child: child,
+    );
+
     final s = AppStrings.of(context);
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: [
         _SectionLabel(s.appearanceSection),
-        ListTile(
-          leading: const Icon(Icons.language_outlined),
-          title: Text(s.appLanguageLabel),
-          trailing: DropdownButton<String>(
-            value: const {'', 'en', 'pl'}.contains(settings.appLanguage)
-                ? settings.appLanguage
-                : '',
-            underline: const SizedBox.shrink(),
-            items: [
-              DropdownMenuItem(
-                value: '',
-                child: Text(s.languageSystemDefault),
-              ),
-              const DropdownMenuItem(value: 'en', child: Text('English')),
-              const DropdownMenuItem(value: 'pl', child: Text('Polski')),
-            ],
-            onChanged: (v) {
-              if (v != null) save(settings.copyWith(appLanguage: v));
-            },
+        wrap(
+          'app_language',
+          ListTile(
+            leading: const Icon(Icons.language_outlined),
+            title: Text(s.appLanguageLabel),
+            trailing: DropdownButton<String>(
+              value: const {'', 'en', 'pl'}.contains(settings.appLanguage)
+                  ? settings.appLanguage
+                  : '',
+              underline: const SizedBox.shrink(),
+              items: [
+                DropdownMenuItem(
+                  value: '',
+                  child: Text(s.languageSystemDefault),
+                ),
+                const DropdownMenuItem(value: 'en', child: Text('English')),
+                const DropdownMenuItem(value: 'pl', child: Text('Polski')),
+              ],
+              onChanged: (v) {
+                if (v != null) save(settings.copyWith(appLanguage: v));
+              },
+            ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          child: SegmentedButton<ThemeMode>(
-            segments: [
-              ButtonSegment(
-                value: ThemeMode.dark,
-                icon: const Icon(Icons.dark_mode_outlined),
-                label: Text(s.darkLabel),
-              ),
-              ButtonSegment(
-                value: ThemeMode.light,
-                icon: const Icon(Icons.light_mode_outlined),
-                label: Text(s.lightLabel),
-              ),
-              ButtonSegment(
-                value: ThemeMode.system,
-                icon: const Icon(Icons.brightness_auto_outlined),
-                label: Text(s.systemLabel),
-              ),
-            ],
-            selected: {themeMode},
-            onSelectionChanged: (selection) {
-              final nextMode = selection.first;
-              ref.read(themeModeProvider.notifier).setThemeMode(nextMode);
-              final pref = switch (nextMode) {
-                ThemeMode.dark => ColorSchemePreference.dark,
-                ThemeMode.light => ColorSchemePreference.bright,
-                ThemeMode.system => ColorSchemePreference.system,
-              };
-              save(settings.copyWith(colorScheme: pref));
-            },
+        wrap(
+          'theme',
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: SegmentedButton<ThemeMode>(
+              segments: [
+                ButtonSegment(
+                  value: ThemeMode.dark,
+                  icon: const Icon(Icons.dark_mode_outlined),
+                  label: Text(s.darkLabel),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.light,
+                  icon: const Icon(Icons.light_mode_outlined),
+                  label: Text(s.lightLabel),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  icon: const Icon(Icons.brightness_auto_outlined),
+                  label: Text(s.systemLabel),
+                ),
+              ],
+              selected: {themeMode},
+              onSelectionChanged: (selection) {
+                final nextMode = selection.first;
+                ref.read(themeModeProvider.notifier).setThemeMode(nextMode);
+                final pref = switch (nextMode) {
+                  ThemeMode.dark => ColorSchemePreference.dark,
+                  ThemeMode.light => ColorSchemePreference.bright,
+                  ThemeMode.system => ColorSchemePreference.system,
+                };
+                save(settings.copyWith(colorScheme: pref));
+              },
+            ),
           ),
         ),
-        SwitchListTile(
-          secondary: const Icon(Icons.contrast_outlined),
-          title: Text(s.pureBlackLabel),
-          subtitle: Text(s.pureBlackSubtitle),
-          value: pureBlack,
-          onChanged: themeMode == ThemeMode.light
-              ? null
-              : (enabled) {
-                  ref
-                      .read(pureBlackThemeProvider.notifier)
-                      .setPureBlack(enabled);
-                  save(settings.copyWith(pureBlackDarkTheme: enabled));
-                },
+        wrap(
+          'pure_black',
+          SwitchListTile(
+            secondary: const Icon(Icons.contrast_outlined),
+            title: Text(s.pureBlackLabel),
+            subtitle: Text(s.pureBlackSubtitle),
+            value: pureBlack,
+            onChanged: themeMode == ThemeMode.light
+                ? null
+                : (enabled) {
+                    ref
+                        .read(pureBlackThemeProvider.notifier)
+                        .setPureBlack(enabled);
+                    save(settings.copyWith(pureBlackDarkTheme: enabled));
+                  },
+          ),
         ),
         const Divider(),
         _SectionLabel(s.typographySection),
-        ListTile(
-          title: Text(s.t('Lyrics font', 'Czcionka tekstu')),
-          trailing: DropdownButton<FontFamilyPreference>(
-            value: settings.fontFamily,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final f in FontFamilyPreference.values)
-                DropdownMenuItem(value: f, child: Text(_fontLabel(f))),
-            ],
-            onChanged: (v) {
-              if (v != null) save(settings.copyWith(fontFamily: v));
-            },
-          ),
-        ),
-        ListTile(
-          title: Text(s.t('Editor font', 'Czcionka edytora')),
-          trailing: DropdownButton<FontFamilyPreference>(
-            value: settings.editorFontFamily,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final f in FontFamilyPreference.values)
-                DropdownMenuItem(value: f, child: Text(_fontLabel(f))),
-            ],
-            onChanged: (v) {
-              if (v != null) save(settings.copyWith(editorFontFamily: v));
-            },
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Row(
+        wrap(
+          'font',
+          Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: Text(
-                  s.t('Default font size', 'Domyślny rozmiar czcionki'),
+              ListTile(
+                title: Text(s.t('Lyrics font', 'Czcionka tekstu')),
+                trailing: DropdownButton<FontFamilyPreference>(
+                  value: settings.fontFamily,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    for (final f in FontFamilyPreference.values)
+                      DropdownMenuItem(value: f, child: Text(_fontLabel(f))),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) save(settings.copyWith(fontFamily: v));
+                  },
                 ),
               ),
-              const SizedBox(width: 8),
-              Text('${settings.fontSize.round()} sp'),
-            ],
-          ),
-        ),
-        Slider(
-          value: settings.fontSize.clamp(12, 34),
-          min: 12,
-          max: 34,
-          divisions: 22,
-          onChanged: (v) => save(settings.copyWith(fontSize: v)),
-        ),
-        ListTile(
-          title: Text(s.t('Chords display style', 'Styl wyświetlania chwytów')),
-          trailing: DropdownButton<ChordsDisplayStyle>(
-            value: settings.chordsDisplayStyle,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final style in ChordsDisplayStyle.values)
-                DropdownMenuItem(
-                  value: style,
-                  child: Text(displayStyleLabel(style, s)),
+              ListTile(
+                title: Text(s.t('Editor font', 'Czcionka edytora')),
+                trailing: DropdownButton<FontFamilyPreference>(
+                  value: settings.editorFontFamily,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    for (final f in FontFamilyPreference.values)
+                      DropdownMenuItem(value: f, child: Text(_fontLabel(f))),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) save(settings.copyWith(editorFontFamily: v));
+                  },
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.t('Default font size', 'Domyślny rozmiar czcionki'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text('${settings.fontSize.round()} sp'),
+                  ],
+                ),
+              ),
+              Slider(
+                value: settings.fontSize.clamp(12, 34),
+                min: 12,
+                max: 34,
+                divisions: 22,
+                onChanged: (v) => save(settings.copyWith(fontSize: v)),
+              ),
             ],
-            onChanged: (v) {
-              if (v != null) save(settings.copyWith(chordsDisplayStyle: v));
-            },
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: ChordsDisplayStylePreview(
-            displayStyle: settings.chordsDisplayStyle,
-            targetNotation: settings.chordsNotation,
-            fontFamily: settings.fontFamily,
-            forceSharps: settings.forceSharpNotes,
+        wrap(
+          'chords_display_style',
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text(
+                  s.t('Chords display style', 'Styl wyświetlania chwytów'),
+                ),
+                trailing: DropdownButton<ChordsDisplayStyle>(
+                  value: settings.chordsDisplayStyle,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    for (final style in ChordsDisplayStyle.values)
+                      DropdownMenuItem(
+                        value: style,
+                        child: Text(displayStyleLabel(style, s)),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      save(settings.copyWith(chordsDisplayStyle: v));
+                    }
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: ChordsDisplayStylePreview(
+                  displayStyle: settings.chordsDisplayStyle,
+                  targetNotation: settings.chordsNotation,
+                  fontFamily: settings.fontFamily,
+                  forceSharps: settings.forceSharpNotes,
+                ),
+              ),
+            ],
           ),
         ),
-        SwitchListTile(
-          title: Text(s.horizontalScrollLabel),
-          subtitle: Text(s.horizontalScrollSubtitle),
-          value: settings.horizontalScroll,
-          onChanged: (v) => save(settings.copyWith(horizontalScroll: v)),
+        wrap(
+          'horizontal_scroll',
+          SwitchListTile(
+            title: Text(s.horizontalScrollLabel),
+            subtitle: Text(s.horizontalScrollSubtitle),
+            value: settings.horizontalScroll,
+            onChanged: (v) => save(settings.copyWith(horizontalScroll: v)),
+          ),
         ),
-        SwitchListTile(
-          title: Text(s.keepScreenOnLabel),
-          subtitle: Text(s.keepScreenOnSubtitle),
-          value: settings.keepScreenOn,
-          onChanged: (v) => save(settings.copyWith(keepScreenOn: v)),
+        wrap(
+          'keep_screen_on',
+          SwitchListTile(
+            title: Text(s.keepScreenOnLabel),
+            subtitle: Text(s.keepScreenOnSubtitle),
+            value: settings.keepScreenOn,
+            onChanged: (v) => save(settings.copyWith(keepScreenOn: v)),
+          ),
         ),
-        SwitchListTile(
-          title: Text(s.trimWhitespacesLabel),
-          subtitle: Text(s.trimWhitespacesSubtitle),
-          value: settings.trimWhitespaces,
-          onChanged: (v) => save(settings.copyWith(trimWhitespaces: v)),
+        wrap(
+          'trim_whitespaces',
+          SwitchListTile(
+            title: Text(s.trimWhitespacesLabel),
+            subtitle: Text(s.trimWhitespacesSubtitle),
+            value: settings.trimWhitespaces,
+            onChanged: (v) => save(settings.copyWith(trimWhitespaces: v)),
+          ),
         ),
-        ListTile(
-          title: Text(s.startScreenLabel),
-          subtitle: Text(_homeScreenLabel(s, settings.homeScreen)),
-          trailing: DropdownButton<HomeScreenPreference>(
-            value: settings.homeScreen,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final h in HomeScreenPreference.values)
-                DropdownMenuItem(value: h, child: Text(_homeScreenLabel(s, h))),
-            ],
-            onChanged: (v) {
-              if (v != null) save(settings.copyWith(homeScreen: v));
+        wrap(
+          'start_screen',
+          ListTile(
+            title: Text(s.startScreenLabel),
+            subtitle: Text(_homeScreenLabel(s, settings.homeScreen)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              final picked = await _showOptionPickerSheet<HomeScreenPreference>(
+                context: context,
+                title: s.startScreenLabel,
+                options: HomeScreenPreference.values,
+                selected: settings.homeScreen,
+                labelBuilder: (h) => _homeScreenLabel(s, h),
+              );
+              if (picked != null) {
+                save(settings.copyWith(homeScreen: picked));
+              }
             },
           ),
         ),
         const Divider(),
-        _SectionLabel(
-          s.t(
-            'Preview Top Bar Shortcuts (up to 4)',
-            'Skróty górnego paska podglądu (do 4)',
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 6,
+        wrap(
+          'top_bar_shortcuts',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              for (final action in PreviewTopBarAction.values)
-                FilterChip(
-                  label: Text(previewActionLabel(action, s)),
-                  selected: settings.previewTopBarActions.contains(action),
-                  onSelected: (selected) {
-                    final next = List<PreviewTopBarAction>.of(
-                      settings.previewTopBarActions,
-                    );
-                    if (selected) {
-                      if (next.length >= 4) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              s.t(
-                                'Choose up to 4 top bar shortcuts.',
-                                'Wybierz maksymalnie 4 skróty paska górnego.',
-                              ),
-                            ),
-                          ),
-                        );
-                        return;
-                      }
-                      next.add(action);
-                    } else if (next.length > 1) {
-                      next.remove(action);
-                    }
-                    save(settings.copyWith(previewTopBarActions: next));
-                  },
+              _SectionLabel(
+                s.t(
+                  'Preview Top Bar Shortcuts (up to 4)',
+                  'Skróty górnego paska podglądu (do 4)',
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final action in PreviewTopBarAction.values)
+                      FilterChip(
+                        label: Text(previewActionLabel(action, s)),
+                        selected: settings.previewTopBarActions.contains(
+                          action,
+                        ),
+                        onSelected: (selected) {
+                          final next = List<PreviewTopBarAction>.of(
+                            settings.previewTopBarActions,
+                          );
+                          if (selected) {
+                            if (next.length >= 4) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    s.t(
+                                      'Choose up to 4 top bar shortcuts.',
+                                      'Wybierz maksymalnie 4 skróty paska górnego.',
+                                    ),
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+                            next.add(action);
+                          } else if (next.length > 1) {
+                            next.remove(action);
+                          } else {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  s.t(
+                                    'Keep at least 1 top bar shortcut.',
+                                    'Zachowaj co najmniej 1 skrót paska górnego.',
+                                  ),
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          save(settings.copyWith(previewTopBarActions: next));
+                        },
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -636,7 +1081,10 @@ class _DisplaySettingsBody extends ConsumerWidget {
 }
 
 class _ChordsSettingsBody extends ConsumerWidget {
-  const _ChordsSettingsBody();
+  const _ChordsSettingsBody({this.highlightKey, this.highlightNonce = 0});
+
+  final String? highlightKey;
+  final int highlightNonce;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -648,85 +1096,125 @@ class _ChordsSettingsBody extends ConsumerWidget {
       );
     }
 
+    Widget wrap(String id, Widget child) => _HighlightableSetting(
+      id: id,
+      highlightKey: highlightKey,
+      highlightNonce: highlightNonce,
+      child: child,
+    );
+
     return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
       children: [
-        ListTile(
-          title: Text(s.t('Chord notation', 'Notacja chwytów')),
-          subtitle: Text(chordsNotationLabel(settings.chordsNotation, s)),
-          trailing: DropdownButton<ChordsNotation>(
-            value: settings.chordsNotation,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final n in ChordsNotation.values)
-                DropdownMenuItem(value: n, child: Text(chordsNotationLabel(n, s))),
-            ],
-            onChanged: (v) {
-              if (v != null) save(settings.copyWith(chordsNotation: v));
+        wrap(
+          'chord_notation',
+          ListTile(
+            title: Text(s.t('Chord notation', 'Notacja chwytów')),
+            subtitle: Text(chordsNotationLabel(settings.chordsNotation, s)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              final picked = await _showOptionPickerSheet<ChordsNotation>(
+                context: context,
+                title: s.t('Chord notation', 'Notacja chwytów'),
+                options: ChordsNotation.values,
+                selected: settings.chordsNotation,
+                labelBuilder: (n) => chordsNotationLabel(n, s),
+              );
+              if (picked != null) {
+                save(settings.copyWith(chordsNotation: picked));
+              }
             },
           ),
         ),
-        SwitchListTile(
-          title: Text(s.t('Force sharp notes', 'Wymuszaj krzyżyki (#)')),
-          subtitle: Text(
-            s.t(
-              'Display F#, C# instead of Gb, Db when transposing',
-              'Wyświetlaj F#, C# zamiast Gb, Db podczas transpozycji',
+        wrap(
+          'force_sharps',
+          SwitchListTile(
+            title: Text(s.t('Force sharp notes', 'Wymuszaj krzyżyki (#)')),
+            subtitle: Text(
+              s.t(
+                'Display F#, C# instead of Gb, Db when transposing',
+                'Wyświetlaj F#, C# zamiast Gb, Db podczas transpozycji',
+              ),
             ),
+            value: settings.forceSharpNotes,
+            onChanged: (v) => save(settings.copyWith(forceSharpNotes: v)),
           ),
-          value: settings.forceSharpNotes,
-          onChanged: (v) => save(settings.copyWith(forceSharpNotes: v)),
         ),
         const Divider(),
-        ListTile(
-          title: Text(s.t('Instrument', 'Instrument')),
-          subtitle: Text(instrumentLabel(settings.chordsInstrument, s)),
-          trailing: DropdownButton<ChordsInstrument>(
-            value: settings.chordsInstrument,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final inst in ChordsInstrument.values)
-                DropdownMenuItem(
-                  value: inst,
-                  child: Text(instrumentLabel(inst, s)),
+        wrap(
+          'instrument',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text(s.t('Instrument', 'Instrument')),
+                subtitle: Text(instrumentLabel(settings.chordsInstrument, s)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  final picked = await _showOptionPickerSheet<ChordsInstrument>(
+                    context: context,
+                    title: s.t('Instrument', 'Instrument'),
+                    options: ChordsInstrument.values,
+                    selected: settings.chordsInstrument,
+                    labelBuilder: (inst) => instrumentLabel(inst, s),
+                  );
+                  if (picked != null) {
+                    save(settings.copyWith(chordsInstrument: picked));
+                  }
+                },
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Text(
+                  s.t(
+                    'Chord diagram orientation',
+                    'Orientacja diagramów chwytów',
+                  ),
+                  style: Theme.of(context).textTheme.bodyLarge,
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: SegmentedButton<ChordDiagramStyle>(
+                  segments: [
+                    ButtonSegment(
+                      value: ChordDiagramStyle.vertical,
+                      icon: const Icon(Icons.view_agenda_outlined),
+                      label: Text(s.t('Vertical', 'Pionowa')),
+                    ),
+                    ButtonSegment(
+                      value: ChordDiagramStyle.horizontal,
+                      icon: const Icon(Icons.view_week_outlined),
+                      label: Text(s.t('Horizontal', 'Pozioma')),
+                    ),
+                  ],
+                  selected: {settings.chordDiagramStyle},
+                  onSelectionChanged: (sel) =>
+                      save(settings.copyWith(chordDiagramStyle: sel.first)),
+                ),
+              ),
             ],
-            onChanged: (v) {
-              if (v != null) save(settings.copyWith(chordsInstrument: v));
-            },
           ),
         ),
-        ListTile(
-          title: Text(
-            s.t('Chord diagram orientation', 'Orientacja diagramów chwytów'),
-          ),
-          trailing: SegmentedButton<ChordDiagramStyle>(
-            segments: [
-              ButtonSegment(
-                value: ChordDiagramStyle.vertical,
-                label: Text(s.t('Vertical', 'Pionowa')),
+        wrap(
+          'restore_transposition',
+          SwitchListTile(
+            title: Text(
+              s.t(
+                'Restore transposition per song',
+                'Zapamiętuj transpozycję piosenek',
               ),
-              ButtonSegment(
-                value: ChordDiagramStyle.horizontal,
-                label: Text(s.t('Horizontal', 'Pozioma')),
-              ),
-            ],
-            selected: {settings.chordDiagramStyle},
-            onSelectionChanged: (sel) =>
-                save(settings.copyWith(chordDiagramStyle: sel.first)),
-          ),
-        ),
-        SwitchListTile(
-          title: Text(
-            s.t('Restore transposition per song', 'Zapamiętuj transpozycję piosenek'),
-          ),
-          subtitle: Text(
-            s.t(
-              'Remember your transpose offset for each song',
-              'Zapamiętaj wybraną transpozycję osobno dla każdej piosenki',
             ),
+            subtitle: Text(
+              s.t(
+                'Remember your transpose offset for each song',
+                'Zapamiętaj wybraną transpozycję osobno dla każdej piosenki',
+              ),
+            ),
+            value: settings.restoreTransposition,
+            onChanged: (v) => save(settings.copyWith(restoreTransposition: v)),
           ),
-          value: settings.restoreTransposition,
-          onChanged: (v) => save(settings.copyWith(restoreTransposition: v)),
         ),
       ],
     );
@@ -734,7 +1222,10 @@ class _ChordsSettingsBody extends ConsumerWidget {
 }
 
 class _AutoscrollSettingsBody extends ConsumerWidget {
-  const _AutoscrollSettingsBody();
+  const _AutoscrollSettingsBody({this.highlightKey, this.highlightNonce = 0});
+
+  final String? highlightKey;
+  final int highlightNonce;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -746,43 +1237,64 @@ class _AutoscrollSettingsBody extends ConsumerWidget {
       );
     }
 
+    Widget wrap(String id, Widget child) => _HighlightableSetting(
+      id: id,
+      highlightKey: highlightKey,
+      highlightNonce: highlightNonce,
+      child: child,
+    );
+
     return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Row(
+        wrap(
+          'autoscroll_speed',
+          Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: Text(
-                  s.t(
-                    'Default autoscroll speed',
-                    'Domyślna prędkość autoprzewijania',
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.t(
+                          'Default autoscroll speed',
+                          'Domyślna prędkość autoprzewijania',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(settings.autoscrollSpeed.toStringAsFixed(2)),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Text(settings.autoscrollSpeed.toStringAsFixed(2)),
+              Slider(
+                value: settings.autoscrollSpeed.clamp(0.05, 0.80),
+                min: 0.05,
+                max: 0.80,
+                divisions: 30,
+                onChanged: (v) => save(settings.copyWith(autoscrollSpeed: v)),
+              ),
+              SwitchListTile(
+                title: Text(
+                  s.t(
+                    'Auto-adjust speed',
+                    'Automatyczne dopasowanie prędkości',
+                  ),
+                ),
+                subtitle: Text(
+                  s.t(
+                    'Adapt scroll speed automatically when you nudge the screen',
+                    'Dostosuj prędkość automatycznie, gdy ręcznie przesuniesz tekst',
+                  ),
+                ),
+                value: settings.autoscrollSpeedAutoAdjustment,
+                onChanged: (v) =>
+                    save(settings.copyWith(autoscrollSpeedAutoAdjustment: v)),
+              ),
             ],
           ),
-        ),
-        Slider(
-          value: settings.autoscrollSpeed.clamp(0.05, 0.80),
-          min: 0.05,
-          max: 0.80,
-          divisions: 30,
-          onChanged: (v) => save(settings.copyWith(autoscrollSpeed: v)),
-        ),
-        SwitchListTile(
-          title: Text(s.t('Auto-adjust speed', 'Automatyczne dopasowanie prędkości')),
-          subtitle: Text(
-            s.t(
-              'Adapt scroll speed automatically when you nudge the screen',
-              'Dostosuj prędkość automatycznie, gdy ręcznie przesuniesz tekst',
-            ),
-          ),
-          value: settings.autoscrollSpeedAutoAdjustment,
-          onChanged: (v) =>
-              save(settings.copyWith(autoscrollSpeedAutoAdjustment: v)),
         ),
         SwitchListTile(
           title: Text(
@@ -838,47 +1350,67 @@ class _AutoscrollSettingsBody extends ConsumerWidget {
         ),
         const Divider(),
         _SectionLabel(s.t('Hardware Controls', 'Przyciski sprzętowe')),
-        SwitchListTile(
-          title: Text(
-            s.t('Volume buttons adjust speed', 'Przyciski głośności zmieniają prędkość'),
-          ),
-          subtitle: Text(
-            s.t(
-              'Use hardware volume up/down to speed up or slow down',
-              'Użyj przycisków głośności w górę/dół do przyspieszania i zwalniania',
-            ),
-          ),
-          value: settings.autoscrollSpeedVolumeKeys,
-          onChanged: (v) =>
-              save(settings.copyWith(autoscrollSpeedVolumeKeys: v)),
-        ),
-        ListTile(
-          title: Text(s.t('Headset / media button', 'Przycisk słuchawek / pilota')),
-          trailing: DropdownButton<MediaButtonBehaviour>(
-            value: settings.mediaButtonBehaviour,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final b in MediaButtonBehaviour.values)
-                DropdownMenuItem(
-                  value: b,
-                  child: Text(_mediaBehaviourLabel(s, b)),
+        wrap(
+          'hardware_controls',
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                title: Text(
+                  s.t(
+                    'Volume buttons adjust speed',
+                    'Przyciski głośności zmieniają prędkość',
+                  ),
                 ),
+                subtitle: Text(
+                  s.t(
+                    'Use hardware volume up/down to speed up or slow down',
+                    'Użyj przycisków głośności w górę/dół do przyspieszania i zwalniania',
+                  ),
+                ),
+                value: settings.autoscrollSpeedVolumeKeys,
+                onChanged: (v) =>
+                    save(settings.copyWith(autoscrollSpeedVolumeKeys: v)),
+              ),
+              ListTile(
+                title: Text(
+                  s.t('Headset / media button', 'Przycisk słuchawek / pilota'),
+                ),
+                trailing: DropdownButton<MediaButtonBehaviour>(
+                  value: settings.mediaButtonBehaviour,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    for (final b in MediaButtonBehaviour.values)
+                      DropdownMenuItem(
+                        value: b,
+                        child: Text(_mediaBehaviourLabel(s, b)),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      save(settings.copyWith(mediaButtonBehaviour: v));
+                    }
+                  },
+                ),
+              ),
             ],
-            onChanged: (v) {
-              if (v != null) save(settings.copyWith(mediaButtonBehaviour: v));
-            },
           ),
         ),
-        SwitchListTile(
-          title: Text(s.t('Swipe for random song', 'Przesunięcie losuje piosenkę')),
-          subtitle: Text(
-            s.t(
-              'Horizontal swipe opens another random song outside playlists',
-              'Przesunięcie w bok otwiera kolejną losową piosenkę poza playlistami',
+        wrap(
+          'swipe_random',
+          SwitchListTile(
+            title: Text(
+              s.t('Swipe for random song', 'Przesunięcie losuje piosenkę'),
             ),
+            subtitle: Text(
+              s.t(
+                'Horizontal swipe opens another random song outside playlists',
+                'Przesunięcie w bok otwiera kolejną losową piosenkę poza playlistami',
+              ),
+            ),
+            value: settings.swipeToRandomizeAgain,
+            onChanged: (v) => save(settings.copyWith(swipeToRandomizeAgain: v)),
           ),
-          value: settings.swipeToRandomizeAgain,
-          onChanged: (v) => save(settings.copyWith(swipeToRandomizeAgain: v)),
         ),
       ],
     );
@@ -886,7 +1418,10 @@ class _AutoscrollSettingsBody extends ConsumerWidget {
 }
 
 class _CatalogSettingsBody extends ConsumerWidget {
-  const _CatalogSettingsBody();
+  const _CatalogSettingsBody({this.highlightKey, this.highlightNonce = 0});
+
+  final String? highlightKey;
+  final int highlightNonce;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -900,27 +1435,40 @@ class _CatalogSettingsBody extends ConsumerWidget {
       );
     }
 
+    Widget wrap(String id, Widget child) => _HighlightableSetting(
+      id: id,
+      highlightKey: highlightKey,
+      highlightNonce: highlightNonce,
+      child: child,
+    );
+
     return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
       children: [
-        ListTile(
-          leading: const Icon(Icons.filter_list),
-          title: Text(s.t('Song languages', 'Języki piosenek')),
-          subtitle: Text(
-            settings.excludedLanguages.isEmpty
-                ? s.t(
-                    'Showing all catalog languages',
-                    'Wyświetlanie wszystkich języków katalogu',
-                  )
-                : s.t(
-                    'Hidden: ${settings.excludedLanguages.map((e) => e.toUpperCase()).join(', ')}',
-                    'Ukryte: ${settings.excludedLanguages.map((e) => e.toUpperCase()).join(', ')}',
-                  ),
+        wrap(
+          'language_filter',
+          ListTile(
+            leading: const Icon(Icons.filter_list),
+            title: Text(s.t('Song languages', 'Języki piosenek')),
+            subtitle: Text(
+              settings.excludedLanguages.isEmpty
+                  ? s.t(
+                      'Showing all catalog languages',
+                      'Wyświetlanie wszystkich języków katalogu',
+                    )
+                  : s.t(
+                      'Hidden: ${settings.excludedLanguages.map((e) => e.toUpperCase()).join(', ')}',
+                      'Ukryte: ${settings.excludedLanguages.map((e) => e.toUpperCase()).join(', ')}',
+                    ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => unawaited(showLanguageFilterSheet(context, ref)),
           ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => unawaited(showLanguageFilterSheet(context, ref)),
         ),
         SwitchListTile(
-          title: Text(s.t('Search inside song lyrics', 'Szukaj w tekście piosenek')),
+          title: Text(
+            s.t('Search inside song lyrics', 'Szukaj w tekście piosenek'),
+          ),
           subtitle: Text(
             s.t(
               'Include full lyric text when searching the catalog',
@@ -937,8 +1485,8 @@ class _CatalogSettingsBody extends ConsumerWidget {
           title: Text(s.t('Sync song catalog now', 'Synchronizuj katalog teraz')),
           subtitle: Text(
             s.t(
-              '${library.publicSongs.length} songs · catalog v${syncState.catalogVersion} · rev ${syncState.lastRevision}',
-              '${library.publicSongs.length} piosenek · katalog v${syncState.catalogVersion} · rev ${syncState.lastRevision}',
+              '${library.publicSongs.length} song${library.publicSongs.length == 1 ? '' : 's'} · catalog v${syncState.catalogVersion} · rev ${syncState.lastRevision}',
+              '${_formatPolishSongsCount(library.publicSongs.length)} · katalog v${syncState.catalogVersion} · rew. ${syncState.lastRevision}',
             ),
           ),
           trailing: library.isSyncing
@@ -963,7 +1511,7 @@ class _CatalogSettingsBody extends ConsumerWidget {
                                   )
                                 : s.t(
                                     'Catalog up to date (rev ${res.syncState.lastRevision})',
-                                    'Katalog jest aktualny (rev ${res.syncState.lastRevision})',
+                                    'Katalog jest aktualny (rew. ${res.syncState.lastRevision})',
                                   ),
                           ),
                         ),
@@ -996,7 +1544,13 @@ class _CatalogSettingsBody extends ConsumerWidget {
 }
 
 class _BackupAccountSettingsBody extends ConsumerStatefulWidget {
-  const _BackupAccountSettingsBody();
+  const _BackupAccountSettingsBody({
+    this.highlightKey,
+    this.highlightNonce = 0,
+  });
+
+  final String? highlightKey;
+  final int highlightNonce;
 
   @override
   ConsumerState<_BackupAccountSettingsBody> createState() =>
@@ -1059,10 +1613,14 @@ class _BackupAccountSettingsBodyState
       );
     } catch (e) {
       if (mounted) {
+        final msg = _formatSettingsError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              s.t('Could not update nickname: $e', 'Nie udało się zmienić nicku: $e'),
+              s.t(
+                'Could not update nickname: $msg',
+                'Nie udało się zmienić nicku: $msg',
+              ),
             ),
           ),
         );
@@ -1141,9 +1699,15 @@ class _BackupAccountSettingsBodyState
       );
     } catch (e) {
       if (mounted) {
+        final msg = _formatSettingsError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(s.t('File import failed: $e', 'Import pliku nie powiódł się: $e')),
+            content: Text(
+              s.t(
+                'File import failed: $msg',
+                'Import pliku nie powiódł się: $msg',
+              ),
+            ),
           ),
         );
       }
@@ -1204,10 +1768,14 @@ class _BackupAccountSettingsBodyState
       }
     } catch (e) {
       if (mounted) {
+        final msg = _formatSettingsError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              s.t('Folder backup failed: $e', 'Kopia do folderu nie powiodła się: $e'),
+              s.t(
+                'Folder backup failed: $msg',
+                'Kopia do folderu nie powiodła się: $msg',
+              ),
             ),
           ),
         );
@@ -1262,12 +1830,13 @@ class _BackupAccountSettingsBodyState
       }
     } catch (e) {
       if (mounted) {
+        final msg = _formatSettingsError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               s.t(
-                'Folder restore failed: $e',
-                'Przywracanie z folderu nie powiodło się: $e',
+                'Folder restore failed: $msg',
+                'Przywracanie z folderu nie powiodło się: $msg',
               ),
             ),
           ),
@@ -1310,8 +1879,13 @@ class _BackupAccountSettingsBodyState
       );
     } catch (e) {
       if (mounted) {
+        final msg = _formatSettingsError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(s.t('Import failed: $e', 'Import nie powiódł się: $e'))),
+          SnackBar(
+            content: Text(
+              s.t('Import failed: $msg', 'Import nie powiódł się: $msg'),
+            ),
+          ),
         );
       }
     } finally {
@@ -1354,10 +1928,14 @@ class _BackupAccountSettingsBodyState
       );
     } catch (e) {
       if (mounted) {
+        final msg = _formatSettingsError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              s.t('v1 migration failed: $e', 'Migracja v1 nie powiodła się: $e'),
+              s.t(
+                'v1 migration failed: $msg',
+                'Migracja v1 nie powiodła się: $msg',
+              ),
             ),
           ),
         );
@@ -1394,12 +1972,13 @@ class _BackupAccountSettingsBodyState
       );
     } catch (e) {
       if (mounted) {
+        final msg = _formatSettingsError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               s.t(
-                'Google Drive sync failed: $e',
-                'Synchronizacja z Dyskiem Google nie powiodła się: $e',
+                'Google Drive sync failed: $msg',
+                'Synchronizacja z Dyskiem Google nie powiodła się: $msg',
               ),
             ),
           ),
@@ -1463,10 +2042,14 @@ class _BackupAccountSettingsBodyState
       }
     } catch (e) {
       if (mounted) {
+        final msg = _formatSettingsError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              s.t('Drive restore failed: $e', 'Przywracanie z Dysku nie powiodło się: $e'),
+              s.t(
+                'Drive restore failed: $msg',
+                'Przywracanie z Dysku nie powiodło się: $msg',
+              ),
             ),
           ),
         );
@@ -1476,8 +2059,45 @@ class _BackupAccountSettingsBodyState
     }
   }
 
+  Future<void> _confirmDisconnectDrive(DriveBackupClient driveClient) async {
+    final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          s.t('Disconnect Google Drive?', 'Odłączyć Dysk Google?'),
+        ),
+        content: Text(
+          s.t(
+            'Automatic cloud sync will stop on this device. Your songs on this device and backups already saved in Drive will stay intact.',
+            'Automatyczna synchronizacja na tym urządzeniu zostanie zatrzymana. Lokalne piosenki i kopie już zapisane na Dysku pozostaną nienaruszone.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancelLabel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.t('Disconnect', 'Odłącz')),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    await driveClient.signOut();
+    if (mounted) setState(() => _driveSignedIn = false);
+  }
+
   Future<void> _deleteServerAccount() async {
     final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -1496,6 +2116,10 @@ class _BackupAccountSettingsBodyState
             child: Text(s.cancelLabel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+            ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(s.t('Delete server data', 'Usuń dane z serwera')),
           ),
@@ -1517,8 +2141,13 @@ class _BackupAccountSettingsBodyState
       }
     } catch (e) {
       if (mounted) {
+        final msg = _formatSettingsError(s, e);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(s.t('Delete failed: $e', 'Usuwanie nie powiodło się: $e'))),
+          SnackBar(
+            content: Text(
+              s.t('Delete failed: $msg', 'Usuwanie nie powiodło się: $msg'),
+            ),
+          ),
         );
       }
     }
@@ -1612,13 +2241,14 @@ class _BackupAccountSettingsBodyState
       );
     } catch (e) {
       if (mounted) {
+        final msg = _formatSettingsError(s, e);
         setState(() => _busy = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               s.t(
-                'Google Drive sign-in failed: $e',
-                'Logowanie na Dysk Google nie powiodło się: $e',
+                'Google Drive sign-in failed: $msg',
+                'Logowanie na Dysk Google nie powiodło się: $msg',
               ),
             ),
           ),
@@ -1642,26 +2272,43 @@ class _BackupAccountSettingsBodyState
     final settings = ref.watch(libraryControllerProvider).settings;
     final colorScheme = Theme.of(context).colorScheme;
 
+    Widget wrap(String id, Widget child) => _HighlightableSetting(
+      id: id,
+      highlightKey: widget.highlightKey,
+      highlightNonce: widget.highlightNonce,
+      child: child,
+    );
+
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: [
         if (_busy) const LinearProgressIndicator(),
         _SectionLabel(s.t('Device Account', 'Konto urządzenia')),
-        ListTile(
-          leading: const Icon(Icons.person_outline),
-          title: Text(s.t('Display nickname', 'Wyświetlany nick')),
-          subtitle: Text(
-            _nickname.isEmpty
-                ? s.t('Not set (anonymous)', 'Nie ustawiono (anonimowy)')
-                : _nickname,
+        wrap(
+          'account_nickname',
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: Text(s.t('Display nickname', 'Wyświetlany nick')),
+                subtitle: Text(
+                  _nickname.isEmpty
+                      ? s.t('Not set (anonymous)', 'Nie ustawiono (anonimowy)')
+                      : _nickname,
+                ),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: _editNickname,
+              ),
+              ListTile(
+                leading: const Icon(Icons.fingerprint),
+                title: Text(
+                  s.t('Anonymous device ID', 'Anonimowe ID urządzenia'),
+                ),
+                subtitle: Text(_redactedDeviceId),
+              ),
+            ],
           ),
-          trailing: const Icon(Icons.edit_outlined),
-          onTap: _editNickname,
-        ),
-        ListTile(
-          leading: const Icon(Icons.fingerprint),
-          title: Text(s.t('Anonymous device ID', 'Anonimowe ID urządzenia')),
-          subtitle: Text(_redactedDeviceId),
         ),
         if (driveClient.isConfigured) ...[
           const Divider(),
@@ -1752,10 +2399,7 @@ class _BackupAccountSettingsBodyState
             ListTile(
               leading: const Icon(Icons.logout),
               title: Text(s.t('Disconnect Google Drive', 'Odłącz Dysk Google')),
-              onTap: () async {
-                await driveClient.signOut();
-                if (mounted) setState(() => _driveSignedIn = false);
-              },
+              onTap: () => unawaited(_confirmDisconnectDrive(driveClient)),
             ),
           ],
         ],
@@ -1775,21 +2419,26 @@ class _BackupAccountSettingsBodyState
         ),
         const Divider(),
         _SectionLabel(s.t('Portable Backups & Migration', 'Kopie zapasowe i migracja')),
-        ListTile(
-          leading: const Icon(Icons.file_download_outlined),
-          title: Text(s.t('Export portable backup (JSON)', 'Eksportuj kopię (JSON)')),
-          subtitle: Text(
-            bridge.supportsNativeFilePicker
-                ? s.t(
-                    'Save songbook-backup.json with all songs, playlists, favourites, and settings',
-                    'Zapisz songbook-backup.json ze wszystkimi piosenkami, playlistami, ulubionymi i ustawieniami',
-                  )
-                : s.t(
-                    'Copy all custom songs, playlists, favourites, tweaks, and settings',
-                    'Skopiuj wszystkie własne piosenki, playlisty, ulubione i ustawienia',
-                  ),
+        wrap(
+          'portable_backup',
+          ListTile(
+            leading: const Icon(Icons.file_download_outlined),
+            title: Text(
+              s.t('Export portable backup (JSON)', 'Eksportuj kopię (JSON)'),
+            ),
+            subtitle: Text(
+              bridge.supportsNativeFilePicker
+                  ? s.t(
+                      'Save songbook-backup.json with all songs, playlists, favourites, and settings',
+                      'Zapisz songbook-backup.json ze wszystkimi piosenkami, playlistami, ulubionymi i ustawieniami',
+                    )
+                  : s.t(
+                      'Copy all custom songs, playlists, favourites, tweaks, and settings',
+                      'Skopiuj wszystkie własne piosenki, playlisty, ulubione i ustawienia',
+                    ),
+            ),
+            onTap: _exportPortableJson,
           ),
-          onTap: _exportPortableJson,
         ),
         if (bridge.supportsNativeFilePicker)
           ListTile(
@@ -1838,26 +2487,39 @@ class _BackupAccountSettingsBodyState
         if (bridge.supportsSafFolderBackup) ...[
           const Divider(),
           _SectionLabel(
-            s.t('Automatic Local Folder Backup', 'Automatyczna kopia w folderze lokalnym'),
+            s.t(
+              'Automatic Local Folder Backup',
+              'Automatyczna kopia w folderze lokalnym',
+            ),
           ),
-          ListTile(
-            leading: const Icon(Icons.create_new_folder_outlined),
-            title: Text(
-              settings.localBackupFolderUri == null
-                  ? s.t('Choose local backup folder', 'Wybierz lokalny folder kopii')
-                  : s.t('Backup folder configured', 'Folder kopii skonfigurowany'),
+          wrap(
+            'local_folder_backup',
+            ListTile(
+              leading: const Icon(Icons.create_new_folder_outlined),
+              title: Text(
+                settings.localBackupFolderUri == null
+                    ? s.t(
+                        'Choose local backup folder',
+                        'Wybierz lokalny folder kopii',
+                      )
+                    : s.t(
+                        'Backup folder configured',
+                        'Folder kopii skonfigurowany',
+                      ),
+              ),
+              subtitle: Text(
+                settings.localBackupFolderUri != null
+                    ? formatSafFolderUri(settings.localBackupFolderUri!)
+                    : s.t(
+                        'Pick a visible folder (e.g. Documents/Songbook or Syncthing) for local backups',
+                        'Wybierz widoczny folder (np. Documents/Songbook lub Syncthing) na kopie lokalne',
+                      ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _pickSafBackupFolder,
             ),
-            subtitle: Text(
-              settings.localBackupFolderUri ??
-                  s.t(
-                    'Pick a visible folder (e.g. Documents/Songbook or Syncthing) for local backups',
-                    'Wybierz widoczny folder (np. Documents/Songbook lub Syncthing) na kopie lokalne',
-                  ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _pickSafBackupFolder,
           ),
           if (settings.localBackupFolderUri != null) ...[
             SwitchListTile(
@@ -1879,7 +2541,9 @@ class _BackupAccountSettingsBodyState
             ),
             ListTile(
               leading: const Icon(Icons.save_outlined),
-              title: Text(s.t('Back up to folder now', 'Zapisz kopię w folderze teraz')),
+              title: Text(
+                s.t('Back up to folder now', 'Zapisz kopię w folderze teraz'),
+              ),
               onTap: () => unawaited(_backupToLocalFolder()),
             ),
             ListTile(
@@ -1893,15 +2557,6 @@ class _BackupAccountSettingsBodyState
         ],
         const Divider(),
         _SectionLabel(s.t('Privacy & Data', 'Prywatność i dane')),
-        ListTile(
-          leading: const Icon(Icons.privacy_tip_outlined),
-          title: Text(s.t('Privacy policy', 'Polityka prywatności')),
-          subtitle: const Text('https://songbook.igrek.dev/privacy'),
-          trailing: const Icon(Icons.open_in_new, size: 18),
-          onTap: () => unawaited(
-            bridge.openExternalUrl('https://songbook.igrek.dev/privacy'),
-          ),
-        ),
         ListTile(
           leading: Icon(Icons.delete_forever_outlined, color: colorScheme.error),
           title: Text(
@@ -1922,7 +2577,10 @@ class _BackupAccountSettingsBodyState
 }
 
 class _AboutHelpSettingsBody extends ConsumerWidget {
-  const _AboutHelpSettingsBody();
+  const _AboutHelpSettingsBody({this.highlightKey, this.highlightNonce = 0});
+
+  final String? highlightKey;
+  final int highlightNonce;
 
   Future<void> _openSecretCommandsDialog(
     BuildContext context,
@@ -1949,31 +2607,47 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
     final library = ref.watch(libraryControllerProvider);
     final isAdmin = ref.watch(adminAuthProvider.select((s) => s.isSignedIn));
 
+    Widget wrap(String id, Widget child) => _HighlightableSetting(
+      id: id,
+      highlightKey: highlightKey,
+      highlightNonce: highlightNonce,
+      child: child,
+    );
+
     return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
       children: [
-        ListTile(
-          leading: const Icon(Icons.school_outlined),
-          title: Text(s.t('Chord format guide', 'Poradnik formatowania chwytów')),
-          subtitle: Text(
-            s.t(
-              'Learn how inline chords and guitar tabs work across screen sizes',
-              'Zobacz jak działają chwyty w tekście i tabulatury na różnych ekranach',
+        wrap(
+          'chord_format_guide',
+          ListTile(
+            leading: const Icon(Icons.school_outlined),
+            title: Text(
+              s.t('Chord format guide', 'Poradnik formatowania chwytów'),
             ),
+            subtitle: Text(
+              s.t(
+                'Learn how inline chords and guitar tabs work across screen sizes',
+                'Zobacz jak działają chwyty w tekście i tabulatury na różnych ekranach',
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => unawaited(context.push(AppRoutes.editorTutorial)),
           ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => unawaited(context.push(AppRoutes.editorTutorial)),
         ),
-        ListTile(
-          leading: const Icon(Icons.keyboard_outlined),
-          title: Text(s.t('Keyboard shortcuts', 'Skróty klawiszowe')),
-          subtitle: Text(
-            s.t(
-              'Desktop, Web, and Android TV key bindings (?)',
-              'Skróty na komputer, przeglądarkę i Android TV (?)',
+        wrap(
+          'keyboard_shortcuts',
+          ListTile(
+            leading: const Icon(Icons.keyboard_outlined),
+            title: Text(s.t('Keyboard shortcuts', 'Skróty klawiszowe')),
+            subtitle: Text(
+              s.t(
+                'Desktop, Web, and Android TV key bindings (?)',
+                'Skróty na komputer, przeglądarkę i Android TV (?)',
+              ),
             ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
           ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => unawaited(showKeyboardShortcutsDialog(context)),
         ),
         ListTile(
           leading: const Icon(Icons.forum_outlined),
@@ -1993,8 +2667,8 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
           title: const Text('Songbook 2.0.0'),
           subtitle: Text(
             s.t(
-              'Catalog v${library.syncState.catalogVersion} · rev ${library.syncState.lastRevision} · ${library.publicSongs.length} songs',
-              'Katalog v${library.syncState.catalogVersion} · rev ${library.syncState.lastRevision} · ${library.publicSongs.length} piosenek',
+              'Catalog v${library.syncState.catalogVersion} · rev ${library.syncState.lastRevision} · ${library.publicSongs.length} song${library.publicSongs.length == 1 ? '' : 's'}',
+              'Katalog v${library.syncState.catalogVersion} · rew. ${library.syncState.lastRevision} · ${_formatPolishSongsCount(library.publicSongs.length)}',
             ),
           ),
         ),
@@ -2040,37 +2714,45 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
           ),
         ),
         const Divider(),
-        ListTile(
-          leading: const Icon(Icons.admin_panel_settings_outlined),
-          title: Text(
-            isAdmin
-                ? s.t('Open Admin Panel', 'Otwórz panel admina')
-                : s.t('Admin login', 'Logowanie admina'),
-          ),
-          subtitle: Text(
-            isAdmin
-                ? s.t(
-                    'Signed in with scoped admin token',
-                    'Zalogowano tokenem administratora',
-                  )
-                : s.t(
-                    'Sign in with a scoped token to review proposals and feedback',
-                    'Zaloguj się tokenem, aby przeglądać propozycje i wiadomości',
+        wrap(
+          'admin_secret',
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.admin_panel_settings_outlined),
+                title: Text(
+                  isAdmin
+                      ? s.t('Open Admin Panel', 'Otwórz panel admina')
+                      : s.t('Admin login', 'Logowanie admina'),
+                ),
+                subtitle: Text(
+                  isAdmin
+                      ? s.t(
+                          'Signed in with scoped admin token',
+                          'Zalogowano tokenem administratora',
+                        )
+                      : s.t(
+                          'Sign in with a scoped token to review proposals and feedback',
+                          'Zaloguj się tokenem, aby przeglądać propozycje i wiadomości',
+                        ),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => unawaited(context.push(AppRoutes.admin)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.terminal_outlined),
+                title: Text(s.t('Secret commands', 'Tajne komendy')),
+                subtitle: Text(
+                  s.t(
+                    'Power-user diagnostics and quick commands',
+                    'Diagnostyka i szybkie polecenia tekstowe',
                   ),
+                ),
+                onTap: () => unawaited(_openSecretCommandsDialog(context, ref)),
+              ),
+            ],
           ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => unawaited(context.push(AppRoutes.admin)),
-        ),
-        ListTile(
-          leading: const Icon(Icons.terminal_outlined),
-          title: Text(s.t('Secret commands', 'Tajne komendy')),
-          subtitle: Text(
-            s.t(
-              'Power-user diagnostics and quick commands',
-              'Diagnostyka i szybkie polecenia tekstowe',
-            ),
-          ),
-          onTap: () => unawaited(_openSecretCommandsDialog(context, ref)),
         ),
       ],
     );
@@ -2420,6 +3102,117 @@ String _homeScreenLabel(AppStrings s, HomeScreenPreference pref) {
     HomeScreenPreference.customSongs => s.tabMySongs,
     HomeScreenPreference.favourites => s.drawerFavourites,
     HomeScreenPreference.history => s.drawerHistory,
-    HomeScreenPreference.lastSong => s.t('Last opened song', 'Ostatnio otwarta piosenka'),
+    HomeScreenPreference.lastSong => s.t(
+      'Last opened song',
+      'Ostatnio otwarta piosenka',
+    ),
   };
+}
+
+String _formatPolishSongsCount(int count) {
+  if (count == 1) return '1 piosenka';
+  final mod10 = count % 10;
+  final mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return '$count piosenki';
+  }
+  return '$count piosenek';
+}
+
+/// Converts a raw Android SAF `content://...` tree URI into a clean readable
+/// folder path (e.g. `Documents/Songbook`).
+String formatSafFolderUri(String rawUri) {
+  final trimmed = rawUri.trim();
+  if (!trimmed.startsWith('content://')) return trimmed;
+  try {
+    final decoded = Uri.decodeComponent(trimmed);
+    final treeIdx = decoded.indexOf('/tree/');
+    var tail = treeIdx >= 0 ? decoded.substring(treeIdx + 6) : decoded;
+    final docIdx = tail.indexOf('/document/');
+    if (docIdx >= 0) {
+      tail = tail.substring(docIdx + 10);
+    }
+    final colonIdx = tail.lastIndexOf(':');
+    if (colonIdx >= 0) {
+      final volume = tail.substring(0, colonIdx);
+      final path = tail.substring(colonIdx + 1);
+      if (path.isNotEmpty) {
+        return volume == 'primary' ? path : '$volume/$path';
+      }
+      if (volume.isNotEmpty) return volume;
+    }
+    return tail.isEmpty ? trimmed : tail;
+  } catch (_) {
+    return trimmed;
+  }
+}
+
+String _formatSettingsError(AppStrings s, Object error) {
+  if (error is DioException) {
+    switch (error.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+      case DioExceptionType.transformTimeout:
+        return s.t(
+          'Connection timed out. Please try again.',
+          'Przekroczono czas połączenia. Spróbuj ponownie.',
+        );
+      case DioExceptionType.connectionError:
+        return s.t(
+          'Unable to reach server. Check your internet connection.',
+          'Brak połączenia z serwerem. Sprawdź połączenie z internetem.',
+        );
+      case DioExceptionType.cancel:
+        return s.t('Request was cancelled.', 'Żądanie zostało anulowane.');
+      case DioExceptionType.badResponse:
+        final status = error.response?.statusCode;
+        final data = error.response?.data;
+        if (data is Map) {
+          final detail = data['detail'] ?? data['message'] ?? data['error'];
+          if (detail is String && detail.trim().isNotEmpty) {
+            return detail.trim();
+          }
+        }
+        if (status == 401 || status == 403) {
+          return s.t(
+            'Authorization expired. Please sign in again.',
+            'Sesja wygasła. Zaloguj się ponownie.',
+          );
+        }
+        if (status != null) {
+          return s.t(
+            'Server returned an error (HTTP $status).',
+            'Serwer zwrócił błąd (HTTP $status).',
+          );
+        }
+      case DioExceptionType.badCertificate:
+      case DioExceptionType.unknown:
+        return s.t(
+          'Network error occurred. Please try again.',
+          'Wystąpił błąd sieci. Spróbuj ponownie.',
+        );
+    }
+  }
+  if (error is FormatException) {
+    return s.t(
+      'Invalid or corrupted backup file format.',
+      'Nieprawidłowy lub uszkodzony format pliku kopii.',
+    );
+  }
+  final raw = error.toString().trim();
+  for (final prefix in const [
+    'Exception: ',
+    'StateError: ',
+    'Bad state: ',
+    'FormatException: ',
+  ]) {
+    if (raw.startsWith(prefix)) {
+      final clean = raw.substring(prefix.length).trim();
+      if (clean.isNotEmpty) return clean;
+    }
+  }
+  return raw.isEmpty
+      ? s.t('Unexpected error occurred.', 'Wystąpił nieoczekiwany błąd.')
+      : raw;
 }

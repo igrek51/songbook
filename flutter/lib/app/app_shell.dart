@@ -13,6 +13,7 @@ import '../features/cast/cast_controller.dart';
 import '../features/catalog/catalog_screens.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/catalog/song_actions.dart';
+import '../features/settings/backup_service.dart';
 import '../l10n/app_strings.dart';
 import '../platform/web_storage_persistence.dart';
 import 'keyboard_shortcuts_dialog.dart';
@@ -138,7 +139,9 @@ class SongbookAppShell extends ConsumerStatefulWidget {
 class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _appliedHomeScreen = false;
-  bool _showNonPersistentBanner = false;
+  bool _isWebStorageNonPersistent = false;
+  bool _dismissedStorageBanner = false;
+  bool _isDriveSignedIn = false;
   bool _isDrawerOpen = false;
   int _lastBranchIndex = -1;
 
@@ -155,8 +158,15 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
   Future<void> _checkWebStoragePersistence() async {
     await requestPersistentStorage();
     final persistent = await isStoragePersistent();
-    if (!persistent && mounted) {
-      setState(() => _showNonPersistentBanner = true);
+    var driveSignedIn = false;
+    try {
+      driveSignedIn = await ref.read(driveBackupClientProvider).isSignedIn();
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _isWebStorageNonPersistent = !persistent;
+        _isDriveSignedIn = driveSignedIn;
+      });
     }
   }
 
@@ -316,6 +326,7 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
         navigationShell.currentIndex == 3;
     final excludedCount = library.excludedLanguages.length;
     final cast = ref.watch(castControllerProvider);
+    final unreadFeedback = ref.watch(unreadFeedbackCountProvider);
     final colorScheme = Theme.of(context).colorScheme;
 
     final liveCastBanner = cast.isInRoom
@@ -366,7 +377,15 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
           )
         : null;
 
-    final storageWarningBanner = _showNonPersistentBanner
+    final showStorageWarning =
+        kIsWeb &&
+        _isWebStorageNonPersistent &&
+        !_dismissedStorageBanner &&
+        (library.customSongs.isNotEmpty || library.playlists.isNotEmpty) &&
+        !_isDriveSignedIn &&
+        library.settings.lastDriveBackupTimestamp <= 0;
+
+    final storageWarningBanner = showStorageWarning
         ? Material(
             color: colorScheme.tertiaryContainer,
             child: Padding(
@@ -389,7 +408,7 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                   ),
                   TextButton(
                     onPressed: () {
-                      setState(() => _showNonPersistentBanner = false);
+                      setState(() => _dismissedStorageBanner = true);
                       unawaited(context.push(AppRoutes.settings));
                     },
                     child: Text(s.backupLabel),
@@ -399,7 +418,7 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.close, size: 16),
                     onPressed: () =>
-                        setState(() => _showNonPersistentBanner = false),
+                        setState(() => _dismissedStorageBanner = true),
                   ),
                 ],
               ),
@@ -464,7 +483,23 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
               }
             },
             appBar: AppBar(
-              title: Text('${s.appTitle} · $currentTabLabel'),
+              leading: Builder(
+                builder: (buttonContext) => IconButton(
+                  tooltip: MaterialLocalizations.of(
+                    buttonContext,
+                  ).openAppDrawerTooltip,
+                  icon: Badge(
+                    isLabelVisible: unreadFeedback > 0,
+                    child: const Icon(Icons.menu),
+                  ),
+                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                ),
+              ),
+              title: Text(
+                navigationShell.currentIndex == 0
+                    ? s.appTitle
+                    : currentTabLabel,
+              ),
               actions: [
                 if (showLangFilter)
                   IconButton(
@@ -503,6 +538,60 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                               label: Text(_tabLabel(s, i)),
                             ),
                         ],
+                        trailing: Expanded(
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SizedBox(height: 8),
+                                  const SizedBox(
+                                    width: 36,
+                                    child: Divider(height: 1),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  IconButton(
+                                    tooltip: s.drawerPlaylists,
+                                    icon: const Icon(
+                                      Icons.queue_music_outlined,
+                                    ),
+                                    onPressed: () =>
+                                        unawaited(context.push(AppRoutes.playlists)),
+                                  ),
+                                  IconButton(
+                                    tooltip: s.drawerFavourites,
+                                    icon: const Icon(Icons.star_outline),
+                                    onPressed: () =>
+                                        unawaited(context.push(AppRoutes.favourites)),
+                                  ),
+                                  IconButton(
+                                    tooltip: s.drawerHistory,
+                                    icon: const Icon(Icons.history),
+                                    onPressed: () =>
+                                        unawaited(context.push(AppRoutes.history)),
+                                  ),
+                                  IconButton(
+                                    tooltip: s.drawerFeedback,
+                                    icon: Badge(
+                                      isLabelVisible: unreadFeedback > 0,
+                                      child: const Icon(Icons.forum_outlined),
+                                    ),
+                                    onPressed: () =>
+                                        unawaited(context.push(AppRoutes.feedback)),
+                                  ),
+                                  IconButton(
+                                    tooltip: s.drawerSettings,
+                                    icon: const Icon(Icons.settings_outlined),
+                                    onPressed: () =>
+                                        unawaited(context.push(AppRoutes.settings)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                       const VerticalDivider(width: 1, thickness: 1),
                       Expanded(child: mainContent),
@@ -584,41 +673,53 @@ class SongbookDrawer extends ConsumerWidget {
       final selected = currentTabIndex != null
           ? currentTabIndex == index
           : location == tab.route;
-      return ListTile(
-        leading: Icon(selected ? tab.selectedIcon : tab.icon, size: 24),
-        title: Text(primaryTabLabel(index), style: itemTextStyle),
-        selected: selected,
-        onTap: () {
-          Scaffold.maybeOf(context)?.closeDrawer();
-          if (onSelectTab != null) {
-            onSelectTab!(index);
-          } else {
-            context.go(tab.route);
-          }
-        },
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+        child: ListTile(
+          shape: const StadiumBorder(),
+          selectedTileColor: colorScheme.secondaryContainer,
+          selectedColor: colorScheme.onSecondaryContainer,
+          leading: Icon(selected ? tab.selectedIcon : tab.icon, size: 24),
+          title: Text(primaryTabLabel(index), style: itemTextStyle),
+          selected: selected,
+          onTap: () {
+            Scaffold.maybeOf(context)?.closeDrawer();
+            if (onSelectTab != null) {
+              onSelectTab!(index);
+            } else {
+              context.go(tab.route);
+            }
+          },
+        ),
       );
     }
 
     Widget buildTile(_DrawerEntry entry, {int badgeCount = 0}) {
       final selected = location == entry.route;
-      return ListTile(
-        leading: badgeCount > 0
-            ? Badge(
-                label: Text('$badgeCount'),
-                child: Icon(entry.icon, size: 24),
-              )
-            : Icon(entry.icon, size: 24),
-        title: Text(
-          drawerLabel(entry.route, entry.label),
-          style: itemTextStyle,
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+        child: ListTile(
+          shape: const StadiumBorder(),
+          selectedTileColor: colorScheme.secondaryContainer,
+          selectedColor: colorScheme.onSecondaryContainer,
+          leading: badgeCount > 0
+              ? Badge(
+                  label: Text('$badgeCount'),
+                  child: Icon(entry.icon, size: 24),
+                )
+              : Icon(entry.icon, size: 24),
+          title: Text(
+            drawerLabel(entry.route, entry.label),
+            style: itemTextStyle,
+          ),
+          selected: selected,
+          onTap: () {
+            Scaffold.maybeOf(context)?.closeDrawer();
+            if (!selected) {
+              unawaited(context.push(entry.route));
+            }
+          },
         ),
-        selected: selected,
-        onTap: () {
-          Scaffold.maybeOf(context)?.closeDrawer();
-          if (!selected) {
-            unawaited(context.push(entry.route));
-          }
-        },
       );
     }
 

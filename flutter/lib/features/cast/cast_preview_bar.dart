@@ -9,6 +9,7 @@ import '../../core/models/enums.dart';
 import '../../l10n/app_strings.dart';
 import '../catalog/library_controller.dart';
 import 'cast_controller.dart';
+import 'cast_models.dart';
 import 'cast_service.dart';
 
 String castScrollModeLabel(CastScrollControl mode, [AppStrings? strings]) {
@@ -36,7 +37,7 @@ String _polishSongsCount(int count) {
 /// Docked non-blocking SongCast bottom bar inside Song Preview (matching
 /// Transpose & Autoscroll bars) with Presenter controls or Spectator toggles
 /// and quick access to the shared Cast Playlist queue.
-class CastDockedPanel extends ConsumerWidget {
+class CastDockedPanel extends ConsumerStatefulWidget {
   const CastDockedPanel({
     super.key,
     required this.onClose,
@@ -47,7 +48,50 @@ class CastDockedPanel extends ConsumerWidget {
   final VoidCallback? onOpenHub;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CastDockedPanel> createState() => _CastDockedPanelState();
+}
+
+class _CastDockedPanelState extends ConsumerState<CastDockedPanel> {
+  final Set<String> _savingSongIds = <String>{};
+  final Set<String> _savedSongIds = <String>{};
+
+  String _castSongKey(CastSong song) =>
+      '${song.id}|${song.title}|${song.artist ?? ''}';
+
+  Future<void> _saveCurrentSong(CastSong song) async {
+    final key = _castSongKey(song);
+    if (_savingSongIds.contains(key) || _savedSongIds.contains(key)) return;
+    final s = AppStrings.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _savingSongIds.add(key));
+    try {
+      final saved = await ref
+          .read(castControllerProvider.notifier)
+          .saveCastSongLocally(song);
+      if (!mounted) return;
+      setState(() {
+        _savingSongIds.remove(key);
+        _savedSongIds.add(key);
+      });
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Saved "${saved.title}" to My Songs',
+              'Zapisano "${saved.title}" we Własnych',
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _savingSongIds.remove(key));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final cast = ref.watch(castControllerProvider);
     final s = AppStrings.of(context);
     final theme = Theme.of(context);
@@ -75,14 +119,14 @@ class CastDockedPanel extends ConsumerWidget {
                   ),
                 ),
                 FilledButton.tonal(
-                  onPressed: onOpenHub,
+                  onPressed: widget.onOpenHub,
                   child: Text(s.t('Open SongCast', 'Otwórz SongCast')),
                 ),
                 IconButton(
                   tooltip: s.t('Close SongCast panel', 'Zamknij panel SongCast'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.close, size: 20),
-                  onPressed: onClose,
+                  onPressed: widget.onClose,
                 ),
               ],
             ),
@@ -98,6 +142,15 @@ class CastDockedPanel extends ConsumerWidget {
       CastConnectionStatus.disconnected => colorScheme.error,
     };
     final playlist = cast.session?.playlist;
+    final hasNavigablePlaylist = playlist != null && playlist.songs.length > 1;
+    final currentSong = cast.session?.song;
+    final currentSongKey = currentSong != null
+        ? _castSongKey(currentSong)
+        : null;
+    final isCurrentSongSaving =
+        currentSongKey != null && _savingSongIds.contains(currentSongKey);
+    final isCurrentSongSaved =
+        currentSongKey != null && _savedSongIds.contains(currentSongKey);
     final roleLabel = cast.isPresenter
         ? s.t('Presenter', 'Prezenter')
         : s.t('Spectator', 'Widz');
@@ -114,21 +167,51 @@ class CastDockedPanel extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: statusColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      'SongCast #${cast.shortId} · $roleLabel',
-                      style: theme.textTheme.titleSmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    child: Tooltip(
+                      message: s.t(
+                        'Open SongCast room hub',
+                        'Otwórz panel pokoju SongCast',
+                      ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: widget.onOpenHub,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 4,
+                            horizontal: 2,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: statusColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'SongCast #${cast.shortId} · $roleLabel',
+                                  style: theme.textTheme.titleSmall,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (widget.onOpenHub != null) ...[
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.chevron_right,
+                                  size: 18,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   TextButton.icon(
@@ -150,7 +233,7 @@ class CastDockedPanel extends ConsumerWidget {
                     ),
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.close, size: 20),
-                    onPressed: onClose,
+                    onPressed: widget.onClose,
                   ),
                 ],
               ),
@@ -158,49 +241,60 @@ class CastDockedPanel extends ConsumerWidget {
               if (cast.isPresenter)
                 Row(
                   children: [
-                    IconButton.filledTonal(
-                      tooltip: s.t('Previous track', 'Poprzedni utwór'),
-                      icon: const Icon(Icons.skip_previous),
-                      onPressed: playlist?.hasPrevious == true
-                          ? () async {
-                              await ref
-                                  .read(castControllerProvider.notifier)
-                                  .previousTrack();
-                              if (context.mounted &&
-                                  GoRouterState.of(context).uri.path !=
-                                      '${AppRoutes.song}/cast/live') {
-                                context.pushReplacement(
-                                  '${AppRoutes.song}/cast/live',
-                                );
+                    if (hasNavigablePlaylist) ...[
+                      IconButton.filledTonal(
+                        tooltip: s.t('Previous track', 'Poprzedni utwór'),
+                        icon: const Icon(Icons.skip_previous),
+                        onPressed: playlist.hasPrevious
+                            ? () async {
+                                await ref
+                                    .read(castControllerProvider.notifier)
+                                    .previousTrack();
+                                if (context.mounted &&
+                                    GoRouterState.of(context).uri.path !=
+                                        '${AppRoutes.song}/cast/live') {
+                                  context.pushReplacement(
+                                    '${AppRoutes.song}/cast/live',
+                                  );
+                                }
                               }
-                            }
-                          : null,
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton.filledTonal(
-                      tooltip: s.t('Next track', 'Następny utwór'),
-                      icon: const Icon(Icons.skip_next),
-                      onPressed: playlist?.hasNext == true
-                          ? () async {
-                              await ref
-                                  .read(castControllerProvider.notifier)
-                                  .nextTrack();
-                              if (context.mounted &&
-                                  GoRouterState.of(context).uri.path !=
-                                      '${AppRoutes.song}/cast/live') {
-                                context.pushReplacement(
-                                  '${AppRoutes.song}/cast/live',
-                                );
+                            : null,
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton.filledTonal(
+                        tooltip: s.t('Next track', 'Następny utwór'),
+                        icon: const Icon(Icons.skip_next),
+                        onPressed: playlist.hasNext
+                            ? () async {
+                                await ref
+                                    .read(castControllerProvider.notifier)
+                                    .nextTrack();
+                                if (context.mounted &&
+                                    GoRouterState.of(context).uri.path !=
+                                        '${AppRoutes.song}/cast/live') {
+                                  context.pushReplacement(
+                                    '${AppRoutes.song}/cast/live',
+                                  );
+                                }
                               }
-                            }
-                          : null,
-                    ),
-                    const SizedBox(width: 10),
+                            : null,
+                      ),
+                      const SizedBox(width: 10),
+                    ],
                     Expanded(
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Text(
+                                s.t('Sync:', 'Synch.:'),
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
                             for (final mode in CastScrollControl.values)
                               Padding(
                                 padding: const EdgeInsets.only(right: 6),
@@ -240,27 +334,20 @@ class CastDockedPanel extends ConsumerWidget {
                           .read(castControllerProvider.notifier)
                           .setSpectatorToggles(followTransposition: v),
                     ),
-                    if (cast.session?.song != null)
+                    if (currentSong != null)
                       OutlinedButton.icon(
-                        onPressed: () async {
-                          final saved = await ref
-                              .read(castControllerProvider.notifier)
-                              .saveCastSongLocally(cast.session!.song!);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  s.t(
-                                    'Saved "${saved.title}" to My Songs',
-                                    'Zapisano "${saved.title}" we Własnych',
-                                  ),
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.save_alt, size: 16),
-                        label: Text(s.t('Save song', 'Zapisz piosenkę')),
+                        onPressed: (isCurrentSongSaving || isCurrentSongSaved)
+                            ? null
+                            : () => unawaited(_saveCurrentSong(currentSong)),
+                        icon: Icon(
+                          isCurrentSongSaved ? Icons.check : Icons.save_alt,
+                          size: 16,
+                        ),
+                        label: Text(
+                          isCurrentSongSaved
+                              ? s.t('Saved', 'Zapisano')
+                              : s.t('Save song', 'Zapisz piosenkę'),
+                        ),
                       ),
                   ],
                 ),
@@ -295,6 +382,7 @@ class _CastQueueSheetBodyState extends ConsumerState<_CastQueueSheetBody> {
   bool _savingPlaylist = false;
   bool _savedPlaylist = false;
   final Set<String> _savingSongIds = <String>{};
+  final Set<String> _savedSongIds = <String>{};
 
   Future<void> _pickLocalPlaylist() async {
     final s = AppStrings.of(context);
@@ -468,7 +556,10 @@ class _CastQueueSheetBodyState extends ConsumerState<_CastQueueSheetBody> {
                         itemBuilder: (context, index) {
                           final song = playlist.songs[index];
                           final isCurrent = index == playlist.currentIndex;
-                          final savingSong = _savingSongIds.contains(song.id);
+                          final songKey =
+                              '${song.id}|${song.title}|${song.artist ?? ''}';
+                          final savingSong = _savingSongIds.contains(songKey);
+                          final savedSong = _savedSongIds.contains(songKey);
                           return ListTile(
                             selected: isCurrent,
                             leading: Icon(
@@ -489,16 +580,22 @@ class _CastQueueSheetBodyState extends ConsumerState<_CastQueueSheetBody> {
                                 ? Text(song.artist!)
                                 : null,
                             trailing: IconButton(
-                              tooltip: s.t(
-                                'Save to My Songs',
-                                'Zapisz we Własnych',
+                              tooltip: savedSong
+                                  ? s.t('Saved', 'Zapisano')
+                                  : s.t(
+                                      'Save to My Songs',
+                                      'Zapisz we Własnych',
+                                    ),
+                              icon: Icon(
+                                savedSong ? Icons.check : Icons.save_alt,
+                                size: 20,
+                                color: savedSong ? colorScheme.primary : null,
                               ),
-                              icon: const Icon(Icons.save_alt, size: 20),
-                              onPressed: savingSong
+                              onPressed: (savingSong || savedSong)
                                   ? null
                                   : () async {
                                       setState(
-                                        () => _savingSongIds.add(song.id),
+                                        () => _savingSongIds.add(songKey),
                                       );
                                       try {
                                         await ref
@@ -507,6 +604,9 @@ class _CastQueueSheetBodyState extends ConsumerState<_CastQueueSheetBody> {
                                             )
                                             .saveCastSongLocally(song);
                                         if (!mounted) return;
+                                        setState(() {
+                                          _savedSongIds.add(songKey);
+                                        });
                                         ScaffoldMessenger.of(
                                           this.context,
                                         ).showSnackBar(
@@ -523,7 +623,7 @@ class _CastQueueSheetBodyState extends ConsumerState<_CastQueueSheetBody> {
                                         if (mounted) {
                                           setState(
                                             () =>
-                                                _savingSongIds.remove(song.id),
+                                                _savingSongIds.remove(songKey),
                                           );
                                         }
                                       }

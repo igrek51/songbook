@@ -21,6 +21,7 @@ import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/core/storage/user_data_store.dart';
 import 'package:songbook/features/preview/preview_panels.dart';
 import 'package:songbook/features/settings/backup_service.dart';
+import 'package:songbook/features/settings/settings_screen.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
 class _NoopSeedLoader extends CatalogSeedLoader {
@@ -352,6 +353,74 @@ void main() {
           'Solfege (Do-Re)',
           'Japanese',
         ],
+      );
+    });
+
+    testWidgets(
+      'wide viewport renders 2-pane Settings with indexed search and modal radio pickers',
+      (tester) async {
+        tester.view.physicalSize = const Size(1100, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+
+        final router = createAppRouter(initialLocation: AppRoutes.settings);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Both master list and active Display body are visible simultaneously.
+        expect(find.text('Chords & Instruments'), findsOneWidget);
+        expect(find.text('Appearance'), findsOneWidget);
+
+        // Search newly indexed setting ("restore transposition") and jump to Chords.
+        await tester.enterText(find.byType(TextField), 'transposition');
+        await tester.pumpAndSettle();
+        expect(find.text('Restore transposition per song'), findsOneWidget);
+
+        await tester.tap(find.text('Restore transposition per song'));
+        await tester.pumpAndSettle();
+
+        // Right pane switches to Chords & Instruments with modal radio picker.
+        expect(find.text('Chord diagram orientation'), findsOneWidget);
+        await tester.tap(find.text('Chord notation'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('German (H, F#)'));
+        await tester.pumpAndSettle();
+        expect(find.text('German (H, F#)'), findsOneWidget);
+      },
+    );
+
+    test('formatSafFolderUri formats Android content:// tree URIs cleanly', () {
+      expect(
+        formatSafFolderUri(
+          'content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FSongbook',
+        ),
+        'Documents/Songbook',
+      );
+      expect(
+        formatSafFolderUri('/home/user/Songbook'),
+        '/home/user/Songbook',
       );
     });
   });

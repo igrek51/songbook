@@ -19,6 +19,7 @@ import 'package:songbook/features/preview/autoscroll_controller.dart';
 import 'package:songbook/features/preview/chord_diagram_painters.dart';
 import 'package:songbook/features/preview/lyrics_canvas.dart';
 import 'package:songbook/features/preview/preview_panels.dart';
+import 'package:songbook/features/preview/song_preview_screen.dart';
 import 'package:songbook/features/preview/strumming_bar.dart';
 import 'package:songbook/platform/platform_bridge.dart';
 import 'package:songbook/platform/secure_kv.dart';
@@ -149,6 +150,7 @@ Future<SongbookDatabase> _pumpPreviewApp(
               'strumming_pattern': 'D - DU - UDU',
               'tempo_bpm': 110,
               'metre': '4/4',
+              'capo': 2,
             },
           ),
           SongVersion(
@@ -340,13 +342,14 @@ void main() {
     expect(find.text('Detected chords'), findsOneWidget);
     expect(find.widgetWithText(ActionChip, 'C'), findsOneWidget);
 
-    // Clear all strings and verify empty prompt appears.
-    await tester.tap(find.text('Clear'));
+    // Mute all strings and verify empty prompt appears, then Open all.
+    await tester.tap(find.text('Mute all'));
     await tester.pumpAndSettle();
     expect(
       find.text('Mark at least 2 strings on the fretboard.'),
       findsOneWidget,
     );
+    expect(find.text('Open all'), findsOneWidget);
   });
 
   testWidgets(
@@ -730,6 +733,246 @@ void main() {
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();
       expect(bridge.wakeLockCalls, [true, false]);
+    },
+  );
+
+  test('detectDisplayKeyLabel distinguishes major vs relative minor keys', () {
+    const pipeline = LyricsPipeline();
+    final measurer = FlutterTextWidthMeasurer(fontFamily: 'Roboto', fontSize: 18);
+
+    final minorResult = pipeline.process(
+      content: '[Am]House of the [C]Rising [D]Sun [F]\n[Am]In New [E7]Orleans [Am]',
+      sourceNotation: ChordsNotation.english,
+      targetNotation: ChordsNotation.english,
+      displayStyle: ChordsDisplayStyle.chordsAbove,
+      screenWRelative: 40,
+      measurer: measurer,
+    );
+    expect(
+      detectDisplayKeyLabel(
+        minorResult,
+        notation: ChordsNotation.english,
+        forceSharps: false,
+      ),
+      'Am',
+    );
+    expect(
+      detectDisplayKeyLabel(
+        minorResult,
+        notation: ChordsNotation.german,
+        forceSharps: false,
+      ),
+      'a',
+    );
+
+    final majorResult = pipeline.process(
+      content: '[C]Let it [G]be [Am]let it [F]be\n[C]Whisper [G]words of [C]wisdom',
+      sourceNotation: ChordsNotation.english,
+      targetNotation: ChordsNotation.english,
+      displayStyle: ChordsDisplayStyle.chordsAbove,
+      screenWRelative: 40,
+      measurer: measurer,
+    );
+    expect(
+      detectDisplayKeyLabel(
+        majorResult,
+        notation: ChordsNotation.english,
+        forceSharps: false,
+      ),
+      'C',
+    );
+  });
+
+  testWidgets(
+    'Song Preview shows Capo pill, capo transpose hint, keeps More options when collapsed, supports fullscreen overlay & autoscroll fine controls',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-wish',
+      );
+
+      // Capo 2 badge visible in header.
+      expect(find.text('Capo 2'), findsOneWidget);
+
+      // Collapse toolbar -> More options stays reachable in Row 1!
+      await tester.tap(find.byTooltip('Collapse toolbar'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('More options'), findsOneWidget);
+
+      // Enter fullscreen from More options -> both Autoscroll pill and Exit fullscreen shown.
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fullscreen'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Exit fullscreen'), findsOneWidget);
+      expect(find.widgetWithText(ActionChip, 'Autoscroll'), findsOneWidget);
+
+      // Exit fullscreen and re-expand toolbar.
+      await tester.tap(find.byTooltip('Exit fullscreen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Expand toolbar'));
+      await tester.pumpAndSettle();
+
+      // Open Transpose panel: Capo pill visible, transposing down shows capo hint
+      // and suppresses redundant HUD toast.
+      await tester.tap(find.byTooltip('Transpose'));
+      await tester.pumpAndSettle();
+      expect(find.text('Capo 2'), findsNWidgets(2));
+      await tester.tap(find.text('-1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Capo 1 = original pitch'), findsOneWidget);
+      expect(find.text('Transpose: -1'), findsNothing);
+
+      // Open Autoscroll panel: fine-step buttons & updated wording present.
+      await tester.tap(find.byTooltip('Autoscroll'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save speed per song'), findsOneWidget);
+      expect(find.byTooltip('Slower (-0.02)'), findsOneWidget);
+      expect(find.byTooltip('Faster (+0.02)'), findsOneWidget);
+
+      // Speed fine-step +0.02 increments displayed speed.
+      await tester.tap(find.byTooltip('Faster (+0.02)'));
+      await tester.pump();
+      expect(find.text('0.22 /s'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Playlist Nav Bar shows Next song subtitle, opens interactive Setlist sheet, and supports ArrowRight navigation',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-tall?playlist=pl-1&index=0',
+        seedUserData: (userStore) async {
+          await userStore.upsertPlaylist(
+            Playlist(
+              id: 'pl-1',
+              name: 'Campfire Set',
+              songs: const [
+                SongRef(songId: 'uuid-tall', isCustom: false),
+                SongRef(songId: 'uuid-wish', isCustom: false),
+                SongRef(songId: 'uuid-long', isCustom: false),
+              ],
+            ),
+          );
+        },
+      );
+
+      // Start autoscroll on a scrollable song -> top bar keeps speed_outlined icon (never pause icon).
+      await tester.tap(find.byTooltip('Autoscroll'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start'));
+      await tester.pump();
+      expect(find.byIcon(Icons.pause_circle_filled), findsNothing);
+      expect(find.byIcon(Icons.speed_outlined), findsWidgets);
+      await tester.tap(find.text('Pause'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Close autoscroll panel'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Campfire Set · 1 / 3'), findsOneWidget);
+      expect(find.text('Next: Wish You Were Here'), findsOneWidget);
+
+      // Tap center label to open Setlist bottom sheet and jump directly to track 3.
+      await tester.tap(find.text('Campfire Set · 1 / 3'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      await tester.tap(
+        find.text(
+          'A Very Long Song Title That Wraps Cleanly Across Multiple Lines Without Ellipsis',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Campfire Set · 3 / 3'), findsOneWidget);
+
+      // ArrowLeft jumps back to track 2.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(find.text('Campfire Set · 2 / 3'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'StrummingBarWidget renders directional arrows, supports mute toggle, inline practice tempo, and tappable collapsed row',
+    (tester) async {
+      final audio = _RecordingStrummingAudio();
+      final pattern = StrummingPattern.parse(
+        'D - DU - UDU',
+        tempoBpm: 120,
+        metre: '4/4',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StrummingBarWidget(pattern: pattern, audioEngine: audio),
+          ),
+        ),
+      );
+
+      // Directional vector arrow icons instead of D/U letters.
+      expect(find.byIcon(Icons.arrow_downward_rounded), findsWidgets);
+      expect(find.byIcon(Icons.arrow_upward_rounded), findsWidgets);
+      expect(find.text('D'), findsNothing);
+
+      // Mute toggle prevents audio playback while playing visually.
+      await tester.tap(find.byTooltip('Mute strumming (visual only)'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Play strumming'));
+      await tester.pump();
+      expect(audio.playCount, 0);
+      await tester.tap(find.byTooltip('Stop strumming'));
+      await tester.pump();
+
+      // Tap tempo pill -> inline controls appear; tapping 0.75x adjusts BPM to 90.
+      await tester.tap(find.text('120 BPM · 4/4'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('0.75×'));
+      await tester.pumpAndSettle();
+      expect(find.text('90 BPM · 4/4'), findsOneWidget);
+
+      // Collapse then expand by tapping collapsed summary text.
+      await tester.tap(find.byTooltip('Collapse strumming'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Strumming ·'), findsOneWidget);
+      await tester.tap(find.textContaining('Strumming ·'));
+      await tester.pumpAndSettle();
+      expect(find.text('90 BPM · 4/4'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Chord Diagrams supports global search across all 12 roots, constituent notes, Home button, and wide-screen 2-column layout',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: AppRoutes.chordDiagrams,
+        size: const Size(960, 720),
+      );
+
+      // Home button visible when cannot pop.
+      expect(find.byTooltip('Back to Songbook'), findsOneWidget);
+
+      // Constituent notes shown below default C chord diagram (C · E · G).
+      expect(find.text('C · E · G'), findsOneWidget);
+
+      // Global search across all roots: typing "Am7" while on root C finds & auto-selects Am7.
+      await tester.enterText(find.byType(TextField), 'Am7');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ChoiceChip, 'Am7'), findsOneWidget);
+      expect(find.byTooltip('Clear search'), findsOneWidget);
+
+      // Clear search restores C root variants.
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ChoiceChip, 'Cmaj7'), findsOneWidget);
+
+      // Switch to Detector tab on wide layout -> no overflow, both Open all & Mute all visible.
+      await tester.tap(find.text('Detector'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open all'), findsOneWidget);
+      expect(find.text('Mute all'), findsOneWidget);
     },
   );
 }

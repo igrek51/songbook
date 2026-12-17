@@ -289,9 +289,44 @@ class SongEditorScreen extends ConsumerStatefulWidget {
   ConsumerState<SongEditorScreen> createState() => _SongEditorScreenState();
 }
 
+enum _ValidationKind {
+  nestedOpenBracket,
+  unexpectedCloseBracket,
+  missingCloseBracket,
+  unknownChord,
+  formattingCleanup,
+}
+
+class _ValidationIssue {
+  const _ValidationIssue({
+    required this.kind,
+    required this.lineNumber,
+    required this.charOffset,
+    this.token,
+    this.canAutoFix = false,
+  });
+
+  final _ValidationKind kind;
+  final int lineNumber;
+  final int charOffset;
+  final String? token;
+  final bool canAutoFix;
+}
+
 class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   static const _uuid = Uuid();
   static const double _splitPreviewBreakpoint = 840;
+  static const String _newFolderSentinel = '__create_new_folder__';
+
+  static final RegExp _tabStartRegex = RegExp(
+    r'^\s*\{(?:section\s*:\s*tab|start_of_tab|sot)\}\s*$',
+    caseSensitive: false,
+  );
+  static final RegExp _tabEndRegex = RegExp(
+    r'^\s*\{(?:/section|end_of_tab|eot)\}\s*$',
+    caseSensitive: false,
+  );
+  static final RegExp _bracketGroupRegex = RegExp(r'\[([^\[\]]+)\]');
 
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _artistController = TextEditingController();
@@ -307,6 +342,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   final EditorUndoHistory _undoHistory = EditorUndoHistory();
   final LyricsCanvasController _previewController = LyricsCanvasController();
   final FocusNode _artistFocusNode = FocusNode();
+  final FocusNode _lyricsFocusNode = FocusNode();
 
   Timer? _typingUndoTimer;
   EditorBufferState _lastSettledBuffer = const EditorBufferState(text: '');
@@ -318,9 +354,11 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   String? _folder;
   DateTime? _driveModifiedTime;
   bool _showMobilePreview = false;
+  ChordsDisplayStyle? _previewStyleOverride;
   bool _initialized = false;
   bool _isDirty = false;
-  String? _validationError;
+  _ValidationIssue? _validationIssue;
+  List<String> _detectedChords = const [];
   Map<String, String> _savedFieldSnapshot = const {};
 
   Map<String, String> _captureFieldSnapshot() => {
@@ -334,6 +372,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     'language': _languageController.text,
     'capo': _capoController.text,
     'comment': _commentController.text,
+    'folder': _folder ?? '',
+    'notation': _notation.name,
   };
 
   bool _hasFieldChanges() {
@@ -361,9 +401,11 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   }
 
   void _markDirty() {
-    if (!_initialized || _isDirty) return;
-    if (!_hasFieldChanges()) return;
-    setState(() => _isDirty = true);
+    if (!_initialized) return;
+    final dirty = _hasFieldChanges();
+    if (mounted) {
+      setState(() => _isDirty = dirty);
+    }
   }
 
   void _loadSongIntoControllers(
@@ -496,17 +538,78 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     setState(() {});
   }
 
+  int _mapCursorOffset(String oldText, int oldOffset, String newText) {
+    if (newText.isEmpty) return 0;
+    final clamped = oldOffset.clamp(0, oldText.length);
+    final oldLines = oldText.split('\n');
+    final newLines = newText.split('\n');
+
+    var lineIdx = 0;
+    var lineStart = 0;
+    for (var i = 0; i < clamped; i++) {
+      if (oldText.codeUnitAt(i) == 10) {
+        lineIdx++;
+        lineStart = i + 1;
+      }
+    }
+    final col = clamped - lineStart;
+
+    final int targetLine;
+    if (oldLines.length == newLines.length) {
+      targetLine = lineIdx.clamp(0, newLines.length - 1);
+    } else if (oldLines.length <= 1 || newLines.length <= 1) {
+      targetLine = 0;
+    } else {
+      targetLine = ((lineIdx * (newLines.length - 1)) / (oldLines.length - 1))
+          .round()
+          .clamp(0, newLines.length - 1);
+    }
+
+    var newOffset = 0;
+    for (var i = 0; i < targetLine; i++) {
+      newOffset += newLines[i].length + 1;
+    }
+    newOffset += col.clamp(0, newLines[targetLine].length);
+    return newOffset.clamp(0, newText.length);
+  }
+
   void _applyTextTransform(String Function(String text) fn) {
     final current = _currentBuffer();
     final updated = fn(current.text);
     if (updated == current.text) return;
+    final mappedOffset = _mapCursorOffset(
+      current.text,
+      current.selectionStart,
+      updated,
+    );
     _applyBuffer(
       EditorBufferState(
         text: updated,
-        selectionStart: updated.length,
-        selectionEnd: updated.length,
+        selectionStart: mappedOffset,
+        selectionEnd: mappedOffset,
       ),
     );
+  }
+
+  void _insertChordAtCursor(String chord) {
+    final current = _currentBuffer();
+    final len = current.text.length;
+    final a = current.selectionStart.clamp(0, len);
+    final b = current.selectionEnd.clamp(0, len);
+    final start = a <= b ? a : b;
+    final end = a <= b ? b : a;
+    final insertion = '[$chord]';
+    final nextText =
+        '${current.text.substring(0, start)}$insertion${current.text.substring(end)}';
+    final nextOffset = start + insertion.length;
+    _applyBuffer(
+      EditorBufferState(
+        text: nextText,
+        selectionStart: nextOffset,
+        selectionEnd: nextOffset,
+      ),
+    );
+    _lyricsFocusNode.requestFocus();
   }
 
   void _onLyricsChanged() {
@@ -531,8 +634,233 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     if (mounted) setState(() {});
   }
 
+  List<String> _extractUniqueChords(String text) {
+    if (!text.contains('[')) return const [];
+    final model = const LyricsExtractor(trimWhitespaces: false).parseLyrics(
+      text,
+    );
+    ChordParser(_notation).parseAndFillChords(model);
+    return const UniqueChordsFinder()
+        .findUniqueChordNamesInLyrics(model)
+        .toList(growable: false);
+  }
+
+  _ValidationIssue? _analyzeValidation(String text) {
+    final lines = text.split('\n');
+    var inBracket = false;
+    var openBracketLine = 1;
+    var openBracketOffset = 0;
+    var openBracketSnippet = '[';
+    var inTab = false;
+    var lineStartOffset = 0;
+
+    for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+      final line = lines[lineIdx];
+      final lineNumber = lineIdx + 1;
+      if (_tabStartRegex.hasMatch(line)) {
+        inTab = true;
+        lineStartOffset += line.length + 1;
+        continue;
+      }
+      if (_tabEndRegex.hasMatch(line)) {
+        inTab = false;
+        lineStartOffset += line.length + 1;
+        continue;
+      }
+      if (!inTab) {
+        for (var i = 0; i < line.length; i++) {
+          final ch = line[i];
+          if (ch == '[') {
+            if (inBracket) {
+              return _ValidationIssue(
+                kind: _ValidationKind.nestedOpenBracket,
+                lineNumber: lineNumber,
+                charOffset: lineStartOffset + i,
+                token: '[',
+              );
+            }
+            inBracket = true;
+            openBracketLine = lineNumber;
+            openBracketOffset = lineStartOffset + i;
+            final endPreview = (i + 12).clamp(i, line.length);
+            openBracketSnippet = line.substring(i, endPreview).trim();
+          } else if (ch == ']') {
+            if (!inBracket) {
+              return _ValidationIssue(
+                kind: _ValidationKind.unexpectedCloseBracket,
+                lineNumber: lineNumber,
+                charOffset: lineStartOffset + i,
+                token: ']',
+              );
+            }
+            inBracket = false;
+          }
+        }
+      }
+      lineStartOffset += line.length + 1;
+    }
+
+    if (inBracket) {
+      return _ValidationIssue(
+        kind: _ValidationKind.missingCloseBracket,
+        lineNumber: openBracketLine,
+        charOffset: openBracketOffset,
+        token: openBracketSnippet,
+      );
+    }
+
+    final parser = ChordParser(_notation);
+    inTab = false;
+    lineStartOffset = 0;
+    for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+      final line = lines[lineIdx];
+      final lineNumber = lineIdx + 1;
+      if (_tabStartRegex.hasMatch(line)) {
+        inTab = true;
+        lineStartOffset += line.length + 1;
+        continue;
+      }
+      if (_tabEndRegex.hasMatch(line)) {
+        inTab = false;
+        lineStartOffset += line.length + 1;
+        continue;
+      }
+      if (!inTab) {
+        for (final match in _bracketGroupRegex.allMatches(line)) {
+          final group = match.group(1)!;
+          if (group.trim().isEmpty) continue;
+          final unknowns = <String>{};
+          parser.parseChordFragments(group, unknowns);
+          if (unknowns.isNotEmpty) {
+            return _ValidationIssue(
+              kind: _ValidationKind.unknownChord,
+              lineNumber: lineNumber,
+              charOffset: lineStartOffset + match.start,
+              token: unknowns.first,
+            );
+          }
+        }
+      }
+      lineStartOffset += line.length + 1;
+    }
+
+    final t = _transformer();
+    if (text.trim().isNotEmpty) {
+      final reformatted = t.reformatAndTrim(text);
+      if (text != reformatted) {
+        final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+        final rawLines = normalized.split('\n');
+        final cleanLines = reformatted.split('\n');
+        var diffLine = 1;
+        var diffOffset = 0;
+        var runningOffset = 0;
+        for (var i = 0; i < rawLines.length; i++) {
+          if (i >= cleanLines.length || rawLines[i] != cleanLines[i]) {
+            diffLine = i + 1;
+            diffOffset = runningOffset;
+            break;
+          }
+          runningOffset += rawLines[i].length + 1;
+        }
+        return _ValidationIssue(
+          kind: _ValidationKind.formattingCleanup,
+          lineNumber: diffLine,
+          charOffset: diffOffset,
+          canAutoFix: true,
+        );
+      }
+    }
+
+    return null;
+  }
+
+  String _validationIssueMessage(AppStrings s, _ValidationIssue issue) {
+    final line = issue.lineNumber;
+    final token = issue.token ?? '';
+    return switch (issue.kind) {
+      _ValidationKind.nestedOpenBracket => s.t(
+        'Line $line: Nested "[" before closing previous bracket.',
+        'Linia $line: Zagnieżdżony "[" przed zamknięciem poprzedniego nawiasu.',
+      ),
+      _ValidationKind.unexpectedCloseBracket => s.t(
+        'Line $line: Unexpected "]" without opening "[".',
+        'Linia $line: Nieoczekiwany "]" bez otwierającego "[".',
+      ),
+      _ValidationKind.missingCloseBracket => s.t(
+        'Line $line: Missing closing "]" near "$token".',
+        'Linia $line: Brak zamykającego "]" przy "$token".',
+      ),
+      _ValidationKind.unknownChord => s.t(
+        'Line $line: Unrecognized chord "$token" (${chordsNotationLabel(_notation, s)}).',
+        'Linia $line: Nierozpoznany chwyt "$token" (${chordsNotationLabel(_notation, s)}).',
+      ),
+      _ValidationKind.formattingCleanup => s.t(
+        'Line $line: Formatting can be cleaned up.',
+        'Linia $line: Można oczyścić formatowanie.',
+      ),
+    };
+  }
+
+  void _jumpToValidationIssue(_ValidationIssue issue) {
+    final textLen = _lyricsController.text.length;
+    final offset = issue.charOffset.clamp(0, textLen);
+    _lyricsFocusNode.requestFocus();
+    _lyricsController.selection = TextSelection.collapsed(offset: offset);
+  }
+
+  void _tryAutoFixValidation() {
+    final issue = _validationIssue;
+    if (issue == null) return;
+    final s = AppStrings.of(context);
+    if (!issue.canAutoFix) {
+      _jumpToValidationIssue(issue);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Manual edit needed on line ${issue.lineNumber}. Check brackets or chord spelling.',
+              'Wymagana ręczna poprawka w linii ${issue.lineNumber}. Sprawdź nawiasy lub pisownię chwytu.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    final before = _lyricsController.text;
+    final t = _transformer();
+    final cleaned = t.reformatAndTrim(t.reformatAndTrim(before));
+    if (cleaned != before) {
+      _applyTextTransform((_) => cleaned);
+    }
+    final remaining = _validationIssue;
+    if (remaining != null && !remaining.canAutoFix) {
+      _jumpToValidationIssue(remaining);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Manual bracket or chord edit still needed on line ${remaining.lineNumber}.',
+              'Nadal wymagana ręczna poprawka nawiasów lub chwytu w linii ${remaining.lineNumber}.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
   void _runValidation() {
-    _validationError = _transformer().quietValidate(_lyricsController.text);
+    final text = _lyricsController.text;
+    _validationIssue = _analyzeValidation(text);
+    _detectedChords = _extractUniqueChords(text);
+  }
+
+  void _toggleMobilePreview() {
+    final next = !_showMobilePreview;
+    if (next) {
+      FocusScope.of(context).unfocus();
+    }
+    setState(() => _showMobilePreview = next);
   }
 
   void _undo() {
@@ -769,11 +1097,18 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     if (!mounted || action == null || action == 'keep') return;
     if (action == 'discard') {
       setState(() => _isDirty = false);
-      if (context.canPop()) context.pop();
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(AppRoutes.customSongs);
+      }
       return;
     }
     if (action == 'save') {
-      await _saveSong(popOnSuccess: true);
+      final saved = await _saveSong(popOnSuccess: true);
+      if (saved && mounted && !context.canPop()) {
+        context.go(AppRoutes.customSongs);
+      }
     }
   }
 
@@ -1064,7 +1399,295 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     );
   }
 
+  Future<String?> _promptNewFolderName() async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => const _NewFolderDialog(),
+    );
+    final trimmed = result?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
+
+  List<String> _metadataSummaryParts(AppStrings s, LibraryState library) {
+    final parts = <String>[];
+    final key = _keyController.text.trim();
+    if (key.isNotEmpty) {
+      parts.add(s.t('Key: $key', 'Tonacja: $key'));
+    }
+    final tempo = _tempoController.text.trim();
+    if (tempo.isNotEmpty) {
+      parts.add('$tempo BPM');
+    }
+    final metre = _metreController.text.trim();
+    if (metre.isNotEmpty) {
+      parts.add(metre);
+    }
+    final capo = _capoController.text.trim();
+    if (capo.isNotEmpty) {
+      parts.add(s.t('Capo $capo', 'Kapo $capo'));
+    }
+    final strum = _strummingController.text.trim();
+    if (strum.isNotEmpty) {
+      parts.add(strum);
+    }
+    final lang = _languageController.text.trim();
+    if (lang.isNotEmpty) {
+      parts.add(lang.toUpperCase());
+    }
+    final folder = _folder?.trim();
+    if (folder != null && folder.isNotEmpty) {
+      parts.add(s.t('Folder: $folder', 'Folder: $folder'));
+    }
+    if (_notation != library.settings.chordsNotation) {
+      parts.add(chordsNotationLabel(_notation, s));
+    }
+    if (_commentController.text.trim().isNotEmpty) {
+      parts.add(s.t('Notes', 'Notatki'));
+    }
+    return parts;
+  }
+
+  Future<void> _showMetadataSheet() async {
+    final s = AppStrings.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, sheetSetState) {
+          final folders = ref
+              .read(libraryControllerProvider.notifier)
+              .getAllCustomFolders();
+          final viewInsets = MediaQuery.viewInsetsOf(sheetContext);
+          return Padding(
+            padding: EdgeInsets.only(bottom: viewInsets.bottom),
+            child: SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.t('Song metadata', 'Metadane piosenki'),
+                            style: Theme.of(sheetContext).textTheme.titleLarge,
+                          ),
+                        ),
+                        FilledButton.tonal(
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          child: Text(s.doneLabel),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _keyController,
+                            decoration: InputDecoration(
+                              labelText: s.t('Key', 'Tonacja'),
+                              hintText: 'Am',
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _tempoController,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: s.t('Tempo (BPM)', 'Tempo (BPM)'),
+                              hintText: '120',
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _metreController,
+                            decoration: InputDecoration(
+                              labelText: s.t('Metre', 'Metrum'),
+                              hintText: '4/4',
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _capoController,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: s.t('Capo', 'Kapodaster'),
+                              hintText: '0',
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _languageController,
+                            decoration: InputDecoration(
+                              labelText: s.t('Language', 'Język'),
+                              hintText: s.t('en', 'pl'),
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _strummingController,
+                      decoration: InputDecoration(
+                        labelText: s.t('Strumming pattern', 'Schemat bicia'),
+                        hintText: 'D - DU - UDU',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey<String>(
+                        'folder_${_folder ?? ''}_${folders.length}',
+                      ),
+                      initialValue: folders.contains(_folder) ? _folder : null,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: s.t('Folder', 'Folder'),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text(s.t('Unfiled', 'Bez folderu')),
+                        ),
+                        for (final f in folders)
+                          DropdownMenuItem<String?>(value: f, child: Text(f)),
+                        DropdownMenuItem<String?>(
+                          value: _newFolderSentinel,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.create_new_folder_outlined,
+                                size: 18,
+                                color: Theme.of(sheetContext)
+                                    .colorScheme
+                                    .primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                s.t('+ New folder', '+ Nowy folder'),
+                                style: TextStyle(
+                                  color: Theme.of(sheetContext)
+                                      .colorScheme
+                                      .primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) async {
+                        if (v == _newFolderSentinel) {
+                          final created = await _promptNewFolderName();
+                          if (created == null || !mounted) {
+                            sheetSetState(() {});
+                            return;
+                          }
+                          await ref
+                              .read(libraryControllerProvider.notifier)
+                              .createFolder(created);
+                          if (!mounted) return;
+                          setState(() {
+                            _folder = created;
+                            _isDirty = _hasFieldChanges();
+                          });
+                          sheetSetState(() {});
+                          return;
+                        }
+                        setState(() {
+                          _folder = v;
+                          _isDirty = _hasFieldChanges();
+                        });
+                        sheetSetState(() {});
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<ChordsNotation>(
+                      initialValue: _notation,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: s.t('Chord notation', 'Notacja chwytów'),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        for (final n in ChordsNotation.values)
+                          DropdownMenuItem(
+                            value: n,
+                            child: Text(chordsNotationLabel(n, s)),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() {
+                            _notation = v;
+                            _isDirty = _hasFieldChanges();
+                            _runValidation();
+                          });
+                          sheetSetState(() {});
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _commentController,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: s.t(
+                          'Notes / comment',
+                          'Notatki / komentarz',
+                        ),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted) {
+      setState(() => _isDirty = _hasFieldChanges());
+    }
+  }
+
   Future<void> _showAiHelperSheet() async {
+    final s = AppStrings.of(context);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1075,8 +1698,28 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         currentLyrics: _lyricsController.text,
         notation: _notation,
         forceSharps: ref.read(libraryControllerProvider).settings.forceSharpNotes,
-        onApplyFormatted: (formatted) {
+        onApplyFormatted: (formatted, {warning, showUndo = false}) {
           _applyTextTransform((_) => formatted);
+          if (!mounted) return;
+          if (showUndo || warning != null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  warning ??
+                      s.t(
+                        'Applied Gemini formatting.',
+                        'Zastosowano formatowanie Gemini.',
+                      ),
+                ),
+                action: showUndo
+                    ? SnackBarAction(
+                        label: s.t('Undo', 'Cofnij'),
+                        onPressed: _undo,
+                      )
+                    : null,
+              ),
+            );
+          }
         },
       ),
     );
@@ -1098,6 +1741,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _titleController.dispose();
     _artistController.dispose();
     _artistFocusNode.dispose();
+    _lyricsFocusNode.dispose();
     _lyricsController.dispose();
     _keyController.dispose();
     _tempoController.dispose();
@@ -1133,17 +1777,25 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _initFromLibrary(library);
     if (!_initialized) {
       return Scaffold(
-        appBar: AppBar(title: Text(s.t('Edit Song', 'Edytuj piosenkę'))),
+        appBar: AppBar(
+          leading: context.canPop()
+              ? null
+              : IconButton(
+                  tooltip: s.t('Back to My Songs', 'Wróć do Własnych'),
+                  icon: const Icon(Icons.home_outlined),
+                  onPressed: () => context.go(AppRoutes.customSongs),
+                ),
+          title: Text(s.t('Edit Song', 'Edytuj piosenkę')),
+        ),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
 
     final width = MediaQuery.sizeOf(context).width;
     final isSplitDesktop = width >= _splitPreviewBreakpoint;
-    final folders = ref
-        .read(libraryControllerProvider.notifier)
-        .getAllCustomFolders();
     final colorScheme = Theme.of(context).colorScheme;
+    final metadataParts = _metadataSummaryParts(s, library);
+    final issue = _validationIssue;
 
     final editorPane = Column(
       children: [
@@ -1249,276 +1901,262 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
             ],
           ),
         ),
-        ExpansionTile(
-          dense: true,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-          title: Text(
-            s.t(
-              'Metadata (Key, Tempo, Strumming, Folder)',
-              'Metadane (Tonacja, Tempo, Bicie, Folder)',
-            ),
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                SizedBox(
-                  width: 196,
-                  child: DropdownButtonFormField<ChordsNotation>(
-                    initialValue: _notation,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: s.t('Notation', 'Notacja'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: [
-                      for (final n in ChordsNotation.values)
-                        DropdownMenuItem(
-                          value: n,
-                          child: Text(chordsNotationLabel(n, s)),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() {
-                          _notation = v;
-                          _isDirty = true;
-                          _runValidation();
-                        });
-                      }
-                    },
-                  ),
-                ),
-                SizedBox(
-                  width: 160,
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: folders.contains(_folder) ? _folder : null,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: s.t('Folder', 'Folder'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: [
-                      DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text(s.t('Unfiled', 'Bez folderu')),
-                      ),
-                      for (final f in folders)
-                        DropdownMenuItem<String?>(value: f, child: Text(f)),
-                    ],
-                    onChanged: (v) => setState(() {
-                      _folder = v;
-                      _isDirty = true;
-                    }),
-                  ),
-                ),
-                SizedBox(
-                  width: 90,
-                  child: TextField(
-                    controller: _keyController,
-                    decoration: InputDecoration(
-                      labelText: s.t('Key', 'Tonacja'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 100,
-                  child: TextField(
-                    controller: _tempoController,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: s.t('BPM', 'BPM'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 85,
-                  child: TextField(
-                    controller: _metreController,
-                    decoration: InputDecoration(
-                      labelText: s.t('Metre', 'Metrum'),
-                      hintText: '4/4',
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 85,
-                  child: TextField(
-                    controller: _capoController,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: s.t('Capo', 'Kapodaster'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 90,
-                  child: TextField(
-                    controller: _languageController,
-                    decoration: InputDecoration(
-                      labelText: s.t('Lang', 'Język'),
-                      hintText: s.t('en', 'pl'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 190,
-                  child: TextField(
-                    controller: _strummingController,
-                    decoration: InputDecoration(
-                      labelText: s.t('Strumming', 'Bicie'),
-                      hintText: 'D - DU - UDU',
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 220,
-                  child: TextField(
-                    controller: _commentController,
-                    decoration: InputDecoration(
-                      labelText: s.t('Notes / comment', 'Notatki / komentarz'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        const Divider(height: 1),
-        // Compact quick action bar
-        Material(
-          color: colorScheme.surfaceContainerLow,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        InkWell(
+          onTap: () => unawaited(_showMetadataSheet()),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             child: Row(
               children: [
-                ActionChip(
-                  label: const Text('[ ]'),
-                  tooltip: s.t(
-                    'Wrap selection or insert chord brackets',
-                    'Owiń zaznaczenie lub wstaw nawiasy chwytu',
-                  ),
-                  onPressed: () =>
-                      _applyBuffer(_transformer().wrapChord(_currentBuffer())),
+                Icon(
+                  Icons.tune,
+                  size: 16,
+                  color: metadataParts.isNotEmpty
+                      ? colorScheme.primary
+                      : colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: s.t('Undo', 'Cofnij'),
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.undo, size: 20),
-                  onPressed: _undoHistory.canUndo ? _undo : null,
-                ),
-                IconButton(
-                  tooltip: s.t('Redo', 'Ponów'),
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.redo, size: 20),
-                  onPressed: _undoHistory.canRedo ? _redo : null,
-                ),
-                const SizedBox(width: 4),
-                ActionChip(
-                  avatar: const Icon(Icons.auto_fix_high, size: 16),
-                  label: Text(s.t('Detect & Inline', 'Wykryj i wstaw')),
-                  onPressed: () => _applyTextTransform(
-                    _transformer().detectAndMoveChordsAboveToInline,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    metadataParts.isNotEmpty
+                        ? metadataParts.join(' · ')
+                        : s.t(
+                            'Add key, tempo, strumming, folder...',
+                            'Dodaj tonację, tempo, bicie, folder...',
+                          ),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: metadataParts.isNotEmpty
+                          ? colorScheme.onSurface
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.table_rows_outlined, size: 16),
-                  label: Text(s.t('+ Tab', '+ Tab')),
-                  onPressed: () => _applyBuffer(
-                    _transformer().insertTabSection(_currentBuffer()),
+                const SizedBox(width: 8),
+                Text(
+                  s.editLabel,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.handyman_outlined, size: 16),
-                  label: Text(s.t('Tools', 'Narzędzia')),
-                  onPressed: () => unawaited(_showChordToolsSheet()),
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  label: const Text('['),
-                  tooltip: s.t(
-                    'Insert opening or closing chord bracket',
-                    'Wstaw otwierający lub zamykający nawias chwytu',
-                  ),
-                  onPressed: () => _applyBuffer(
-                    _transformer().addChordSplitter(_currentBuffer()),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: s.t('Cursor left', 'Kursor w lewo'),
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.chevron_left, size: 20),
-                  onPressed: () => _moveCursor(-1),
-                ),
-                IconButton(
-                  tooltip: s.t('Cursor right', 'Kursor w prawo'),
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.chevron_right, size: 20),
-                  onPressed: () => _moveCursor(1),
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.auto_awesome, size: 16),
-                  label: Text(s.t('AI Helper', 'Asystent AI')),
-                  onPressed: () => unawaited(_showAiHelperSheet()),
+                Icon(
+                  Icons.chevron_right,
+                  size: 16,
+                  color: colorScheme.primary,
                 ),
               ],
             ),
           ),
         ),
-        if (_validationError != null)
+        const Divider(height: 1),
+        // Compact quick action bar with right-edge scroll fade
+        Material(
+          color: colorScheme.surfaceContainerLow,
+          child: Stack(
+            children: [
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(8, 4, 24, 4),
+                child: Row(
+                  children: [
+                    ActionChip(
+                      label: const Text('[ ]'),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: s.t(
+                        'Wrap selection or insert chord brackets',
+                        'Owiń zaznaczenie lub wstaw nawiasy chwytu',
+                      ),
+                      onPressed: () => _applyBuffer(
+                        _transformer().wrapChord(_currentBuffer()),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: s.t('Undo', 'Cofnij'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.undo, size: 20),
+                      onPressed: _undoHistory.canUndo ? _undo : null,
+                    ),
+                    IconButton(
+                      tooltip: s.t('Redo', 'Ponów'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.redo, size: 20),
+                      onPressed: _undoHistory.canRedo ? _redo : null,
+                    ),
+                    const SizedBox(width: 4),
+                    ActionChip(
+                      avatar: const Icon(Icons.auto_fix_high, size: 16),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(s.t('Detect & Inline', 'Wykryj i wstaw')),
+                      onPressed: () => _applyTextTransform(
+                        _transformer().detectAndMoveChordsAboveToInline,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    ActionChip(
+                      avatar: const Icon(Icons.handyman_outlined, size: 16),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(s.t('Tools', 'Narzędzia')),
+                      onPressed: () => unawaited(_showChordToolsSheet()),
+                    ),
+                    const SizedBox(width: 6),
+                    ActionChip(
+                      avatar: const Icon(Icons.auto_awesome, size: 16),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(s.t('AI Helper', 'Asystent AI')),
+                      onPressed: () => unawaited(_showAiHelperSheet()),
+                    ),
+                    const SizedBox(width: 6),
+                    ActionChip(
+                      avatar: const Icon(Icons.table_rows_outlined, size: 16),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(s.t('+ Tab', '+ Tab')),
+                      onPressed: () => _applyBuffer(
+                        _transformer().insertTabSection(_currentBuffer()),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    ActionChip(
+                      label: const Text('['),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: s.t(
+                        'Insert opening or closing chord bracket',
+                        'Wstaw otwierający lub zamykający nawias chwytu',
+                      ),
+                      onPressed: () => _applyBuffer(
+                        _transformer().addChordSplitter(_currentBuffer()),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: s.t('Cursor left', 'Kursor w lewo'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.chevron_left, size: 20),
+                      onPressed: () => _moveCursor(-1),
+                    ),
+                    IconButton(
+                      tooltip: s.t('Cursor right', 'Kursor w prawo'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.chevron_right, size: 20),
+                      onPressed: () => _moveCursor(1),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                top: 0,
+                right: 0,
+                bottom: 0,
+                width: 24,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          colorScheme.surfaceContainerLow.withValues(alpha: 0),
+                          colorScheme.surfaceContainerLow,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_detectedChords.isNotEmpty) ...[
+          const Divider(height: 1),
           Material(
-            color: colorScheme.errorContainer.withValues(alpha: 0.45),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            color: colorScheme.surfaceContainerLowest,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               child: Row(
                 children: [
                   Icon(
-                    Icons.warning_amber_rounded,
-                    size: 18,
-                    color: colorScheme.error,
+                    Icons.music_note,
+                    size: 14,
+                    color: colorScheme.onSurfaceVariant,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _validationError!,
-                      style: Theme.of(context).textTheme.bodySmall,
+                  const SizedBox(width: 6),
+                  for (final chord in _detectedChords) ...[
+                    ActionChip(
+                      visualDensity: const VisualDensity(
+                        horizontal: -3,
+                        vertical: -4,
+                      ),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      label: Text(
+                        '[$chord]',
+                        style: const TextStyle(
+                          fontFamily: 'RobotoMono',
+                          fontSize: 12,
+                        ),
+                      ),
+                      tooltip: s.t(
+                        'Insert [$chord] at cursor',
+                        'Wstaw [$chord] przy kursorze',
+                      ),
+                      onPressed: () => _insertChordAtCursor(chord),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      final t = _transformer();
-                      _applyTextTransform(
-                        (text) => t.reformatAndTrim(t.reformatAndTrim(text)),
-                      );
-                    },
-                    child: Text(s.t('Fix', 'Napraw')),
-                  ),
+                    const SizedBox(width: 4),
+                  ],
                 ],
+              ),
+            ),
+          ),
+        ],
+        if (issue != null)
+          Material(
+            color: colorScheme.errorContainer.withValues(alpha: 0.45),
+            child: InkWell(
+              onTap: () => _jumpToValidationIssue(issue),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: colorScheme.error,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _validationIssueMessage(s, issue),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    if (issue.canAutoFix)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: _tryAutoFixValidation,
+                        child: Text(s.t('Fix', 'Napraw')),
+                      )
+                    else
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: _tryAutoFixValidation,
+                        child: Text(
+                          s.t(
+                            'Line ${issue.lineNumber}',
+                            'Linia ${issue.lineNumber}',
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1528,6 +2166,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
             padding: const EdgeInsets.all(12),
             child: TextField(
               controller: _lyricsController,
+              focusNode: _lyricsFocusNode,
               maxLines: null,
               expands: true,
               textAlignVertical: TextAlignVertical.top,
@@ -1549,18 +2188,116 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       ],
     );
 
-    final previewPane = LyricsCanvasWidget(
-      controller: _previewController,
-      rawContent: _lyricsController.text,
-      sourceNotation: _notation,
-      targetNotation: library.settings.chordsNotation,
-      displayStyle: library.settings.chordsDisplayStyle,
-      fontFamily: library.settings.fontFamily,
-      fontSize: library.settings.fontSize,
-      transposition: 0,
-      forceSharps: library.settings.forceSharpNotes,
-      horizontalScroll: library.settings.horizontalScroll,
-      showEyeFocus: false,
+    final effectivePreviewStyle =
+        _previewStyleOverride ?? library.settings.chordsDisplayStyle;
+    final previewTitle = _titleController.text.trim();
+    final previewArtist = _artistController.text.trim();
+
+    final previewPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: colorScheme.surfaceContainerLow,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        previewTitle.isNotEmpty
+                            ? (previewArtist.isNotEmpty
+                                  ? '$previewTitle · $previewArtist'
+                                  : previewTitle)
+                            : s.t('Untitled song', 'Bez tytułu'),
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: previewTitle.isNotEmpty
+                              ? colorScheme.onSurface
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final style in const [
+                        ChordsDisplayStyle.chordsAbove,
+                        ChordsDisplayStyle.chordsInline,
+                        ChordsDisplayStyle.lyricsOnly,
+                      ]) ...[
+                        ChoiceChip(
+                          visualDensity: const VisualDensity(
+                            horizontal: -2,
+                            vertical: -3,
+                          ),
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          label: Text(displayStyleLabel(style, s)),
+                          selected: effectivePreviewStyle == style,
+                          onSelected: (_) => setState(
+                            () => _previewStyleOverride = style,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: _lyricsController.text.trim().isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.music_note_outlined,
+                          size: 40,
+                          color: colorScheme.outline,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          s.t(
+                            'Live preview will appear here as you type lyrics and [chords]',
+                            'Podgląd na żywo pojawi się tutaj podczas pisania tekstu i [chwytów]',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : LyricsCanvasWidget(
+                  controller: _previewController,
+                  rawContent: _lyricsController.text,
+                  sourceNotation: _notation,
+                  targetNotation: library.settings.chordsNotation,
+                  displayStyle: effectivePreviewStyle,
+                  fontFamily: library.settings.fontFamily,
+                  fontSize: library.settings.fontSize,
+                  transposition: 0,
+                  forceSharps: library.settings.forceSharpNotes,
+                  horizontalScroll: library.settings.horizontalScroll,
+                  showEyeFocus: false,
+                ),
+        ),
+      ],
     );
 
     return PopScope(
@@ -1576,9 +2313,42 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               unawaited(_saveSong(popOnSuccess: false)),
           const SingleActivator(LogicalKeyboardKey.keyS, meta: true): () =>
               unawaited(_saveSong(popOnSuccess: false)),
+          const SingleActivator(LogicalKeyboardKey.keyZ, control: true): _undo,
+          const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): _undo,
+          const SingleActivator(
+            LogicalKeyboardKey.keyZ,
+            control: true,
+            shift: true,
+          ): _redo,
+          const SingleActivator(
+            LogicalKeyboardKey.keyZ,
+            meta: true,
+            shift: true,
+          ): _redo,
+          const SingleActivator(LogicalKeyboardKey.keyY, control: true): _redo,
+          const SingleActivator(LogicalKeyboardKey.keyY, meta: true): _redo,
+          if (!isSplitDesktop) ...{
+            const SingleActivator(LogicalKeyboardKey.keyP, control: true):
+                _toggleMobilePreview,
+            const SingleActivator(LogicalKeyboardKey.keyP, meta: true):
+                _toggleMobilePreview,
+          },
         },
         child: Scaffold(
           appBar: AppBar(
+            leading: context.canPop()
+                ? null
+                : IconButton(
+                    tooltip: s.t('Back to My Songs', 'Wróć do Własnych'),
+                    icon: const Icon(Icons.home_outlined),
+                    onPressed: () {
+                      if (_isDirty) {
+                        unawaited(_handleBackWithUnsavedChanges());
+                      } else {
+                        context.go(AppRoutes.customSongs);
+                      }
+                    },
+                  ),
             title: Text(
               _editingSong == null
                   ? (_isDirty
@@ -1588,64 +2358,78 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                         ? s.t('Edit Song *', 'Edytuj piosenkę *')
                         : s.t('Edit Song', 'Edytuj piosenkę')),
             ),
-        actions: [
-          if (!isSplitDesktop)
-            IconButton(
-              tooltip: _showMobilePreview
-                  ? s.t('Back to editor', 'Powrót do edytora')
-                  : s.t('Live preview', 'Podgląd na żywo'),
-              icon: Icon(
-                _showMobilePreview ? Icons.edit_outlined : Icons.visibility_outlined,
-              ),
-              onPressed: () =>
-                  setState(() => _showMobilePreview = !_showMobilePreview),
-            ),
-          if (_editingSong != null && !widget.isDriveLiveEdit)
-            IconButton(
-              tooltip: s.t('Propose to catalog', 'Zaproponuj do katalogu'),
-              icon: const Icon(Icons.publish_outlined),
-              onPressed: () {
-                final draft = _buildCurrentDraftSong();
-                unawaited(showProposeSongDialog(context, ref, draft));
-              },
-            ),
-          if (_editingSong != null && !widget.isDriveLiveEdit)
-            IconButton(
-              tooltip: s.t('Version history', 'Historia wersji'),
-              icon: const Icon(Icons.history),
-              onPressed: () async {
-                final restored = await showVersionHistorySheet(
-                  context,
-                  ref,
-                  _editingSong!,
-                );
-                if (restored != null && mounted) {
-                  setState(() {
-                    _loadSongIntoControllers(
-                      restored,
-                      ref.read(libraryControllerProvider).settings.chordsNotation,
+            actions: [
+              if (!isSplitDesktop)
+                IconButton(
+                  tooltip: _showMobilePreview
+                      ? s.t('Back to editor', 'Powrót do edytora')
+                      : s.t('Live preview', 'Podgląd na żywo'),
+                  icon: Icon(
+                    _showMobilePreview
+                        ? Icons.edit_outlined
+                        : Icons.visibility_outlined,
+                  ),
+                  onPressed: _toggleMobilePreview,
+                ),
+              if (_editingSong != null && !widget.isDriveLiveEdit)
+                IconButton(
+                  tooltip: s.t('Propose to catalog', 'Zaproponuj do katalogu'),
+                  icon: const Icon(Icons.publish_outlined),
+                  onPressed: () {
+                    final draft = _buildCurrentDraftSong();
+                    unawaited(showProposeSongDialog(context, ref, draft));
+                  },
+                ),
+              if (_editingSong != null && !widget.isDriveLiveEdit)
+                IconButton(
+                  tooltip: s.t('Version history', 'Historia wersji'),
+                  icon: const Icon(Icons.history),
+                  onPressed: () async {
+                    final restored = await showVersionHistorySheet(
+                      context,
+                      ref,
+                      _editingSong!,
                     );
-                  });
-                }
-              },
-            ),
-          IconButton(
-            tooltip: s.t(
-              'Chord format guide',
-              'Poradnik formatowania chwytów',
-            ),
-            icon: const Icon(Icons.school_outlined),
-            onPressed: () => unawaited(context.push(AppRoutes.editorTutorial)),
+                    if (restored != null && mounted) {
+                      setState(() {
+                        _loadSongIntoControllers(
+                          restored,
+                          ref
+                              .read(libraryControllerProvider)
+                              .settings
+                              .chordsNotation,
+                        );
+                      });
+                    }
+                  },
+                ),
+              IconButton(
+                tooltip: s.t(
+                  'Chord format guide',
+                  'Poradnik formatowania chwytów',
+                ),
+                icon: const Icon(Icons.school_outlined),
+                onPressed: () =>
+                    unawaited(context.push(AppRoutes.editorTutorial)),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: const Color(0xFF1564C0),
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  onPressed: () => unawaited(_saveSong()),
+                  child: Text(
+                    s.saveLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton(
-              onPressed: () => unawaited(_saveSong()),
-              child: Text(s.saveLabel),
-            ),
-          ),
-        ],
-      ),
           body: isSplitDesktop
               ? Row(
                   children: [
@@ -1657,6 +2441,50 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               : (_showMobilePreview ? previewPane : editorPane),
         ),
       ),
+    );
+  }
+}
+
+class _NewFolderDialog extends StatefulWidget {
+  const _NewFolderDialog();
+
+  @override
+  State<_NewFolderDialog> createState() => _NewFolderDialogState();
+}
+
+class _NewFolderDialogState extends State<_NewFolderDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    return AlertDialog(
+      title: Text(s.t('New folder', 'Nowy folder')),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(
+          labelText: s.t('Folder name', 'Nazwa folderu'),
+          border: const OutlineInputBorder(),
+        ),
+        onSubmitted: (v) => Navigator.of(context).pop(v),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.cancelLabel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(s.createLabel),
+        ),
+      ],
     );
   }
 }
@@ -1700,7 +2528,8 @@ class _AiHelperSheet extends ConsumerStatefulWidget {
   final String currentLyrics;
   final ChordsNotation notation;
   final bool forceSharps;
-  final ValueChanged<String> onApplyFormatted;
+  final void Function(String formatted, {String? warning, bool showUndo})
+  onApplyFormatted;
 
   @override
   ConsumerState<_AiHelperSheet> createState() => _AiHelperSheetState();
@@ -1710,13 +2539,20 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
   final TextEditingController _pasteResultController = TextEditingController();
   final TextEditingController _apiKeyController = TextEditingController();
   bool _callingGemini = false;
+  bool _obscureApiKey = true;
   String? _statusMessage;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
+    _pasteResultController.addListener(_onInputChanged);
+    _apiKeyController.addListener(_onInputChanged);
     unawaited(_loadSavedKey());
+  }
+
+  void _onInputChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadSavedKey() async {
@@ -1724,6 +2560,28 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
     if (saved != null && mounted) {
       _apiKeyController.text = saved;
     }
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    final s = AppStrings.of(context);
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final pasted = data?.text ?? '';
+    if (pasted.trim().isEmpty) {
+      setState(() {
+        _statusMessage = s.t('Clipboard is empty.', 'Schowek jest pusty.');
+        _errorMessage = null;
+      });
+      return;
+    }
+    _pasteResultController.text = pasted;
+    setState(() {
+      _statusMessage = s.t(
+        'Pasted from clipboard.',
+        'Wklejono ze schowka.',
+      );
+      _errorMessage = null;
+    });
   }
 
   Future<void> _runGemini() async {
@@ -1743,17 +2601,12 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
         forceSharpNotes: widget.forceSharps,
       );
       if (!mounted) return;
-      final s = AppStrings.of(context);
-      widget.onApplyFormatted(result.formatted);
-      setState(() {
-        _callingGemini = false;
-        _statusMessage =
-            result.validationWarning ??
-            s.t(
-              'Formatted and applied cleanly.',
-              'Sformatowano i zastosowano.',
-            );
-      });
+      widget.onApplyFormatted(
+        result.formatted,
+        warning: result.validationWarning,
+        showUndo: true,
+      );
+      Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1765,6 +2618,8 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
 
   @override
   void dispose() {
+    _pasteResultController.removeListener(_onInputChanged);
+    _apiKeyController.removeListener(_onInputChanged);
     _pasteResultController.dispose();
     _apiKeyController.dispose();
     super.dispose();
@@ -1782,182 +2637,253 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
     final viewInsets = MediaQuery.viewInsetsOf(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final hasPastedText = _pasteResultController.text.trim().isNotEmpty;
 
     return DefaultTabController(
       length: 2,
-      child: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + viewInsets.bottom),
-          child: SizedBox(
-            height: 460,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  s.t('AI Chord Helper', 'Asystent chwytów AI'),
-                  style: theme.textTheme.titleLarge,
-                ),
-                const SizedBox(height: 6),
-                TabBar(
-                  tabs: [
-                    Tab(
-                      text: s.t(
-                        'Smart Prompt (Free)',
-                        'Gotowy prompt (darmowy)',
+      child: Padding(
+        padding: EdgeInsets.only(bottom: viewInsets.bottom),
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: viewInsets.bottom > 0 ? 0.92 : 0.72,
+          minChildSize: 0.45,
+          maxChildSize: 0.94,
+          builder: (sheetContext, _) => SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.t('AI Chord Helper', 'Asystent chwytów AI'),
+                    style: theme.textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  TabBar(
+                    tabs: [
+                      Tab(
+                        text: s.t(
+                          'Smart Prompt (Free)',
+                          'Gotowy prompt (darmowy)',
+                        ),
                       ),
-                    ),
-                    Tab(
-                      text: s.t(
-                        'Gemini API (BYOK)',
-                        'API Gemini (własny klucz)',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: TabBarView(
-                    children: [
-                      // Mode 1: Zero-config Smart Prompt Builder
-                      ListView(
-                        children: [
-                          Text(
-                            s.t(
-                              'Copy this ready-made prompt into Gemini, ChatGPT, or Claude, then paste the formatted output below.',
-                              'Skopiuj gotowy prompt do Gemini, ChatGPT lub Claude, a następnie wklej sformatowany wynik poniżej.',
-                            ),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          FilledButton.tonalIcon(
-                            onPressed: () {
-                              unawaited(
-                                Clipboard.setData(ClipboardData(text: prompt)),
-                              );
-                              setState(
-                                () => _statusMessage = s.t(
-                                  'Prompt copied to clipboard.',
-                                  'Skopiowano prompt do schowka.',
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.copy, size: 18),
-                            label: Text(
-                              s.t(
-                                'Copy formatting prompt',
-                                'Kopiuj prompt formatujący',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _pasteResultController,
-                            maxLines: 6,
-                            decoration: InputDecoration(
-                              labelText: s.t(
-                                'Paste AI result here',
-                                'Wklej tutaj wynik z AI',
-                              ),
-                              border: const OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          FilledButton.icon(
-                            onPressed: () {
-                              final raw = _pasteResultController.text;
-                              if (raw.trim().isEmpty) return;
-                              final res = AiChordHelper.sanitizeAndValidate(
-                                raw,
-                                notation: widget.notation,
-                                forceSharpNotes: widget.forceSharps,
-                              );
-                              widget.onApplyFormatted(res.formatted);
-                              Navigator.of(context).pop();
-                            },
-                            icon: const Icon(Icons.check),
-                            label: Text(
-                              s.t('Apply & validate', 'Zastosuj i sprawdź'),
-                            ),
-                          ),
-                        ],
-                      ),
-                      // Mode 2: Optional Bring-Your-Own-Key Gemini API
-                      ListView(
-                        children: [
-                          Text(
-                            s.t(
-                              'Use your own free Google AI Studio API key. Stored only on this device and sent directly to Google Gemini, never to Songbook servers.',
-                              'Użyj własnego darmowego klucza API Google AI Studio. Jest zapisywany wyłącznie na tym urządzeniu i wysyłany bezpośrednio do Google Gemini, nigdy na serwery Songbook.',
-                            ),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _apiKeyController,
-                            obscureText: true,
-                            decoration: InputDecoration(
-                              labelText: s.t(
-                                'Google AI Studio API key',
-                                'Klucz API Google AI Studio',
-                              ),
-                              border: const OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          FilledButton.icon(
-                            onPressed: _callingGemini ? null : _runGemini,
-                            icon: _callingGemini
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.auto_awesome),
-                            label: Text(
-                              _callingGemini
-                                  ? s.t(
-                                      'Formatting with Gemini...',
-                                      'Formatowanie w Gemini...',
-                                    )
-                                  : s.t(
-                                      'Format with Gemini',
-                                      'Formatuj z Gemini',
-                                    ),
-                            ),
-                          ),
-                        ],
+                      Tab(
+                        text: s.t(
+                          'Gemini API (BYOK)',
+                          'API Gemini (własny klucz)',
+                        ),
                       ),
                     ],
                   ),
-                ),
-                if (_statusMessage != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      _statusMessage!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.primary,
-                      ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        // Mode 1: Zero-config Smart Prompt Builder
+                        ListView(
+                          children: [
+                            Text(
+                              s.t(
+                                'Copy this ready-made prompt into Gemini, ChatGPT, or Claude, then paste the formatted output below.',
+                                'Skopiuj gotowy prompt do Gemini, ChatGPT lub Claude, a następnie wklej sformatowany wynik poniżej.',
+                              ),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: () {
+                                      unawaited(
+                                        Clipboard.setData(
+                                          ClipboardData(text: prompt),
+                                        ),
+                                      );
+                                      setState(
+                                        () => _statusMessage = s.t(
+                                          'Prompt copied to clipboard.',
+                                          'Skopiowano prompt do schowka.',
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.copy, size: 18),
+                                    label: Text(
+                                      s.t(
+                                        'Copy prompt',
+                                        'Kopiuj prompt',
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                OutlinedButton.icon(
+                                  onPressed: () =>
+                                      unawaited(_pasteFromClipboard()),
+                                  icon: const Icon(
+                                    Icons.content_paste,
+                                    size: 18,
+                                  ),
+                                  label: Text(s.t('Paste', 'Wklej')),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _pasteResultController,
+                              maxLines: 6,
+                              decoration: InputDecoration(
+                                labelText: s.t(
+                                  'Paste AI result here',
+                                  'Wklej tutaj wynik z AI',
+                                ),
+                                border: const OutlineInputBorder(),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            FilledButton.icon(
+                              onPressed: hasPastedText
+                                  ? () {
+                                      final raw = _pasteResultController.text;
+                                      final res =
+                                          AiChordHelper.sanitizeAndValidate(
+                                            raw,
+                                            notation: widget.notation,
+                                            forceSharpNotes: widget.forceSharps,
+                                          );
+                                      widget.onApplyFormatted(
+                                        res.formatted,
+                                        warning: res.validationWarning,
+                                      );
+                                      Navigator.of(context).pop();
+                                    }
+                                  : null,
+                              icon: const Icon(Icons.check),
+                              label: Text(
+                                s.t('Apply & validate', 'Zastosuj i sprawdź'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        // Mode 2: Optional Bring-Your-Own-Key Gemini API
+                        ListView(
+                          children: [
+                            Text(
+                              s.t(
+                                'Use your own free Google AI Studio API key. Stored only on this device and sent directly to Google Gemini, never to Songbook servers.',
+                                'Użyj własnego darmowego klucza API Google AI Studio. Jest zapisywany wyłącznie na tym urządzeniu i wysyłany bezpośrednio do Google Gemini, nigdy na serwery Songbook.',
+                              ),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _apiKeyController,
+                              obscureText: _obscureApiKey,
+                              decoration: InputDecoration(
+                                labelText: s.t(
+                                  'Google AI Studio API key',
+                                  'Klucz API Google AI Studio',
+                                ),
+                                helperText: s.t(
+                                  'Get a free key at aistudio.google.com',
+                                  'Darmowy klucz uzyskasz na aistudio.google.com',
+                                ),
+                                border: const OutlineInputBorder(),
+                                isDense: true,
+                                suffixIcon: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: _obscureApiKey
+                                          ? s.t('Show API key', 'Pokaż klucz')
+                                          : s.t('Hide API key', 'Ukryj klucz'),
+                                      icon: Icon(
+                                        _obscureApiKey
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                        size: 20,
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _obscureApiKey = !_obscureApiKey,
+                                      ),
+                                    ),
+                                    if (_apiKeyController.text.isNotEmpty)
+                                      IconButton(
+                                        tooltip: s.clearLabel,
+                                        icon: const Icon(
+                                          Icons.clear,
+                                          size: 20,
+                                        ),
+                                        onPressed: () {
+                                          _apiKeyController.clear();
+                                          unawaited(
+                                            ref
+                                                .read(geminiByokClientProvider)
+                                                .writeApiKey(null),
+                                          );
+                                          setState(() {});
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton.icon(
+                              onPressed: _callingGemini ? null : _runGemini,
+                              icon: _callingGemini
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.auto_awesome),
+                              label: Text(
+                                _callingGemini
+                                    ? s.t(
+                                        'Formatting with Gemini...',
+                                        'Formatowanie w Gemini...',
+                                      )
+                                    : s.t(
+                                        'Format with Gemini',
+                                        'Formatuj z Gemini',
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                if (_errorMessage != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      _errorMessage!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.error,
+                  if (_statusMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        _statusMessage!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.primary,
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                  if (_errorMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        _errorMessage!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.error,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

@@ -195,7 +195,7 @@ void main() {
     // Tap Discard -> returns to My Songs without saving.
     await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
-    expect(find.text('Songbook · My Songs'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'My Songs'), findsOneWidget);
     expect(await userStore.getCustomSongs(), isEmpty);
   });
 }

@@ -71,27 +71,96 @@ Future<void> openRandomSong(BuildContext context, WidgetRef ref) async {
   await openSong(context, ref, picked.ref);
 }
 
+class EmptyStateView extends StatelessWidget {
+  const EmptyStateView({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.actionLabel,
+    this.actionIcon,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String? actionLabel;
+  final IconData? actionIcon;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 48, color: theme.colorScheme.outline),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 16),
+              if (actionIcon != null)
+                FilledButton.tonalIcon(
+                  onPressed: onAction,
+                  icon: Icon(actionIcon, size: 18),
+                  label: Text(actionLabel!),
+                )
+              else
+                FilledButton.tonal(
+                  onPressed: onAction,
+                  child: Text(actionLabel!),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class SongListTile extends ConsumerWidget {
   const SongListTile({
     super.key,
     required this.item,
     this.leading,
+    this.trailingMeta,
+    this.showUnstarUndo = true,
     this.onTap,
   });
 
   final SongListItem item;
   final Widget? leading;
+  final String? trailingMeta;
+  final bool showUnstarUndo;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
-    final library = ref.watch(libraryControllerProvider);
-    final isFav = library.isFavourite(item.ref);
+    final isFav = ref.watch(
+      libraryControllerProvider.select((state) => state.isFavourite(item.ref)),
+    );
     final colorScheme = Theme.of(context).colorScheme;
 
     return ListTile(
-      leading: leading ??
+      leading:
+          leading ??
           Icon(
             item.isCustom ? Icons.edit_note : Icons.music_note_outlined,
             color: colorScheme.primary,
@@ -101,10 +170,58 @@ class SongListTile extends ConsumerWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (isFav)
-            Icon(Icons.star, size: 18, color: colorScheme.primary),
+          if (trailingMeta != null && trailingMeta!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text(
+                trailingMeta!,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          IconButton(
+            tooltip: isFav
+                ? s.t('Remove from favourites', 'Usuń z ulubionych')
+                : s.t('Add to favourites', 'Dodaj do ulubionych'),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            padding: EdgeInsets.zero,
+            icon: Icon(
+              isFav ? Icons.star : Icons.star_border,
+              size: 20,
+              color: isFav
+                  ? colorScheme.primary
+                  : colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
+            ),
+            onPressed: () {
+              final notifier = ref.read(libraryControllerProvider.notifier);
+              final wasFav = isFav;
+              unawaited(notifier.toggleFavourite(item.ref));
+              if (wasFav && showUnstarUndo) {
+                ScaffoldMessenger.of(context)
+                  ..clearSnackBars()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        s.t(
+                          'Removed "${item.title}" from favourites',
+                          'Usunięto "${item.title}" z ulubionych',
+                        ),
+                      ),
+                      action: SnackBarAction(
+                        label: s.t('Undo', 'Cofnij'),
+                        onPressed: () =>
+                            unawaited(notifier.toggleFavourite(item.ref)),
+                      ),
+                    ),
+                  );
+              }
+            },
+          ),
           IconButton(
             tooltip: s.t('Song options', 'Opcje piosenki'),
+            visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.more_vert),
             onPressed: () => showSongContextMenu(context, ref, item),
           ),
@@ -178,6 +295,40 @@ class SongListTile extends ConsumerWidget {
   }
 }
 
+String formatLanguageDisplayName(AppStrings s, String code) {
+  final lower = code.trim().toLowerCase();
+  final upper = lower.toUpperCase();
+  final name = switch (lower) {
+    'pl' => s.t('Polish', 'Polski'),
+    'en' => s.t('English', 'Angielski'),
+    'de' => s.t('German', 'Niemiecki'),
+    'es' => s.t('Spanish', 'Hiszpański'),
+    'fr' => s.t('French', 'Francuski'),
+    'it' => s.t('Italian', 'Włoski'),
+    'pt' => s.t('Portuguese', 'Portugalski'),
+    'ru' => s.t('Russian', 'Rosyjski'),
+    'uk' => s.t('Ukrainian', 'Ukraiński'),
+    'cs' => s.t('Czech', 'Czeski'),
+    'sk' => s.t('Slovak', 'Słowacki'),
+    'hr' => s.t('Croatian', 'Chorwacki'),
+    'nl' => s.t('Dutch', 'Holenderski'),
+    'sv' => s.t('Swedish', 'Szwedzki'),
+    'no' || 'nb' || 'nn' => s.t('Norwegian', 'Norweski'),
+    'da' => s.t('Danish', 'Duński'),
+    'fi' => s.t('Finnish', 'Fiński'),
+    'hu' => s.t('Hungarian', 'Węgierski'),
+    'ro' => s.t('Romanian', 'Rumuński'),
+    'ja' => s.t('Japanese', 'Japoński'),
+    'ko' => s.t('Korean', 'Koreański'),
+    'zh' => s.t('Chinese', 'Chiński'),
+    'la' => s.t('Latin', 'Łacina'),
+    'el' => s.t('Greek', 'Grecki'),
+    'tr' => s.t('Turkish', 'Turecki'),
+    _ => null,
+  };
+  return name == null ? upper : '$name ($upper)';
+}
+
 Future<void> showLanguageFilterSheet(
   BuildContext context,
   WidgetRef ref,
@@ -185,6 +336,7 @@ Future<void> showLanguageFilterSheet(
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (sheetContext) {
       return Consumer(
         builder: (context, ref, _) {
@@ -193,10 +345,16 @@ Future<void> showLanguageFilterSheet(
           final languages = CatalogSearchEngine.extractAvailableLanguages(
             library.allItems,
           );
+          final counts = <String, int>{};
+          for (final item in library.allItems) {
+            for (final lang in item.languages.toSet()) {
+              counts[lang] = (counts[lang] ?? 0) + 1;
+            }
+          }
           final excluded = library.excludedLanguages;
 
           return SafeArea(
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -240,7 +398,9 @@ Future<void> showLanguageFilterSheet(
                       children: [
                         for (final code in languages)
                           FilterChip(
-                            label: Text(code.toUpperCase()),
+                            label: Text(
+                              '${formatLanguageDisplayName(s, code)} · ${counts[code] ?? 0}',
+                            ),
                             selected: !excluded.contains(code),
                             onSelected: (_) => unawaited(
                               ref
@@ -328,14 +488,6 @@ Future<void> showSongContextMenu(
                     : null,
               ),
               const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.play_arrow_outlined),
-                title: Text(s.openLabel),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  unawaited(openSong(context, ref, item.ref));
-                },
-              ),
               ListTile(
                 leading: Icon(isFav ? Icons.star : Icons.star_outline),
                 title: Text(
@@ -543,39 +695,53 @@ class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        decoration: InputDecoration(
-          labelText: s.t('Playlist name', 'Nazwa playlisty'),
-          border: const OutlineInputBorder(),
-        ),
-        onSubmitted: (val) => Navigator.of(context).pop(val),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(s.cancelLabel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: Text(s.saveLabel),
-        ),
-      ],
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _controller,
+      builder: (context, value, _) {
+        final canSave = value.text.trim().isNotEmpty;
+        return AlertDialog(
+          title: Text(widget.title),
+          content: TextField(
+            controller: _controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: s.t('Playlist name', 'Nazwa playlisty'),
+              border: const OutlineInputBorder(),
+            ),
+            onSubmitted: (val) {
+              if (val.trim().isNotEmpty) {
+                Navigator.of(context).pop(val.trim());
+              }
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(s.cancelLabel),
+            ),
+            FilledButton(
+              onPressed: canSave
+                  ? () => Navigator.of(context).pop(_controller.text.trim())
+                  : null,
+              child: Text(s.saveLabel),
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
 Future<void> showSongDetailsDialog(
   BuildContext context,
-  SongListItem item,
-) async {
+  SongListItem item, {
+  SongVersion? activeVersion,
+}) async {
   final s = AppStrings.of(context);
   final song = item.publicSong;
   final custom = item.customSong;
-  final ver = song?.defaultVersion;
+  final ver = activeVersion ?? song?.defaultVersion;
+  final customCapo = (custom?.metadata['capo'] as num?)?.toInt();
 
   final rows = <(String, String)>[
     (s.t('Title', 'Tytuł'), item.title),
@@ -609,15 +775,26 @@ Future<void> showSongDetailsDialog(
       (s.t('Tempo', 'Tempo'), '${custom!.tempoBpm} BPM'),
     if (ver?.metre != null && ver!.metre!.isNotEmpty)
       (s.t('Metre', 'Metrum'), ver.metre!),
+    if (custom?.metre != null && custom!.metre!.isNotEmpty)
+      (s.t('Metre', 'Metrum'), custom.metre!),
     if (ver?.strummingPattern != null && ver!.strummingPattern!.isNotEmpty)
       (s.t('Strumming', 'Bicie'), ver.strummingPattern!),
-    if (ver?.capo != null)
+    if (custom?.strummingPattern != null && custom!.strummingPattern!.isNotEmpty)
+      (s.t('Strumming', 'Bicie'), custom.strummingPattern!),
+    if (ver?.capo != null && ver!.capo! > 0)
       (
         s.t('Capo', 'Kapodaster'),
-        s.t('Fret ${ver!.capo}', 'Próg ${ver.capo}'),
+        s.t('Fret ${ver.capo}', 'Próg ${ver.capo}'),
+      ),
+    if (customCapo != null && customCapo > 0)
+      (
+        s.t('Capo', 'Kapodaster'),
+        s.t('Fret $customCapo', 'Próg $customCapo'),
       ),
     if (song?.author != null && song!.author!.isNotEmpty)
       (s.t('Author', 'Autor'), song.author!),
+    if (custom?.author != null && custom!.author!.isNotEmpty)
+      (s.t('Author', 'Autor'), custom.author!),
     if (song?.comment != null && song!.comment!.isNotEmpty)
       (s.t('Comment', 'Komentarz'), song.comment!),
     if (custom?.comment != null && custom!.comment!.isNotEmpty)

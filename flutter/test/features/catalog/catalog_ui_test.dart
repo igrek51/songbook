@@ -13,6 +13,8 @@ import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/features/catalog/catalog_search_engine.dart';
+import 'package:songbook/features/catalog/song_actions.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
 class _NoopSeedLoader extends CatalogSeedLoader {
@@ -171,12 +173,12 @@ void main() {
       await tester.tap(find.byTooltip('Filter languages'));
       await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(FilterChip, 'EN'), findsOneWidget);
-      expect(find.widgetWithText(FilterChip, 'PL'), findsOneWidget);
-      expect(find.widgetWithText(FilterChip, 'DE'), findsOneWidget);
+      expect(find.widgetWithText(FilterChip, 'English (EN) · 1'), findsOneWidget);
+      expect(find.widgetWithText(FilterChip, 'Polish (PL) · 1'), findsOneWidget);
+      expect(find.widgetWithText(FilterChip, 'German (DE) · 1'), findsOneWidget);
 
       // Exclude EN language dynamically.
-      await tester.tap(find.widgetWithText(FilterChip, 'EN'));
+      await tester.tap(find.widgetWithText(FilterChip, 'English (EN) · 1'));
       await tester.pumpAndSettle();
 
       // Dismiss bottom sheet.
@@ -251,7 +253,13 @@ void main() {
       // Tap matching Artist -> switches to Artists tab showing that artist's songs and hides keyboard.
       await tester.tap(artistRow);
       await tester.pumpAndSettle();
-      expect(find.text('Songbook · Artists'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Artists'),
+        ),
+        findsOneWidget,
+      );
       expect(find.byTooltip('All artists'), findsOneWidget);
       expect(find.text('Wish You Were Here'), findsOneWidget);
       expect(searchField.focusNode?.hasFocus, isFalse);
@@ -355,4 +363,168 @@ void main() {
 
     expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
   });
+
+  testWidgets(
+    'Search language chip overrides excludedLanguages, Lyrics chip updates hint, and Key sheet filters with clear',
+    (tester) async {
+      final (db, _) = await _pumpCatalogApp(
+        tester,
+        initialLocation: AppRoutes.search,
+      );
+      final userStore = DriftUserDataStore(db);
+      await userStore.saveSettings(AppSettings(excludedLanguages: const ['de']));
+
+      // Reload via toggling Lyrics chip off -> hint updates without "or lyrics".
+      await tester.tap(find.widgetWithText(FilterChip, 'Lyrics'));
+      await tester.pumpAndSettle();
+      expect(find.text('Search songs or artists...'), findsOneWidget);
+
+      // Explicitly selecting DE chip shows German song even when DE is excluded.
+      final chipScrollable = find.descendant(
+        of: find.byType(ListView).first,
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.widgetWithText(ChoiceChip, 'DE'),
+        120,
+        scrollable: chipScrollable,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'DE'));
+      await tester.pumpAndSettle();
+      expect(find.text('Anonymous Folk'), findsOneWidget);
+
+      // Clear language chip and filter by Key using bottom sheet + 1-tap InputChip clear.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'DE'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.widgetWithText(InputChip, 'Key'),
+        120,
+        scrollable: chipScrollable,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(InputChip, 'Key'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filter by key'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'G'));
+      await tester.pumpAndSettle();
+      expect(find.text('Key: G'), findsOneWidget);
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(find.text('Żółta Łódź Podwodna'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Artists wide layout uses 2-pane master-detail with filter, sort, and shuffle',
+    (tester) async {
+      await _pumpCatalogApp(
+        tester,
+        initialLocation: AppRoutes.artists,
+        size: const Size(1100, 800),
+      );
+
+      expect(find.text('Select an artist'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Pink');
+      await tester.pumpAndSettle();
+      expect(find.text('Pink Floyd'), findsOneWidget);
+      expect(find.text('The Beatles'), findsNothing);
+
+      await tester.tap(find.text('Pink Floyd'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(find.text('1 song'), findsOneWidget);
+      expect(find.byTooltip('Shuffle artist songs'), findsOneWidget);
+      expect(find.text('A-Z'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Playlists delete confirms, song removal offers Undo, and History confirms clear',
+    (tester) async {
+      final (db, _) = await _pumpCatalogApp(
+        tester,
+        initialLocation: AppRoutes.playlists,
+      );
+      final userStore = DriftUserDataStore(db);
+
+      // Open playlist detail and verify song count + rename button + Undo on remove.
+      await tester.tap(find.text('Campfire Set'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 songs'), findsOneWidget);
+      expect(find.byTooltip('Rename playlist'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Remove from playlist').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Wish You Were Here'), findsNothing);
+      expect(find.widgetWithText(SnackBarAction, 'Undo'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+
+      // Back to Playlists list -> delete asks confirmation first.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete playlist?'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(await userStore.getPlaylists(), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'History shows Today header, confirms clear, and SongDetails displays custom metre/strumming/capo & activeVersion',
+    (tester) async {
+      final (db, router) = await _pumpCatalogApp(
+        tester,
+        initialLocation: AppRoutes.top,
+      );
+      // Open a song to record Today's history entry, then navigate to History.
+      await tester.tap(find.text('Wish You Were Here'));
+      await tester.pumpAndSettle();
+      router.go(AppRoutes.history);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+
+      // Tapping Clear history shows confirmation dialog before clearing.
+      await tester.tap(find.byTooltip('Clear history'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clear open history?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Clear history'));
+      await tester.pumpAndSettle();
+      expect(await DriftUserDataStore(db).getHistory(), isEmpty);
+
+      // Verify showSongDetailsDialog contract with custom song & activeVersion.
+      final customSong = CustomSong(
+        id: 'c-meta',
+        title: 'Custom Acoustic',
+        artist: 'Me',
+        content: '[G]Hello',
+        metadata: const {
+          'metre': '4/4',
+          'strumming_pattern': 'D DU UDU',
+          'capo': 3,
+        },
+      );
+      final ctx = tester.element(find.byType(Scaffold).first);
+      final detailsFuture = showSongDetailsDialog(
+        ctx,
+        SongListItem.fromCustom(customSong),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('4/4'), findsOneWidget);
+      expect(find.text('D DU UDU'), findsOneWidget);
+      expect(find.text('Fret 3'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await detailsFuture;
+    },
+  );
 }

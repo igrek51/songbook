@@ -50,6 +50,8 @@ ThemeData buildSongbookTheme(Brightness brightness, {bool pureBlack = false}) {
           surfaceContainerLowest: Colors.black,
           surfaceContainerLow: const Color(0xFF0A0A0D),
           surfaceContainer: const Color(0xFF101218),
+          surfaceContainerHigh: const Color(0xFF181B24),
+          surfaceContainerHighest: const Color(0xFF222633),
         )
       : (isStandardDark
             ? baseScheme.copyWith(
@@ -78,8 +80,17 @@ ThemeData buildSongbookTheme(Brightness brightness, {bool pureBlack = false}) {
     ),
     // Clear focus ring for keyboard & Android TV D-pad navigation.
     focusColor: colorScheme.primary.withValues(alpha: 0.24),
-    listTileTheme: ListTileThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    dividerTheme: DividerThemeData(
+      color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+      thickness: 1,
+      space: 1,
+    ),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    tabBarTheme: const TabBarThemeData(
+      labelColor: Colors.white,
+      unselectedLabelColor: Colors.white70,
+      indicatorColor: Colors.white,
+      dividerColor: Colors.transparent,
     ),
     appBarTheme: AppBarTheme(
       centerTitle: false,
@@ -93,6 +104,9 @@ ThemeData buildSongbookTheme(Brightness brightness, {bool pureBlack = false}) {
     ),
     navigationBarTheme: NavigationBarThemeData(
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      backgroundColor: colorScheme.surfaceContainer,
+    ),
+    navigationRailTheme: NavigationRailThemeData(
       backgroundColor: colorScheme.surfaceContainer,
     ),
   );

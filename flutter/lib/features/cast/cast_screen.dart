@@ -6,13 +6,19 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
+import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
+import '../shares/qr_code_dialog.dart';
 import 'cast_controller.dart';
 import 'cast_models.dart';
 import 'cast_preview_bar.dart';
 import 'cast_service.dart';
+
+/// KV key persisting the most recently joined SongCast room code so the lobby
+/// only offers "Restore room #..." when a previous room exists.
+const String kLastCastRoomKvKey = 'songcast_last_room_code';
 
 /// SongCast v2 Hub Screen:
 /// - Disconnected: Two prominent cards ("Start a Cast room" / "Join by 6-digit code")
@@ -31,18 +37,51 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
   final TextEditingController _codeController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _chatController = TextEditingController();
+  final ScrollController _chatScrollController = ScrollController();
   bool _autoJoinTriggered = false;
   String? _lastAutoOpenedSongKey;
+  String? _previousRoomCode;
+  int _lastRenderedChatCount = 0;
 
   @override
   void initState() {
     super.initState();
-    final initialName = ref.read(castControllerProvider).memberName;
+    final cast = ref.read(castControllerProvider);
+    final initialName = cast.memberName;
     _nameController.text = initialName;
     if (widget.roomCode != null && widget.roomCode!.trim().isNotEmpty) {
       _codeController.text = widget.roomCode!.trim();
     }
+    if (cast.isInRoom && cast.shortId != null && cast.shortId!.isNotEmpty) {
+      _previousRoomCode = cast.shortId;
+      unawaited(_persistLastRoomCode(cast.shortId!));
+    } else {
+      unawaited(_loadPreviousRoomCode());
+    }
     unawaited(_loadAccountDisplayName(initialName));
+  }
+
+  Future<void> _loadPreviousRoomCode() async {
+    try {
+      final stored = await ref
+          .read(secureKvStoreProvider)
+          .read(kLastCastRoomKvKey);
+      final clean = stored?.trim() ?? '';
+      if (!mounted || clean.isEmpty) return;
+      setState(() => _previousRoomCode = clean);
+    } catch (_) {}
+  }
+
+  Future<void> _persistLastRoomCode(String shortId) async {
+    try {
+      await ref.read(secureKvStoreProvider).write(kLastCastRoomKvKey, shortId);
+    } catch (_) {}
+  }
+
+  Future<void> _clearLastRoomCode() async {
+    try {
+      await ref.read(secureKvStoreProvider).delete(kLastCastRoomKvKey);
+    } catch (_) {}
   }
 
   Future<void> _loadAccountDisplayName(String defaultRandomName) async {
@@ -102,7 +141,34 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
     _codeController.dispose();
     _nameController.dispose();
     _chatController.dispose();
+    _chatScrollController.dispose();
     super.dispose();
+  }
+
+  void _scrollChatToBottom({bool animate = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_chatScrollController.hasClients) return;
+      final target = _chatScrollController.position.maxScrollExtent;
+      if (animate && _chatScrollController.position.pixels < target) {
+        unawaited(
+          _chatScrollController.animateTo(
+            target,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+          ),
+        );
+      } else {
+        _chatScrollController.jumpTo(target);
+      }
+    });
+  }
+
+  static String _formatDisplayRoomCode(String shortId) {
+    final clean = shortId.trim();
+    if (clean.length == 6) {
+      return '#${clean.substring(0, 3)} ${clean.substring(3)}';
+    }
+    return '#$clean';
   }
 
   @override
@@ -110,7 +176,23 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
     ref.listen<CastUiState>(castControllerProvider, (prev, next) {
       if (!next.isInRoom) {
         _lastAutoOpenedSongKey = null;
+        _lastRenderedChatCount = 0;
+        if (prev?.isInRoom == true && next.error != null) {
+          unawaited(_clearLastRoomCode());
+          if (mounted && _previousRoomCode != null) {
+            setState(() => _previousRoomCode = null);
+          }
+        }
         return;
+      }
+      final shortId = next.shortId;
+      if (shortId != null &&
+          shortId.isNotEmpty &&
+          shortId != _previousRoomCode) {
+        unawaited(_persistLastRoomCode(shortId));
+        if (mounted) {
+          setState(() => _previousRoomCode = shortId);
+        }
       }
       final song = next.session?.song;
       if (next.isSpectator && next.autoOpenSong && song != null) {
@@ -344,20 +426,66 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: cast.isBusy
-              ? null
-              : () => unawaited(
-                  ref
-                      .read(castControllerProvider.notifier)
-                      .rejoinPreviousRoom(),
-                ),
-          icon: const Icon(Icons.restore, size: 18),
-          label: Text(s.t('Restore previous room', 'Przywróć poprzedni pokój')),
-        ),
+        if (_previousRoomCode != null && _previousRoomCode!.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: cast.isBusy
+                ? null
+                : () async {
+                    final ok = await ref
+                        .read(castControllerProvider.notifier)
+                        .rejoinPreviousRoom();
+                    if (!ok) {
+                      await _clearLastRoomCode();
+                      if (mounted) {
+                        setState(() => _previousRoomCode = null);
+                      }
+                    }
+                  },
+            icon: const Icon(Icons.restore, size: 18),
+            label: Text(
+              s.t(
+                'Restore room #$_previousRoomCode',
+                'Przywróć pokój #$_previousRoomCode',
+              ),
+            ),
+          ),
+        ],
       ],
     );
+  }
+
+  Future<void> _confirmPromoteMember(CastMember member) async {
+    final s = AppStrings.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          s.t('Promote to Presenter?', 'Przekazać rolę Prezentera?'),
+        ),
+        content: Text(
+          s.t(
+            'Hand over Presenter control to "${member.name}"? You will become a Spectator.',
+            'Przekazać rolę Prezentera użytkownikowi "${member.name}"? Staniesz się Widzem.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancelLabel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.t('Promote', 'Przekaż')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await ref
+          .read(castControllerProvider.notifier)
+          .promoteMember(member.publicMemberId);
+    }
   }
 
   Widget _buildMemberChip(
@@ -379,11 +507,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
           'Promote to Presenter',
           'Przekaż rolę Prezentera',
         ),
-        onDeleted: () => unawaited(
-          ref
-              .read(castControllerProvider.notifier)
-              .promoteMember(member.publicMemberId),
-        ),
+        onDeleted: () => unawaited(_confirmPromoteMember(member)),
         visualDensity: VisualDensity.compact,
       );
     }
@@ -483,9 +607,68 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                   ),
                 ],
                 const SizedBox(height: 10),
+                if (cast.shortId != null && cast.shortId!.isNotEmpty) ...[
+                  Tooltip(
+                    message: s.t(
+                      'Tap to copy room code',
+                      'Dotknij, aby skopiować kod pokoju',
+                    ),
+                    child: Material(
+                      color: colorScheme.surface.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          unawaited(
+                            Clipboard.setData(
+                              ClipboardData(text: cast.shortId ?? ''),
+                            ),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                s.t(
+                                  'Room code copied',
+                                  'Skopiowano kod pokoju',
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _formatDisplayRoomCode(cast.shortId!),
+                                style: theme.textTheme.headlineSmall?.copyWith(
+                                  fontFamily: 'RobotoMono',
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.2,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Icon(
+                                Icons.copy,
+                                size: 18,
+                                color: colorScheme.primary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     FilledButton.tonalIcon(
                       onPressed: () async {
@@ -517,49 +700,25 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                         }
                       },
                       icon: const Icon(Icons.share, size: 18),
-                      label: Text(s.t('Share room', 'Udostępnij pokój')),
+                      label: Text(s.t('Share link', 'Udostępnij link')),
                     ),
                     OutlinedButton.icon(
-                      onPressed: () {
-                        unawaited(
-                          Clipboard.setData(
-                            ClipboardData(text: cast.shareRoomUrl),
+                      onPressed: () => unawaited(
+                        showQrCodeDialog(
+                          context,
+                          title: s.t(
+                            'Join SongCast #${cast.shortId}',
+                            'Dołącz do SongCast #${cast.shortId}',
                           ),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              s.t(
-                                'Room link copied',
-                                'Skopiowano link do pokoju',
-                              ),
-                            ),
+                          data: cast.shareRoomUrl,
+                          subtitle: s.t(
+                            'Scan with a phone camera to join this live room.',
+                            'Zeskanuj aparatem telefonu, aby dołączyć do pokoju na żywo.',
                           ),
-                        );
-                      },
-                      icon: const Icon(Icons.link, size: 18),
-                      label: Text(s.t('Copy link', 'Kopiuj link')),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        unawaited(
-                          Clipboard.setData(
-                            ClipboardData(text: cast.shortId ?? ''),
-                          ),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              s.t(
-                                'Room code copied',
-                                'Skopiowano kod pokoju',
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.copy, size: 18),
-                      label: Text(s.t('Copy code', 'Kopiuj kod')),
+                        ),
+                      ),
+                      icon: const Icon(Icons.qr_code_2, size: 18),
+                      label: Text(s.t('QR code', 'Kod QR')),
                     ),
                     IconButton(
                       tooltip: s.t('Refresh room state', 'Odśwież stan pokoju'),
@@ -740,23 +899,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                     ),
                   )
                 else
-                  for (final msg in session.chatMessages.reversed.take(5))
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '${msg.author}: ',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            TextSpan(text: msg.text),
-                          ],
-                        ),
-                      ),
-                    ),
+                  _buildChronologicalChatList(session.chatMessages),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -787,6 +930,43 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildChronologicalChatList(List<CastChatMessage> messages) {
+    if (messages.length != _lastRenderedChatCount) {
+      final shouldAnimate = _lastRenderedChatCount > 0;
+      _lastRenderedChatCount = messages.length;
+      _scrollChatToBottom(animate: shouldAnimate);
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 220),
+      child: Scrollbar(
+        controller: _chatScrollController,
+        thumbVisibility: messages.length > 4,
+        child: ListView.builder(
+          controller: _chatScrollController,
+          shrinkWrap: true,
+          itemCount: messages.length,
+          itemBuilder: (context, index) {
+            final msg = messages[index];
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: '${msg.author}: ',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    TextSpan(text: msg.text),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 

@@ -417,9 +417,13 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
   _ArrangeKey? _cachedKey;
   double _scaleStartFontSize = 20.0;
   Offset _lastFocalPoint = Offset.zero;
+  Offset _dragTotalDelta = Offset.zero;
   bool _isPinching = false;
   bool _isDragging = false;
   bool _caughtFlingOnDown = false;
+  bool _isHoveringChord = false;
+  Rect? _tappedChordDocRect;
+  Timer? _tapHighlightTimer;
   DateTime? _pinchEndedAt;
   double _verticalAnimTrailingExtent = 0.0;
   double _horizontalAnimTrailingExtent = 0.0;
@@ -458,6 +462,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
 
   @override
   void dispose() {
+    _tapHighlightTimer?.cancel();
     widget.controller._attachAnimationCanceller(null);
     _verticalScrollAnim.dispose();
     _horizontalScrollAnim.dispose();
@@ -612,7 +617,10 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
     return result;
   }
 
-  String? _hitTestChord(Offset localPosition, LyricsModel arranged) {
+  ({String token, Rect docRect})? _hitTestChordHit(
+    Offset localPosition,
+    LyricsModel arranged,
+  ) {
     final lineHeight = widget.controller.lineHeightPx;
     if (lineHeight <= 0) return null;
 
@@ -630,16 +638,33 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
       final startX = frag.x * widget.fontSize;
       final endX = (frag.x + frag.width) * widget.fontSize;
       if (tapDocX >= startX - hitSlackPx && tapDocX <= endX + hitSlackPx) {
-        return _extractTappedChordToken(
+        final tokenHit = _extractTappedChordTokenWithSpan(
           frag.text,
           tapDocX - startX,
+        );
+        if (tokenHit == null) return null;
+        final rectTop = _topPadding + lineIdx * lineHeight;
+        final rectLeft = _horizontalPadding + startX + tokenHit.spanStartPx;
+        final rectRight = _horizontalPadding + startX + tokenHit.spanEndPx;
+        return (
+          token: tokenHit.token,
+          docRect: Rect.fromLTRB(
+            rectLeft - 4,
+            rectTop + 1,
+            rectRight + 4,
+            rectTop + lineHeight - 1,
+          ),
         );
       }
     }
     return null;
   }
 
-  String? _extractTappedChordToken(
+  String? _hitTestChord(Offset localPosition, LyricsModel arranged) =>
+      _hitTestChordHit(localPosition, arranged)?.token;
+
+  ({String token, double spanStartPx, double spanEndPx})?
+  _extractTappedChordTokenWithSpan(
     String fragmentText,
     double localX,
   ) {
@@ -651,7 +676,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
           fontSize: widget.fontSize,
         );
     final matches = RegExp(r'\S+').allMatches(fragmentText);
-    String? bestToken;
+    ({String token, double spanStartPx, double spanEndPx})? bestHit;
     var bestDistance = double.infinity;
 
     for (final match in matches) {
@@ -674,17 +699,35 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
           widget.fontSize;
 
       if (localX >= spanStartPx && localX <= spanEndPx) {
-        return cleaned;
+        return (
+          token: cleaned,
+          spanStartPx: spanStartPx,
+          spanEndPx: spanEndPx,
+        );
       }
       final dist = localX < spanStartPx
           ? spanStartPx - localX
           : localX - spanEndPx;
       if (dist < bestDistance) {
         bestDistance = dist;
-        bestToken = cleaned;
+        bestHit = (
+          token: cleaned,
+          spanStartPx: spanStartPx,
+          spanEndPx: spanEndPx,
+        );
       }
     }
-    return bestToken;
+    return bestHit;
+  }
+
+  void _flashTappedChord(Rect docRect) {
+    _tapHighlightTimer?.cancel();
+    setState(() => _tappedChordDocRect = docRect);
+    _tapHighlightTimer = Timer(const Duration(milliseconds: 180), () {
+      if (mounted) {
+        setState(() => _tappedChordDocRect = null);
+      }
+    });
   }
 
   @override
@@ -756,169 +799,191 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
           );
         }
 
-        final maxFontSize = math.max(
-          24.0,
-          math.min(48.0, size.shortestSide / 5.0),
-        );
-
-        return Listener(
-          onPointerDown: (_) {
-            _caughtFlingOnDown = _stopScrollAnimations();
-          },
-          onPointerUp: (_) => _settleOverscrollIfIdle(),
-          onPointerCancel: (_) => _settleOverscrollIfIdle(),
-          onPointerSignal: (event) {
-            if (event is PointerScrollEvent) {
-              _stopScrollAnimations();
-              final dy = event.scrollDelta.dy;
-              final dx = event.scrollDelta.dx;
-              final ctrl = widget.controller;
-              final beforeY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
-              ctrl.scrollByPixels(dy: dy, dx: dx);
-              final actualDy = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY) - beforeY;
-              if (actualDy.abs() > 0.01 && lineHeight > 0) {
-                widget.onManualScrollLines?.call(actualDy / lineHeight);
-              }
+        return MouseRegion(
+          cursor: _isHoveringChord
+              ? SystemMouseCursors.click
+              : MouseCursor.defer,
+          onHover: (event) {
+            final hovering =
+                widget.onChordTap != null &&
+                _hitTestChord(event.localPosition, arranged) != null;
+            if (hovering != _isHoveringChord) {
+              setState(() => _isHoveringChord = hovering);
             }
           },
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            dragStartBehavior: DragStartBehavior.down,
-            onTapUp: (details) {
-              if (_caughtFlingOnDown) {
-                _caughtFlingOnDown = false;
-                return;
-              }
-              final tappedChord = _hitTestChord(
-                details.localPosition,
-                arranged,
-              );
-              if (tappedChord != null && widget.onChordTap != null) {
-                widget.onChordTap!(tappedChord);
-                return;
-              }
-              widget.onCanvasTap?.call();
+          onExit: (_) {
+            if (_isHoveringChord) {
+              setState(() => _isHoveringChord = false);
+            }
+          },
+          child: Listener(
+            onPointerDown: (_) {
+              _caughtFlingOnDown = _stopScrollAnimations();
             },
-            onDoubleTap: widget.onCanvasDoubleTap,
-            onScaleStart: (details) {
-              _stopScrollAnimations();
-              _caughtFlingOnDown = false;
-              _scaleStartFontSize = widget.fontSize;
-              _lastFocalPoint = details.localFocalPoint;
-              _isPinching = details.pointerCount >= 2;
-              _isDragging = !_isPinching && !_inPostPinchCooldown;
+            onPointerUp: (_) => _settleOverscrollIfIdle(),
+            onPointerCancel: (_) => _settleOverscrollIfIdle(),
+            onPointerSignal: (event) {
+              if (event is PointerScrollEvent) {
+                _stopScrollAnimations();
+                final dy = event.scrollDelta.dy;
+                final dx = event.scrollDelta.dx;
+                final ctrl = widget.controller;
+                final beforeY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
+                ctrl.scrollByPixels(dy: dy, dx: dx);
+                final actualDy =
+                    ctrl.scrollY.clamp(0.0, ctrl.maxScrollY) - beforeY;
+                if (actualDy.abs() > 0.01 && lineHeight > 0) {
+                  widget.onManualScrollLines?.call(actualDy / lineHeight);
+                }
+              }
             },
-            onScaleUpdate: (details) {
-              if (details.pointerCount >= 2) {
-                _isPinching = true;
-                _isDragging = false;
-                _lastFocalPoint = details.localFocalPoint;
-                final nextSize = (_scaleStartFontSize * details.scale).clamp(
-                  10.0,
-                  maxFontSize,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              dragStartBehavior: DragStartBehavior.down,
+              onTapUp: (details) {
+                if (_caughtFlingOnDown) {
+                  _caughtFlingOnDown = false;
+                  return;
+                }
+                final hit = _hitTestChordHit(
+                  details.localPosition,
+                  arranged,
                 );
-                if ((nextSize - widget.fontSize).abs() >= 0.4) {
-                  widget.onFontSizeChanged?.call(nextSize);
+                if (hit != null && widget.onChordTap != null) {
+                  _flashTappedChord(hit.docRect);
+                  widget.onChordTap!(hit.token);
+                  return;
                 }
-                return;
-              }
-
-              if (_isPinching) {
-                _isDragging = false;
-                _pinchEndedAt = DateTime.now();
+                widget.onCanvasTap?.call();
+              },
+              onDoubleTap: widget.onCanvasDoubleTap,
+              onScaleStart: (details) {
+                _stopScrollAnimations();
+                _caughtFlingOnDown = false;
+                _scaleStartFontSize = widget.fontSize;
                 _lastFocalPoint = details.localFocalPoint;
-                return;
-              }
+                _dragTotalDelta = Offset.zero;
+                _isPinching = details.pointerCount >= 2;
+                _isDragging = !_isPinching && !_inPostPinchCooldown;
+              },
+              onScaleUpdate: (details) {
+                if (details.pointerCount >= 2) {
+                  _isPinching = true;
+                  _isDragging = false;
+                  _lastFocalPoint = details.localFocalPoint;
+                  final nextSize = (_scaleStartFontSize * details.scale).clamp(
+                    12.0,
+                    40.0,
+                  );
+                  if ((nextSize - widget.fontSize).abs() >= 0.4) {
+                    widget.onFontSizeChanged?.call(nextSize);
+                  }
+                  return;
+                }
 
-              if (_inPostPinchCooldown) {
-                _isDragging = false;
+                if (_isPinching) {
+                  _isDragging = false;
+                  _pinchEndedAt = DateTime.now();
+                  _lastFocalPoint = details.localFocalPoint;
+                  return;
+                }
+
+                if (_inPostPinchCooldown) {
+                  _isDragging = false;
+                  _lastFocalPoint = details.localFocalPoint;
+                  return;
+                }
+
+                _isDragging = true;
+                final delta = details.localFocalPoint - _lastFocalPoint;
                 _lastFocalPoint = details.localFocalPoint;
-                return;
-              }
-
-              _isDragging = true;
-              final delta = details.localFocalPoint - _lastFocalPoint;
-              _lastFocalPoint = details.localFocalPoint;
-              final scrollDy = -delta.dy;
-              final ctrl = widget.controller;
-              final scrollDx = ctrl.maxScrollX > 0 ? -delta.dx : 0.0;
-              final beforeY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
-              ctrl.applyDragDelta(dy: scrollDy, dx: scrollDx);
-              final afterY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
-              final actualDy = afterY - beforeY;
-              if (actualDy.abs() > 0.01 && lineHeight > 0) {
-                widget.onManualScrollLines?.call(actualDy / lineHeight);
-              }
-            },
-            onScaleEnd: (details) {
-              final wasDragging = _isDragging;
-              final wasPinching = _isPinching;
-              _isDragging = false;
-              _isPinching = false;
-
-              if (wasPinching) {
-                _pinchEndedAt = DateTime.now();
-                if (widget.controller.isOverscrolledY ||
-                    widget.controller.isOverscrolledX) {
-                  _startBallisticOrBounce(
-                    scrollVelocityY: 0,
-                    scrollVelocityX: 0,
-                  );
+                _dragTotalDelta += delta;
+                final scrollDy = -delta.dy;
+                final ctrl = widget.controller;
+                final scrollDx = ctrl.maxScrollX > 0 ? -delta.dx : 0.0;
+                final beforeY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
+                ctrl.applyDragDelta(dy: scrollDy, dx: scrollDx);
+                final afterY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
+                final actualDy = afterY - beforeY;
+                if (actualDy.abs() > 0.01 && lineHeight > 0) {
+                  widget.onManualScrollLines?.call(actualDy / lineHeight);
                 }
-                return;
-              }
+              },
+              onScaleEnd: (details) {
+                final wasDragging = _isDragging;
+                final wasPinching = _isPinching;
+                _isDragging = false;
+                _isPinching = false;
 
-              if (!wasDragging || _inPostPinchCooldown) {
-                if (widget.controller.isOverscrolledY ||
-                    widget.controller.isOverscrolledX) {
-                  _startBallisticOrBounce(
-                    scrollVelocityY: 0,
-                    scrollVelocityX: 0,
-                  );
+                if (wasPinching) {
+                  _pinchEndedAt = DateTime.now();
+                  if (widget.controller.isOverscrolledY ||
+                      widget.controller.isOverscrolledX) {
+                    _startBallisticOrBounce(
+                      scrollVelocityY: 0,
+                      scrollVelocityX: 0,
+                    );
+                  }
+                  return;
                 }
-                return;
-              }
 
-              final vx = details.velocity.pixelsPerSecond.dx;
-              final vy = details.velocity.pixelsPerSecond.dy;
-              if (widget.controller.maxScrollX <= 1.0 &&
-                  widget.onHorizontalFling != null &&
-                  vx.abs() > 550 &&
-                  vx.abs() > vy.abs() * 1.8) {
-                if (widget.controller.isOverscrolledY) {
-                  _startBallisticOrBounce(
-                    scrollVelocityY: 0,
-                    scrollVelocityX: 0,
-                  );
+                if (!wasDragging || _inPostPinchCooldown) {
+                  if (widget.controller.isOverscrolledY ||
+                      widget.controller.isOverscrolledX) {
+                    _startBallisticOrBounce(
+                      scrollVelocityY: 0,
+                      scrollVelocityX: 0,
+                    );
+                  }
+                  return;
                 }
-                widget.onHorizontalFling!(vx < 0 ? 1 : -1);
-                return;
-              }
 
-              _startBallisticOrBounce(
-                scrollVelocityY: -vy,
-                scrollVelocityX: widget.controller.maxScrollX > 0 ? -vx : 0.0,
-              );
-            },
-            child: ClipRect(
-              child: CustomPaint(
-                size: size,
-                painter: _LyricsCustomPainter(
-                  controller: widget.controller,
-                  arranged: arranged,
-                  fontFamily: widget.fontFamily.fontFamily,
-                  fontSize: widget.fontSize,
-                  lineHeight: lineHeight,
-                  horizontalPadding: _horizontalPadding,
-                  topPadding: _topPadding,
-                  bgColor: bgColor,
-                  textColor: textColor,
-                  chordColor: chordColor,
-                  commentColor: commentColor,
-                  tabBgColor: tabBgColor,
-                  scrollColor: scrollColor,
-                  showEyeFocus: widget.showEyeFocus,
-                  slideWindowLines: widget.slideWindowLines,
+                final vx = details.velocity.pixelsPerSecond.dx;
+                final vy = details.velocity.pixelsPerSecond.dy;
+                final totalDx = _dragTotalDelta.dx.abs();
+                final totalDy = _dragTotalDelta.dy.abs();
+                if (widget.controller.maxScrollX <= 1.0 &&
+                    widget.onHorizontalFling != null &&
+                    vx.abs() > 650 &&
+                    vx.abs() > vy.abs() * 2.5 &&
+                    totalDx > 48 &&
+                    totalDx > totalDy * 2.0) {
+                  if (widget.controller.isOverscrolledY) {
+                    _startBallisticOrBounce(
+                      scrollVelocityY: 0,
+                      scrollVelocityX: 0,
+                    );
+                  }
+                  widget.onHorizontalFling!(vx < 0 ? 1 : -1);
+                  return;
+                }
+
+                _startBallisticOrBounce(
+                  scrollVelocityY: -vy,
+                  scrollVelocityX: widget.controller.maxScrollX > 0 ? -vx : 0.0,
+                );
+              },
+              child: ClipRect(
+                child: CustomPaint(
+                  size: size,
+                  painter: _LyricsCustomPainter(
+                    controller: widget.controller,
+                    arranged: arranged,
+                    fontFamily: widget.fontFamily.fontFamily,
+                    fontSize: widget.fontSize,
+                    lineHeight: lineHeight,
+                    horizontalPadding: _horizontalPadding,
+                    topPadding: _topPadding,
+                    bgColor: bgColor,
+                    textColor: textColor,
+                    chordColor: chordColor,
+                    commentColor: commentColor,
+                    tabBgColor: tabBgColor,
+                    scrollColor: scrollColor,
+                    showEyeFocus: widget.showEyeFocus,
+                    slideWindowLines: widget.slideWindowLines,
+                    highlightedChordDocRect: _tappedChordDocRect,
+                  ),
                 ),
               ),
             ),
@@ -946,6 +1011,7 @@ class _LyricsCustomPainter extends CustomPainter {
     required this.scrollColor,
     required this.showEyeFocus,
     this.slideWindowLines,
+    this.highlightedChordDocRect,
   }) : super(repaint: controller);
 
   final LyricsCanvasController controller;
@@ -963,6 +1029,7 @@ class _LyricsCustomPainter extends CustomPainter {
   final Color scrollColor;
   final bool showEyeFocus;
   final int? slideWindowLines;
+  final Rect? highlightedChordDocRect;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1001,6 +1068,17 @@ class _LyricsCustomPainter extends CustomPainter {
           colors: [Color(0x003A82C5), Color(0xCC3A82C5)],
         ).createShader(rect);
       canvas.drawRect(rect, paint);
+    }
+
+    // 1b. Brief tap highlight pill behind tapped chord
+    if (highlightedChordDocRect != null) {
+      final screenRect = highlightedChordDocRect!.shift(
+        Offset(-scrollX, -scrollY),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(screenRect, const Radius.circular(6)),
+        Paint()..color = chordColor.withValues(alpha: 0.22),
+      );
     }
 
     // 2. Visible lyrics lines
@@ -1156,7 +1234,8 @@ class _LyricsCustomPainter extends CustomPainter {
       oldDelegate.tabBgColor != tabBgColor ||
       oldDelegate.scrollColor != scrollColor ||
       oldDelegate.showEyeFocus != showEyeFocus ||
-      oldDelegate.slideWindowLines != slideWindowLines;
+      oldDelegate.slideWindowLines != slideWindowLines ||
+      oldDelegate.highlightedChordDocRect != highlightedChordDocRect;
 }
 
 class _ArrangeKey {

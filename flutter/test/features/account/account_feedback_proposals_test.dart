@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
 import 'package:songbook/core/api/api_providers.dart';
@@ -241,6 +242,29 @@ void main() {
             'has_more': false,
           });
         }
+        if (opts.path == '/feedback/threads/th-10' && opts.method == 'GET') {
+          return (200, {
+            'id': 'th-10',
+            'subject': 'Capo suggestion',
+            'category': 'feedback',
+            'status': 'open',
+            'unread_count': 0,
+            'messages': [
+              {
+                'id': 'm-1',
+                'author_type': 'user',
+                'author_name': 'Me',
+                'body': 'Could you add capo info?',
+              },
+              {
+                'id': 'm-2',
+                'author_type': 'admin',
+                'author_name': 'igrek',
+                'body': 'Thanks! We added it.',
+              },
+            ],
+          });
+        }
         if (opts.path == '/accounts/me/proposals') {
           return (200, {
             'proposals': [
@@ -282,10 +306,14 @@ void main() {
 
       expect(find.text('Capo suggestion'), findsOneWidget);
       expect(find.text('2'), findsWidgets);
+      // New message FAB is visible on Inbox tab.
+      expect(find.text('New message'), findsOneWidget);
 
       await tester.tap(find.text('My Proposals'));
       await tester.pumpAndSettle();
 
+      // New message FAB hides on My Proposals tab.
+      expect(find.text('New message'), findsNothing);
       expect(find.text('Wonderwall'), findsOneWidget);
       expect(find.text('Pending'), findsOneWidget);
 
@@ -294,6 +322,32 @@ void main() {
 
       expect(find.textContaining('Changes compared to "Wonderwall"'), findsOneWidget);
       expect(find.text('+1'), findsOneWidget);
+
+      // Dismiss proposal details sheet, return to Inbox, and open thread detail.
+      Navigator.of(tester.element(find.text('+1'))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Inbox'));
+      await tester.pumpAndSettle();
+      expect(find.text('New message'), findsOneWidget);
+
+      await tester.tap(find.text('Capo suggestion'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Could you add capo info?'), findsOneWidget);
+      expect(find.text('Thanks! We added it.'), findsOneWidget);
+      // Send button is disabled while reply text is empty.
+      final sendBtnEmpty = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.send),
+      );
+      expect(sendBtnEmpty.onPressed, isNull);
+
+      // Typing enables the Send button.
+      await tester.enterText(find.byType(TextField), 'Awesome, thanks!');
+      await tester.pumpAndSettle();
+      final sendBtnReady = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.send),
+      );
+      expect(sendBtnReady.onPressed, isNotNull);
     });
   });
 }

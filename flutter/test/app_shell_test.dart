@@ -87,7 +87,10 @@ void main() {
 
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
-    expect(find.text('Songbook · Top'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('Songbook')),
+      findsOneWidget,
+    );
 
     final topListFinder = find.byKey(const PageStorageKey<String>('tab_top_list'));
     await tester.drag(topListFinder, const Offset(0, -600));
@@ -100,15 +103,24 @@ void main() {
 
     await tester.tap(find.text('Search'));
     await tester.pumpAndSettle();
-    expect(find.text('Songbook · Search'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('Search')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('My Songs'));
     await tester.pumpAndSettle();
-    expect(find.text('Songbook · My Songs'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('My Songs')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Top'));
     await tester.pumpAndSettle();
-    expect(find.text('Songbook · Top'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('Songbook')),
+      findsOneWidget,
+    );
 
     final scrolledAfter = tester.state<ScrollableState>(
       find.descendant(of: topListFinder, matching: find.byType(Scrollable)),
@@ -126,7 +138,32 @@ void main() {
 
     await tester.tap(find.text('Artists'));
     await tester.pumpAndSettle();
-    expect(find.text('Songbook · Artists'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('Artists')),
+      findsOneWidget,
+    );
+    // Secondary quick-access buttons appear in NavigationRail trailing area.
+    final rail = find.byType(NavigationRail);
+    expect(
+      find.descendant(of: rail, matching: find.byTooltip('Playlists')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rail, matching: find.byTooltip('Favourites')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rail, matching: find.byTooltip('History')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rail, matching: find.byTooltip('Feedback')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rail, matching: find.byTooltip('Settings')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('drawer navigates to Settings and switches theme mode', (
@@ -186,7 +223,10 @@ void main() {
   testWidgets('root path / redirects cleanly to Top Songs', (tester) async {
     await pumpApp(tester, initialLocation: '/');
 
-    expect(find.text('Songbook · Top'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('Songbook')),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -195,10 +235,20 @@ void main() {
       await pumpApp(tester);
 
       // Verify v1-inspired blue top bar theme and lighter dark list background.
-      final theme = Theme.of(tester.element(find.text('Songbook · Top')));
+      final theme = Theme.of(
+        tester.element(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text('Songbook'),
+          ),
+        ),
+      );
       expect(theme.appBarTheme.backgroundColor, songbookAppBarBlue);
       expect(theme.appBarTheme.foregroundColor, Colors.white);
       expect(theme.scaffoldBackgroundColor, songbookDarkBackground);
+      expect(theme.tabBarTheme.labelColor, Colors.white);
+      expect(theme.tabBarTheme.unselectedLabelColor, Colors.white70);
+      expect(theme.snackBarTheme.behavior, SnackBarBehavior.floating);
       // Top Songs shows music note icons rather than numbered CircleAvatars.
       expect(find.byIcon(Icons.music_note_outlined), findsWidgets);
       expect(find.byType(CircleAvatar), findsNothing);
@@ -234,7 +284,13 @@ void main() {
         find.descendant(of: drawerFinder, matching: find.text('Artists')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Songbook · Artists'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Artists'),
+        ),
+        findsOneWidget,
+      );
       expect(find.byIcon(Icons.person_outline), findsWidgets);
 
       // Switch app language to Polish in Settings and verify full PL rendering.
@@ -277,7 +333,13 @@ void main() {
       await tester.tap(find.byTooltip('Wstecz'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Songbook · Artyści'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Artyści'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byIcon(Icons.menu));
       await tester.pumpAndSettle();
       expect(
@@ -312,7 +374,10 @@ void main() {
       // Switch to Search tab, open drawer, then hit system Back -> closes drawer and stays on Search.
       await tester.tap(find.text('Search'));
       await tester.pumpAndSettle();
-      expect(find.text('Songbook · Search'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: find.text('Search')),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
@@ -321,12 +386,21 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(Drawer), findsNothing);
-      expect(find.text('Songbook · Search'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: find.text('Search')),
+        findsOneWidget,
+      );
 
       // Hit system Back again on Search -> returns to Top tab cleanly.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Songbook · Top'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Songbook'),
+        ),
+        findsOneWidget,
+      );
 
       // Open a song -> open drawer via hamburger -> navigate to Settings -> Back twice -> responsive on Top.
       await tester.tap(find.text('Top Song #1'));
@@ -359,10 +433,22 @@ void main() {
       // Back from Song Preview -> back on Top tab and still interactive.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Songbook · Top'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Songbook'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Artists'));
       await tester.pumpAndSettle();
-      expect(find.text('Songbook · Artists'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Artists'),
+        ),
+        findsOneWidget,
+      );
     },
   );
 
@@ -389,8 +475,32 @@ void main() {
       // Tap Top tab right above the keyboard -> switches tab and unfocuses search field.
       await tester.tap(find.text('Top'));
       await tester.pumpAndSettle();
-      expect(find.text('Songbook · Top'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Songbook'),
+        ),
+        findsOneWidget,
+      );
       expect(searchField.focusNode?.hasFocus, isFalse);
     },
   );
+
+  test('AMOLED theme defines complete surface containers and TabBar/Rail/Divider themes', () {
+    final amoled = buildSongbookTheme(Brightness.dark, pureBlack: true);
+    expect(amoled.colorScheme.surface, Colors.black);
+    expect(amoled.colorScheme.surfaceContainerHigh, const Color(0xFF181B24));
+    expect(amoled.colorScheme.surfaceContainerHighest, const Color(0xFF222633));
+    expect(amoled.tabBarTheme.labelColor, Colors.white);
+    expect(amoled.tabBarTheme.unselectedLabelColor, Colors.white70);
+    expect(amoled.tabBarTheme.indicatorColor, Colors.white);
+    expect(amoled.tabBarTheme.dividerColor, Colors.transparent);
+    expect(amoled.snackBarTheme.behavior, SnackBarBehavior.floating);
+    expect(
+      amoled.navigationRailTheme.backgroundColor,
+      amoled.colorScheme.surfaceContainer,
+    );
+    expect(amoled.dividerTheme.thickness, 1);
+    expect(amoled.listTileTheme.shape, isNull);
+  });
 }
