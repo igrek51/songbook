@@ -85,32 +85,34 @@ class DriftUserDataStore implements UserDataStore {
 
   @override
   Future<void> setFavourite(SongRef ref, {required bool isFavourite}) async {
-    if (!isFavourite) {
-      await (_db.delete(
-        _db.favouritesTable,
-      )..where((t) => t.storageKey.equals(ref.storageKey))).go();
-      return;
-    }
-    final existingRows = await _db.select(_db.favouritesTable).get();
-    final existing = existingRows
-        .where((r) => r.storageKey == ref.storageKey)
-        .firstOrNull;
-    final maxOrder = existingRows.fold<int>(
-      -1,
-      (maxVal, row) => row.sortOrder > maxVal ? row.sortOrder : maxVal,
-    );
-    final nextOrder = existing?.sortOrder ?? (maxOrder + 1);
-    await _db
-        .into(_db.favouritesTable)
-        .insertOnConflictUpdate(
-          FavouritesTableCompanion.insert(
-            storageKey: ref.storageKey,
-            songId: ref.songId,
-            isCustom: ref.isCustom,
-            legacyPublicId: Value(ref.legacyPublicId),
-            sortOrder: Value(nextOrder),
-          ),
-        );
+    await _db.transaction(() async {
+      if (!isFavourite) {
+        await (_db.delete(
+          _db.favouritesTable,
+        )..where((t) => t.storageKey.equals(ref.storageKey))).go();
+        return;
+      }
+      final existingRows = await _db.select(_db.favouritesTable).get();
+      final existing = existingRows
+          .where((r) => r.storageKey == ref.storageKey)
+          .firstOrNull;
+      final maxOrder = existingRows.fold<int>(
+        -1,
+        (maxVal, row) => row.sortOrder > maxVal ? row.sortOrder : maxVal,
+      );
+      final nextOrder = existing?.sortOrder ?? (maxOrder + 1);
+      await _db
+          .into(_db.favouritesTable)
+          .insertOnConflictUpdate(
+            FavouritesTableCompanion.insert(
+              storageKey: ref.storageKey,
+              songId: ref.songId,
+              isCustom: ref.isCustom,
+              legacyPublicId: Value(ref.legacyPublicId),
+              sortOrder: Value(nextOrder),
+            ),
+          );
+    });
   }
 
   @override
@@ -130,23 +132,25 @@ class DriftUserDataStore implements UserDataStore {
 
   @override
   Future<void> upsertPlaylist(Playlist playlist) async {
-    final allRows = await _db.select(_db.playlistsTable).get();
-    final existing = allRows.where((r) => r.id == playlist.id).firstOrNull;
-    final maxOrder = allRows.fold<int>(
-      -1,
-      (maxVal, row) => row.sortOrder > maxVal ? row.sortOrder : maxVal,
-    );
-    final sortOrder = existing?.sortOrder ?? (maxOrder + 1);
-    await _db
-        .into(_db.playlistsTable)
-        .insertOnConflictUpdate(
-          PlaylistsTableCompanion.insert(
-            id: playlist.id,
-            name: playlist.name,
-            songsJson: jsonEncode([for (final s in playlist.songs) s.toJson()]),
-            sortOrder: Value(sortOrder),
-          ),
-        );
+    await _db.transaction(() async {
+      final allRows = await _db.select(_db.playlistsTable).get();
+      final existing = allRows.where((r) => r.id == playlist.id).firstOrNull;
+      final maxOrder = allRows.fold<int>(
+        -1,
+        (maxVal, row) => row.sortOrder > maxVal ? row.sortOrder : maxVal,
+      );
+      final sortOrder = existing?.sortOrder ?? (maxOrder + 1);
+      await _db
+          .into(_db.playlistsTable)
+          .insertOnConflictUpdate(
+            PlaylistsTableCompanion.insert(
+              id: playlist.id,
+              name: playlist.name,
+              songsJson: jsonEncode([for (final s in playlist.songs) s.toJson()]),
+              sortOrder: Value(sortOrder),
+            ),
+          );
+    });
   }
 
   @override
@@ -205,10 +209,19 @@ class DriftUserDataStore implements UserDataStore {
         _db.historyTable,
       )..orderBy([(t) => OrderingTerm.desc(t.timestampMs)])).get();
       if (all.length > maxEntries) {
-        final overflowKeys = all.skip(maxEntries).map((e) => e.storageKey);
-        await (_db.delete(
-          _db.historyTable,
-        )..where((t) => t.storageKey.isIn(overflowKeys))).go();
+        final overflowKeys = all
+            .skip(maxEntries)
+            .map((e) => e.storageKey)
+            .toList(growable: false);
+        const chunkSize = 500;
+        for (var i = 0; i < overflowKeys.length; i += chunkSize) {
+          final end = (i + chunkSize < overflowKeys.length)
+              ? i + chunkSize
+              : overflowKeys.length;
+          await (_db.delete(
+            _db.historyTable,
+          )..where((t) => t.storageKey.isIn(overflowKeys.sublist(i, end)))).go();
+        }
       }
     });
   }
@@ -314,16 +327,18 @@ class DriftUserDataStore implements UserDataStore {
   }
 
   @override
-  Future<UserDataSnapshot> exportSnapshot() async {
-    return UserDataSnapshot(
-      customSongs: await getCustomSongs(),
-      crossTrackSyncState: await getCrossTrackSyncState(),
-      favourites: await getFavourites(),
-      playlists: await getPlaylists(),
-      history: await getHistory(),
-      tweaks: await getAllTweaks(),
-      settings: await getSettings(),
-    );
+  Future<UserDataSnapshot> exportSnapshot() {
+    return _db.transaction(() async {
+      return UserDataSnapshot(
+        customSongs: await getCustomSongs(),
+        crossTrackSyncState: await getCrossTrackSyncState(),
+        favourites: await getFavourites(),
+        playlists: await getPlaylists(),
+        history: await getHistory(),
+        tweaks: await getAllTweaks(),
+        settings: await getSettings(),
+      );
+    });
   }
 
   @override
@@ -351,9 +366,64 @@ class DriftUserDataStore implements UserDataStore {
         });
       }
 
-      await saveCrossTrackSyncState(snapshot.crossTrackSyncState);
+      if (replace) {
+        await saveCrossTrackSyncState(snapshot.crossTrackSyncState);
+      } else {
+        final existingSync = await getCrossTrackSyncState();
+        final incomingSync = snapshot.crossTrackSyncState;
+        await saveCrossTrackSyncState(
+          existingSync.copyWith(
+            lastLocalHash: existingSync.lastLocalHash.isNotEmpty
+                ? existingSync.lastLocalHash
+                : incomingSync.lastLocalHash,
+            lastRemoteHash: existingSync.lastRemoteHash.isNotEmpty
+                ? existingSync.lastRemoteHash
+                : incomingSync.lastRemoteHash,
+            localIdToRemoteMap: {
+              ...incomingSync.localIdToRemoteMap,
+              ...existingSync.localIdToRemoteMap,
+            },
+            localTrash: {...incomingSync.localTrash, ...existingSync.localTrash},
+            deletedPlaylists: {
+              ...incomingSync.deletedPlaylists,
+              ...existingSync.deletedPlaylists,
+            },
+            deletedFavourites: {
+              ...incomingSync.deletedFavourites,
+              ...existingSync.deletedFavourites,
+            },
+            favouriteUpdatedAtMs: {
+              ...incomingSync.favouriteUpdatedAtMs,
+              ...existingSync.favouriteUpdatedAtMs,
+            },
+            playlistUpdatedAtMs: {
+              ...incomingSync.playlistUpdatedAtMs,
+              ...existingSync.playlistUpdatedAtMs,
+            },
+            tweakUpdatedAtMs: {
+              ...incomingSync.tweakUpdatedAtMs,
+              ...existingSync.tweakUpdatedAtMs,
+            },
+            folderUpdatedAtMs: {
+              ...incomingSync.folderUpdatedAtMs,
+              ...existingSync.folderUpdatedAtMs,
+            },
+            deletedFolders: {
+              ...incomingSync.deletedFolders,
+              ...existingSync.deletedFolders,
+            },
+          ),
+        );
+      }
 
       if (snapshot.favourites.isNotEmpty) {
+        final favBaseOrder = replace
+            ? 0
+            : (await _db.select(_db.favouritesTable).get()).fold<int>(
+                    -1,
+                    (m, r) => r.sortOrder > m ? r.sortOrder : m,
+                  ) +
+                  1;
         await _db.batch((batch) {
           batch.insertAllOnConflictUpdate(_db.favouritesTable, [
             for (var i = 0; i < snapshot.favourites.length; i++)
@@ -362,13 +432,20 @@ class DriftUserDataStore implements UserDataStore {
                 songId: snapshot.favourites[i].songId,
                 isCustom: snapshot.favourites[i].isCustom,
                 legacyPublicId: Value(snapshot.favourites[i].legacyPublicId),
-                sortOrder: Value(i),
+                sortOrder: Value(favBaseOrder + i),
               ),
           ]);
         });
       }
 
       if (snapshot.playlists.isNotEmpty) {
+        final plBaseOrder = replace
+            ? 0
+            : (await _db.select(_db.playlistsTable).get()).fold<int>(
+                    -1,
+                    (m, r) => r.sortOrder > m ? r.sortOrder : m,
+                  ) +
+                  1;
         await _db.batch((batch) {
           batch.insertAllOnConflictUpdate(_db.playlistsTable, [
             for (var i = 0; i < snapshot.playlists.length; i++)
@@ -378,16 +455,18 @@ class DriftUserDataStore implements UserDataStore {
                 songsJson: jsonEncode([
                   for (final s in snapshot.playlists[i].songs) s.toJson(),
                 ]),
-                sortOrder: Value(i),
+                sortOrder: Value(plBaseOrder + i),
               ),
           ]);
         });
       }
 
       if (snapshot.history.isNotEmpty) {
+        final cappedHistory = List<HistoryEntry>.of(snapshot.history)
+          ..sort((a, b) => b.timestampMs.compareTo(a.timestampMs));
         await _db.batch((batch) {
           batch.insertAllOnConflictUpdate(_db.historyTable, [
-            for (final entry in snapshot.history)
+            for (final entry in cappedHistory.take(50))
               HistoryTableCompanion.insert(
                 storageKey: entry.songRef.storageKey,
                 songId: entry.songRef.songId,
@@ -415,7 +494,9 @@ class DriftUserDataStore implements UserDataStore {
         });
       }
 
-      await saveSettings(snapshot.settings);
+      if (replace) {
+        await saveSettings(snapshot.settings);
+      }
     });
   }
 
@@ -445,56 +526,77 @@ class DriftUserDataStore implements UserDataStore {
         }
       }
 
-      // 2. Favourites
+      // 2. Favourites (deduplicate by storageKey, detect index-wise change)
       final favourites = await getFavourites();
-      final nextFavourites = favourites.map(remapRef).toList(growable: false);
-      if (nextFavourites.any((r) => !favourites.contains(r))) {
+      var favChanged = false;
+      final seenFavKeys = <String>{};
+      final dedupedFavs = <SongRef>[];
+      for (final ref in favourites) {
+        final mapped = remapRef(ref);
+        if (mapped != ref) favChanged = true;
+        if (seenFavKeys.add(mapped.storageKey)) {
+          dedupedFavs.add(mapped);
+        } else {
+          favChanged = true;
+        }
+      }
+      if (favChanged) {
         await _db.delete(_db.favouritesTable).go();
         await _db.batch((batch) {
           batch.insertAllOnConflictUpdate(_db.favouritesTable, [
-            for (var i = 0; i < nextFavourites.length; i++)
+            for (var i = 0; i < dedupedFavs.length; i++)
               FavouritesTableCompanion.insert(
-                storageKey: nextFavourites[i].storageKey,
-                songId: nextFavourites[i].songId,
-                isCustom: nextFavourites[i].isCustom,
-                legacyPublicId: Value(nextFavourites[i].legacyPublicId),
+                storageKey: dedupedFavs[i].storageKey,
+                songId: dedupedFavs[i].songId,
+                isCustom: dedupedFavs[i].isCustom,
+                legacyPublicId: Value(dedupedFavs[i].legacyPublicId),
                 sortOrder: Value(i),
               ),
           ]);
         });
       }
 
-      // 3. Playlists
+      // 3. Playlists (deduplicate remapped entries within each playlist)
       final playlists = await getPlaylists();
       for (final playlist in playlists) {
         var changed = false;
+        final seenSongKeys = <String>{};
         final mappedSongs = <SongRef>[];
         for (final ref in playlist.songs) {
           final mapped = remapRef(ref);
           if (mapped != ref) changed = true;
-          mappedSongs.add(mapped);
+          if (seenSongKeys.add(mapped.storageKey)) {
+            mappedSongs.add(mapped);
+          } else {
+            changed = true;
+          }
         }
         if (changed) {
           await upsertPlaylist(playlist.copyWith(songs: mappedSongs));
         }
       }
 
-      // 4. History
+      // 4. History (deduplicate by storageKey keeping the newest timestamp)
       final history = await getHistory();
       var historyChanged = false;
-      final mappedHistory = <HistoryEntry>[];
+      final historyByKey = <String, HistoryEntry>{};
       for (final entry in history) {
         final mapped = remapRef(entry.songRef);
         if (mapped != entry.songRef) historyChanged = true;
-        mappedHistory.add(
-          HistoryEntry(songRef: mapped, timestampMs: entry.timestampMs),
+        final candidate = HistoryEntry(
+          songRef: mapped,
+          timestampMs: entry.timestampMs,
         );
+        final existing = historyByKey[mapped.storageKey];
+        if (existing == null || candidate.timestampMs > existing.timestampMs) {
+          historyByKey[mapped.storageKey] = candidate;
+        }
       }
       if (historyChanged) {
         await _db.delete(_db.historyTable).go();
         await _db.batch((batch) {
           batch.insertAllOnConflictUpdate(_db.historyTable, [
-            for (final entry in mappedHistory)
+            for (final entry in historyByKey.values)
               HistoryTableCompanion.insert(
                 storageKey: entry.songRef.storageKey,
                 songId: entry.songRef.songId,
@@ -506,27 +608,32 @@ class DriftUserDataStore implements UserDataStore {
         });
       }
 
-      // 5. Tweaks (transposition + autoscrollSpeed)
+      // 5. Tweaks (prefer existing non-legacy v2 row over remapped v1 collision)
       final tweaks = await getAllTweaks();
       var tweaksChanged = false;
-      final mappedTweaks = <SongTweak>[];
+      final tweaksByKey = <String, ({SongTweak tweak, bool wasLegacy})>{};
       for (final tweak in tweaks) {
+        final wasLegacy = tweak.songRef.needsLegacyRemap;
         final mapped = remapRef(tweak.songRef);
         if (mapped != tweak.songRef) tweaksChanged = true;
-        mappedTweaks.add(tweak.copyWith(songRef: mapped));
+        final next = tweak.copyWith(songRef: mapped);
+        final existing = tweaksByKey[mapped.storageKey];
+        if (existing == null || (existing.wasLegacy && !wasLegacy)) {
+          tweaksByKey[mapped.storageKey] = (tweak: next, wasLegacy: wasLegacy);
+        }
       }
       if (tweaksChanged) {
         await _db.delete(_db.songTweaksTable).go();
         await _db.batch((batch) {
           batch.insertAllOnConflictUpdate(_db.songTweaksTable, [
-            for (final tweak in mappedTweaks)
+            for (final item in tweaksByKey.values)
               SongTweaksTableCompanion.insert(
-                storageKey: tweak.songRef.storageKey,
-                songId: tweak.songRef.songId,
-                isCustom: tweak.songRef.isCustom,
-                legacyPublicId: Value(tweak.songRef.legacyPublicId),
-                transposition: Value(tweak.transposition),
-                autoscrollSpeed: Value(tweak.autoscrollSpeed),
+                storageKey: item.tweak.songRef.storageKey,
+                songId: item.tweak.songRef.songId,
+                isCustom: item.tweak.songRef.isCustom,
+                legacyPublicId: Value(item.tweak.songRef.legacyPublicId),
+                transposition: Value(item.tweak.transposition),
+                autoscrollSpeed: Value(item.tweak.autoscrollSpeed),
               ),
           ]);
         });

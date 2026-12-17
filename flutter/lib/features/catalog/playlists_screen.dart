@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/router.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
 import '../shares/share_screens.dart';
@@ -16,10 +18,20 @@ class PlaylistsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
-    final playlists = ref.watch(libraryControllerProvider).playlists;
+    final library = ref.watch(libraryControllerProvider);
+    final playlists = library.playlists;
 
     return Scaffold(
-      appBar: AppBar(title: Text(s.drawerPlaylists)),
+      appBar: AppBar(
+        leading: context.canPop()
+            ? null
+            : IconButton(
+                tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go(AppRoutes.top),
+              ),
+        title: Text(s.drawerPlaylists),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           final name = await showPlaylistNameDialog(
@@ -35,7 +47,9 @@ class PlaylistsScreen extends ConsumerWidget {
         icon: const Icon(Icons.add),
         label: Text(s.t('New playlist', 'Nowa playlista')),
       ),
-      body: playlists.isEmpty
+      body: library.isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : playlists.isEmpty
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(32),
@@ -288,6 +302,21 @@ class PlaylistFillScreen extends ConsumerStatefulWidget {
 
 class _PlaylistFillScreenState extends ConsumerState<PlaylistFillScreen> {
   String _query = '';
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 160), () {
+      if (!mounted) return;
+      setState(() => _query = value);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -308,7 +337,10 @@ class _PlaylistFillScreenState extends ConsumerState<PlaylistFillScreen> {
     final selectedKeys = playlist.songs.map((song) => song.storageKey).toSet();
     final items = CatalogSearchEngine.search(
       library.allItems,
-      SongSearchFilter(query: _query),
+      SongSearchFilter(
+        query: _query,
+        includeLyricsSearch: library.settings.songLyricsSearch,
+      ),
       excludedLanguages: library.excludedLanguages,
     );
 
@@ -323,7 +355,7 @@ class _PlaylistFillScreenState extends ConsumerState<PlaylistFillScreen> {
           Padding(
             padding: const EdgeInsets.all(12),
             child: TextField(
-              onChanged: (v) => setState(() => _query = v),
+              onChanged: _onQueryChanged,
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
                 hintText: s.t('Filter songs...', 'Filtruj piosenki...'),

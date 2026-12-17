@@ -1,6 +1,12 @@
 import '../features/settings/backup_service.dart';
 import 'platform_bridge_interface.dart';
 
+/// Reads a pending OAuth `?code=...` callback URI on Web without mutating URL.
+Uri? peekWebOAuthCallbackUri() => null;
+
+/// Clears OAuth query parameters from the browser address bar on Web.
+void clearWebOAuthCallbackFromUrl() {}
+
 /// Reads and clears a pending OAuth `?code=...` callback URI on Web, or `null`.
 Uri? consumeWebOAuthCallbackUri() => null;
 

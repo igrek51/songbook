@@ -118,12 +118,9 @@ class ChordsAboveArranger {
             fragment.x += overlappedBy;
           }
         }
-        for (final fragment in chords) {
-          if (fragment.x > splitPoint) {
-            fragment.x += overlappedBy;
-          }
+        for (var j = i; j < chords.length; j++) {
+          chords[j].x += overlappedBy;
         }
-        chord.x += overlappedBy;
       }
     }
   }

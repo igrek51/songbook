@@ -57,6 +57,8 @@ abstract final class LegacyShareCodec {
     return null;
   }
 
+  static const int _maxDecompressedBytes = 2 * 1024 * 1024;
+
   static LegacySharedSong decode(String encoded) {
     final normalized = encoded
         .trim()
@@ -65,9 +67,14 @@ abstract final class LegacyShareCodec {
         .replaceAll('-', '=');
     final padded = base64.normalize(normalized);
     final compressed = base64Decode(padded);
-    final protoBytes = Uint8List.fromList(
-      const GZipDecoder().decodeBytes(compressed),
-    );
+    if (compressed.length > _maxDecompressedBytes) {
+      throw const FormatException('Shared song payload is too large');
+    }
+    final decodedBytes = const GZipDecoder().decodeBytes(compressed);
+    if (decodedBytes.length > _maxDecompressedBytes) {
+      throw const FormatException('Shared song payload exceeds size limit');
+    }
+    final protoBytes = Uint8List.fromList(decodedBytes);
     return _decodeProto(protoBytes);
   }
 
@@ -111,7 +118,7 @@ abstract final class LegacyShareCodec {
       if (wireType == 2) {
         // Length-delimited (UTF-8 string)
         final length = readVarint();
-        if (offset + length > bytes.length) {
+        if (length < 0 || length > bytes.length - offset) {
           throw const FormatException('Truncated protobuf length-delimited field');
         }
         final value = utf8.decode(bytes.sublist(offset, offset + length));
@@ -130,8 +137,14 @@ abstract final class LegacyShareCodec {
           notation = ChordsNotation.fromId(val) ?? ChordsNotation.english;
         }
       } else if (wireType == 1) {
+        if (bytes.length - offset < 8) {
+          throw const FormatException('Truncated protobuf 64-bit field');
+        }
         offset += 8;
       } else if (wireType == 5) {
+        if (bytes.length - offset < 4) {
+          throw const FormatException('Truncated protobuf 32-bit field');
+        }
         offset += 4;
       } else {
         throw FormatException('Unsupported protobuf wire type $wireType');

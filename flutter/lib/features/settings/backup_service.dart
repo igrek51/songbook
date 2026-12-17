@@ -88,6 +88,17 @@ class PortableBackupService {
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
+  static const Set<String> _recognizedV2Keys = {
+    'schema_version',
+    'custom_songs',
+    'playlists',
+    'favourites',
+    'history',
+    'tweaks',
+    'settings',
+    'cross_track_sync_state',
+  };
+
   Future<BackupImportReport> importPortableBackupJson(
     String rawJson, {
     bool merge = true,
@@ -96,10 +107,36 @@ class PortableBackupService {
     if (decoded is! Map) {
       throw const FormatException('Backup file must be a JSON object.');
     }
-    final incoming = UserDataSnapshot.fromJson(
-      decoded.map((k, v) => MapEntry(k.toString(), v)),
+    final map = decoded.map((k, v) => MapEntry(k.toString(), v));
+    final hasRecognizedKey = _recognizedV2Keys.any(map.containsKey);
+    if (!hasRecognizedKey) {
+      throw const FormatException(
+        'Unrecognized backup format: expected Songbook v2 JSON backup.',
+      );
+    }
+    for (final listKey in const [
+      'custom_songs',
+      'playlists',
+      'favourites',
+      'history',
+      'tweaks',
+    ]) {
+      if (map[listKey] != null && map[listKey] is! List) {
+        throw FormatException('Invalid "$listKey" section in backup file.');
+      }
+    }
+    final incoming = UserDataSnapshot.fromJson(map);
+    final preRemapped = await _remapSnapshotLegacyIds(incoming);
+    final report = await _applySnapshot(preRemapped.snapshot, merge: merge);
+    final postRemapped = await _remapLegacyIds();
+    return BackupImportReport(
+      customSongsCount: report.customSongsCount,
+      playlistsCount: report.playlistsCount,
+      favouritesCount: report.favouritesCount,
+      tweaksCount: report.tweaksCount,
+      remappedLegacyCount: preRemapped.remappedCount + postRemapped,
+      warnings: report.warnings,
     );
-    return _applySnapshot(incoming, merge: merge);
   }
 
   Future<BackupImportReport> importLegacyV1Backup(
@@ -111,23 +148,100 @@ class PortableBackupService {
       compositeBackupJson,
       deviceFileJson: deviceFileJson,
     );
+    final preRemapped = await _remapSnapshotLegacyIds(result.snapshot);
+    final report = await _applySnapshot(
+      preRemapped.snapshot,
+      merge: merge,
+      warnings: result.report.warnings,
+    );
     if (result.migratedDeviceId != null &&
         result.migratedDeviceId!.isNotEmpty) {
       await identityService.setDeviceId(result.migratedDeviceId!);
     }
-    final report = await _applySnapshot(
-      result.snapshot,
-      merge: merge,
-      warnings: result.report.warnings,
-    );
-    final remapped = await _remapLegacyIds();
+    final postRemapped = await _remapLegacyIds();
     return BackupImportReport(
       customSongsCount: report.customSongsCount,
       playlistsCount: report.playlistsCount,
       favouritesCount: report.favouritesCount,
       tweaksCount: report.tweaksCount,
-      remappedLegacyCount: remapped,
+      remappedLegacyCount: preRemapped.remappedCount + postRemapped,
       warnings: report.warnings,
+    );
+  }
+
+  Future<({UserDataSnapshot snapshot, int remappedCount})>
+  _remapSnapshotLegacyIds(UserDataSnapshot snapshot) async {
+    final legacyMap = await catalogStore.getLegacyIdToUuidMap();
+    if (legacyMap.isEmpty) return (snapshot: snapshot, remappedCount: 0);
+    var count = 0;
+
+    SongRef remapRef(SongRef ref) {
+      if (!ref.needsLegacyRemap) return ref;
+      final uuid = legacyMap[ref.legacyPublicId!];
+      if (uuid == null) return ref;
+      count++;
+      return ref.resolveToPublicUuid(uuid);
+    }
+
+    final mappedSongs = [
+      for (final song in snapshot.customSongs)
+        if (song.originalSongId == null &&
+            song.originalSongLegacyId != null &&
+            legacyMap[song.originalSongLegacyId!] != null)
+          (() {
+            count++;
+            return song.copyWith(
+              originalSongId: legacyMap[song.originalSongLegacyId!],
+            );
+          })()
+        else
+          song,
+    ];
+    final seenFavs = <String>{};
+    final mappedFavs = <SongRef>[];
+    for (final fav in snapshot.favourites) {
+      final m = remapRef(fav);
+      if (seenFavs.add(m.storageKey)) mappedFavs.add(m);
+    }
+    final mappedPlaylists = [
+      for (final pl in snapshot.playlists)
+        (() {
+          final seen = <String>{};
+          final songs = <SongRef>[];
+          for (final ref in pl.songs) {
+            final m = remapRef(ref);
+            if (seen.add(m.storageKey)) songs.add(m);
+          }
+          return pl.copyWith(songs: songs);
+        })(),
+    ];
+    final historyByKey = <String, HistoryEntry>{};
+    for (final entry in snapshot.history) {
+      final m = remapRef(entry.songRef);
+      final next = HistoryEntry(songRef: m, timestampMs: entry.timestampMs);
+      final prev = historyByKey[m.storageKey];
+      if (prev == null || next.timestampMs > prev.timestampMs) {
+        historyByKey[m.storageKey] = next;
+      }
+    }
+    final tweaksByKey = <String, SongTweak>{};
+    for (final tweak in snapshot.tweaks) {
+      final m = remapRef(tweak.songRef);
+      tweaksByKey[m.storageKey] = tweak.copyWith(songRef: m);
+    }
+
+    return (
+      snapshot: UserDataSnapshot(
+        schemaVersion: snapshot.schemaVersion,
+        customSongs: mappedSongs,
+        crossTrackSyncState: snapshot.crossTrackSyncState,
+        favourites: mappedFavs,
+        playlists: mappedPlaylists,
+        history: historyByKey.values.toList(growable: false),
+        tweaks: tweaksByKey.values.toList(growable: false),
+        settings: snapshot.settings,
+      ),
+      remappedCount: count,
     );
   }
 
@@ -169,16 +283,43 @@ class PortableBackupService {
     return userDataStore.remapLegacyPublicSongIds(legacyMap);
   }
 
-  /// Last-Write-Wins per-song CRDT merge of [incoming] on top of [existing],
-  /// honoring deletion tombstones for custom songs, playlists, and favourites,
-  /// and automatically snapshotting overwritten local edits into version history.
+  /// Last-Write-Wins per-item CRDT merge of [incoming] on top of [existing],
+  /// honoring deletion tombstones for custom songs, playlists, favourites,
+  /// tweaks, and folders, and automatically snapshotting overwritten local
+  /// edits into version history.
   static UserDataSnapshot mergeSnapshots(
     UserDataSnapshot existing,
     UserDataSnapshot incoming, {
     int maxSnapshots = 10,
   }) {
-    int toMs(int ts) => ts <= 0 ? 0 : (ts < 1000000000000 ? ts * 1000 : ts);
-    int toSec(int ts) => ts <= 0 ? 0 : (ts >= 1000000000000 ? ts ~/ 1000 : ts);
+    int tombstoneToMs(int ts) =>
+        ts <= 0 ? 0 : (ts < 100000000000 ? ts * 1000 : ts);
+
+    Map<String, int> mergeTombstoneMaps(
+      Map<String, int> a,
+      Map<String, int> b,
+    ) {
+      final out = Map<String, int>.of(a);
+      for (final e in b.entries) {
+        final prev = out[e.key];
+        if (prev == null || tombstoneToMs(e.value) > tombstoneToMs(prev)) {
+          out[e.key] = e.value;
+        }
+      }
+      return out;
+    }
+
+    Map<String, int> mergeMsMaps(
+      Map<String, int> a,
+      Map<String, int> b,
+    ) {
+      final out = Map<String, int>.of(a);
+      for (final e in b.entries) {
+        final prev = out[e.key] ?? 0;
+        if (e.value > prev) out[e.key] = e.value;
+      }
+      return out;
+    }
 
     final localSongsById = <String, CustomSong>{
       for (final song in existing.customSongs) song.id: song,
@@ -202,10 +343,11 @@ class PortableBackupService {
     for (final id in allSongIds) {
       final local = localSongsById[id];
       final remote = remoteSongsById[id];
-      final localDelSec = toSec(localTrash[id] ?? 0);
-      final remoteDelSec = toSec(remoteTrash[id] ?? 0);
-      final maxDelSec = localDelSec >= remoteDelSec ? localDelSec : remoteDelSec;
-      final maxDelMs = toMs(maxDelSec);
+      final localDelRaw = localTrash[id];
+      final remoteDelRaw = remoteTrash[id];
+      final localDelMs = tombstoneToMs(localDelRaw ?? 0);
+      final remoteDelMs = tombstoneToMs(remoteDelRaw ?? 0);
+      final maxDelMs = localDelMs >= remoteDelMs ? localDelMs : remoteDelMs;
 
       final localAliveMs = local?.updateTimeMs ?? 0;
       final remoteAliveMs = remote?.updateTimeMs ?? 0;
@@ -213,7 +355,9 @@ class PortableBackupService {
           localAliveMs >= remoteAliveMs ? localAliveMs : remoteAliveMs;
 
       if (maxDelMs > 0 && maxDelMs >= maxAliveMs) {
-        mergedTrash[id] = maxDelSec;
+        mergedTrash[id] = localDelMs >= remoteDelMs && localDelRaw != null
+            ? localDelRaw
+            : (remoteDelRaw ?? maxDelMs);
         continue;
       }
 
@@ -244,16 +388,11 @@ class PortableBackupService {
               history.removeRange(maxSnapshots, history.length);
             }
           }
-          final mergedFolder =
-              (remote.folder != null && remote.folder!.trim().isNotEmpty)
-              ? remote.folder
-              : local.folder;
-          mergedSongs.add(
-            remote.copyWith(
-              folder: mergedFolder,
-              versionHistory: history,
-            ),
-          );
+          // Honor the strictly newer song's folder (including explicit null/root).
+          mergedSongs.add(remote.copyWith(versionHistory: history));
+        } else if (localAliveMs > remoteAliveMs) {
+          // Honor the strictly newer local song's folder (including explicit null/root).
+          mergedSongs.add(local);
         } else {
           final mergedFolder =
               (local.folder != null && local.folder!.trim().isNotEmpty)
@@ -269,37 +408,68 @@ class PortableBackupService {
     }
     mergedSongs.sort((a, b) => a.id.compareTo(b.id));
 
-    // Tombstone-aware favourites merge
-    final mergedDeletedFavs = <String, int>{
-      ...existing.crossTrackSyncState.deletedFavourites,
-    };
-    for (final entry
-        in incoming.crossTrackSyncState.deletedFavourites.entries) {
-      final prev = mergedDeletedFavs[entry.key] ?? 0;
-      if (entry.value > prev) mergedDeletedFavs[entry.key] = entry.value;
-    }
+    // LWW tombstone-aware favourites merge (newer re-favourite beats older tombstone).
+    final mergedDeletedFavs = mergeTombstoneMaps(
+      existing.crossTrackSyncState.deletedFavourites,
+      incoming.crossTrackSyncState.deletedFavourites,
+    );
+    final mergedFavUpdatedAt = mergeMsMaps(
+      existing.crossTrackSyncState.favouriteUpdatedAtMs,
+      incoming.crossTrackSyncState.favouriteUpdatedAtMs,
+    );
     final favByKey = <String, SongRef>{
-      for (final ref in existing.favourites) ref.storageKey: ref,
       for (final ref in incoming.favourites) ref.storageKey: ref,
+      for (final ref in existing.favourites) ref.storageKey: ref,
     };
-    for (final key in mergedDeletedFavs.keys) {
-      favByKey.remove(key);
+    for (final key in mergedDeletedFavs.keys.toList()) {
+      final delMs = tombstoneToMs(mergedDeletedFavs[key] ?? 0);
+      final addedMs = mergedFavUpdatedAt[key] ?? 0;
+      if (addedMs > delMs && favByKey.containsKey(key)) {
+        mergedDeletedFavs.remove(key);
+      } else if (delMs > 0) {
+        favByKey.remove(key);
+      }
     }
 
-    // Tombstone-aware playlists merge
-    final mergedDeletedPlaylists = <String, int>{
-      ...existing.crossTrackSyncState.deletedPlaylists,
-    };
-    for (final entry in incoming.crossTrackSyncState.deletedPlaylists.entries) {
-      final prev = mergedDeletedPlaylists[entry.key] ?? 0;
-      if (entry.value > prev) mergedDeletedPlaylists[entry.key] = entry.value;
-    }
-    final playlistsById = <String, Playlist>{
+    // LWW tombstone-aware playlists merge (local wins ties; newer edit wins).
+    final mergedDeletedPlaylists = mergeTombstoneMaps(
+      existing.crossTrackSyncState.deletedPlaylists,
+      incoming.crossTrackSyncState.deletedPlaylists,
+    );
+    final localPlTs = existing.crossTrackSyncState.playlistUpdatedAtMs;
+    final remotePlTs = incoming.crossTrackSyncState.playlistUpdatedAtMs;
+    final mergedPlUpdatedAt = mergeMsMaps(localPlTs, remotePlTs);
+    final localPlById = <String, Playlist>{
       for (final pl in existing.playlists) pl.id: pl,
+    };
+    final remotePlById = <String, Playlist>{
       for (final pl in incoming.playlists) pl.id: pl,
     };
-    for (final pid in mergedDeletedPlaylists.keys) {
-      playlistsById.remove(pid);
+    final allPlaylistIds = <String>{
+      ...localPlById.keys,
+      ...remotePlById.keys,
+    };
+    final playlistsById = <String, Playlist>{};
+    for (final pid in allPlaylistIds) {
+      final localPl = localPlById[pid];
+      final remotePl = remotePlById[pid];
+      final lTs = localPlTs[pid] ?? 0;
+      final rTs = remotePlTs[pid] ?? 0;
+      final maxAliveTs = lTs >= rTs ? lTs : rTs;
+      final delMs = tombstoneToMs(mergedDeletedPlaylists[pid] ?? 0);
+      if (delMs > 0 && delMs >= maxAliveTs) {
+        continue;
+      }
+      if (maxAliveTs > delMs) {
+        mergedDeletedPlaylists.remove(pid);
+      }
+      if (localPl != null && remotePl == null) {
+        playlistsById[pid] = localPl;
+      } else if (remotePl != null && localPl == null) {
+        playlistsById[pid] = remotePl;
+      } else if (localPl != null && remotePl != null) {
+        playlistsById[pid] = rTs > lTs ? remotePl : localPl;
+      }
     }
 
     final historyByKey = <String, HistoryEntry>{
@@ -314,10 +484,72 @@ class PortableBackupService {
     final mergedHistory = historyByKey.values.toList()
       ..sort((a, b) => b.timestampMs.compareTo(a.timestampMs));
 
-    final tweaksByKey = <String, SongTweak>{
+    // LWW tweaks merge (including reset-to-default tombstones via tweakUpdatedAtMs).
+    final localTweakTs = existing.crossTrackSyncState.tweakUpdatedAtMs;
+    final remoteTweakTs = incoming.crossTrackSyncState.tweakUpdatedAtMs;
+    final mergedTweakUpdatedAt = mergeMsMaps(
+      localTweakTs,
+      remoteTweakTs,
+    );
+    final localTweaksByKey = <String, SongTweak>{
       for (final t in existing.tweaks) t.songRef.storageKey: t,
+    };
+    final remoteTweaksByKey = <String, SongTweak>{
       for (final t in incoming.tweaks) t.songRef.storageKey: t,
     };
+    final allTweakKeys = <String>{
+      ...localTweaksByKey.keys,
+      ...remoteTweaksByKey.keys,
+      ...mergedTweakUpdatedAt.keys,
+    };
+    final tweaksByKey = <String, SongTweak>{};
+    for (final key in allTweakKeys) {
+      final localT = localTweaksByKey[key];
+      final remoteT = remoteTweaksByKey[key];
+      final lTs = localTweakTs[key] ?? 0;
+      final rTs = remoteTweakTs[key] ?? 0;
+      SongTweak? winner;
+      if (rTs > lTs) {
+        winner = remoteT;
+      } else if (lTs > rTs) {
+        winner = localT;
+      } else {
+        winner = localT ?? remoteT;
+      }
+      if (winner != null) {
+        tweaksByKey[key] = winner;
+      }
+    }
+
+    // LWW tombstone-aware custom folders merge.
+    final mergedFolderUpdatedAt = mergeMsMaps(
+      existing.crossTrackSyncState.folderUpdatedAtMs,
+      incoming.crossTrackSyncState.folderUpdatedAtMs,
+    );
+    final mergedDeletedFolders = mergeTombstoneMaps(
+      existing.crossTrackSyncState.deletedFolders,
+      incoming.crossTrackSyncState.deletedFolders,
+    );
+    final activeFolders = <String>{
+      for (final song in mergedSongs)
+        if (song.folder != null && song.folder!.trim().isNotEmpty)
+          song.folder!.trim(),
+    };
+    for (final folder in {
+      ...existing.settings.customSongFolders,
+      ...incoming.settings.customSongFolders,
+    }) {
+      final clean = folder.trim();
+      if (clean.isEmpty) continue;
+      final delMs = tombstoneToMs(mergedDeletedFolders[clean] ?? 0);
+      final aliveMs = mergedFolderUpdatedAt[clean] ?? 0;
+      if (activeFolders.contains(clean) || delMs == 0 || aliveMs > delMs) {
+        activeFolders.add(clean);
+        if (aliveMs > delMs) {
+          mergedDeletedFolders.remove(clean);
+        }
+      }
+    }
 
     return UserDataSnapshot(
       schemaVersion: incoming.schemaVersion,
@@ -326,16 +558,18 @@ class PortableBackupService {
         localTrash: mergedTrash,
         deletedPlaylists: mergedDeletedPlaylists,
         deletedFavourites: mergedDeletedFavs,
+        favouriteUpdatedAtMs: mergedFavUpdatedAt,
+        playlistUpdatedAtMs: mergedPlUpdatedAt,
+        tweakUpdatedAtMs: mergedTweakUpdatedAt,
+        folderUpdatedAtMs: mergedFolderUpdatedAt,
+        deletedFolders: mergedDeletedFolders,
       ),
       favourites: favByKey.values.toList(growable: false),
       playlists: playlistsById.values.toList(growable: false),
       history: mergedHistory.take(50).toList(growable: false),
       tweaks: tweaksByKey.values.toList(growable: false),
       settings: existing.settings.copyWith(
-        customSongFolders: {
-          ...existing.settings.customSongFolders,
-          ...incoming.settings.customSongFolders,
-        }.toList()..sort(),
+        customSongFolders: activeFolders.toList()..sort(),
       ),
     );
   }
@@ -348,12 +582,14 @@ class PortableBackupService {
     final playlists = List<Playlist>.of(snapshot.playlists)
       ..sort((a, b) => a.id.compareTo(b.id));
     final favs = snapshot.favourites.map((f) => f.storageKey).toList()..sort();
-    final trashKeys = snapshot.crossTrackSyncState.localTrash.keys.toList()
-      ..sort();
-    final delPlKeys =
-        snapshot.crossTrackSyncState.deletedPlaylists.keys.toList()..sort();
-    final delFavKeys =
-        snapshot.crossTrackSyncState.deletedFavourites.keys.toList()..sort();
+    final tweaks = List<SongTweak>.of(snapshot.tweaks)
+      ..sort((a, b) => a.songRef.storageKey.compareTo(b.songRef.storageKey));
+    final sync = snapshot.crossTrackSyncState;
+    Map<String, int> sortedMap(Map<String, int> m) {
+      final keys = m.keys.toList()..sort();
+      return {for (final k in keys) k: m[k]!};
+    }
+
     final folders = List<String>.of(snapshot.settings.customSongFolders)
       ..sort();
 
@@ -375,17 +611,15 @@ class PortableBackupService {
       ],
       'playlists': [for (final p in playlists) p.toJson()],
       'favs': favs,
-      'trash': {
-        for (final k in trashKeys) k: snapshot.crossTrackSyncState.localTrash[k],
-      },
-      'del_pl': {
-        for (final k in delPlKeys)
-          k: snapshot.crossTrackSyncState.deletedPlaylists[k],
-      },
-      'del_fav': {
-        for (final k in delFavKeys)
-          k: snapshot.crossTrackSyncState.deletedFavourites[k],
-      },
+      'tweaks': [for (final t in tweaks) t.toJson()],
+      'trash': sortedMap(sync.localTrash),
+      'del_pl': sortedMap(sync.deletedPlaylists),
+      'del_fav': sortedMap(sync.deletedFavourites),
+      'fav_ts': sortedMap(sync.favouriteUpdatedAtMs),
+      'pl_ts': sortedMap(sync.playlistUpdatedAtMs),
+      'tweak_ts': sortedMap(sync.tweakUpdatedAtMs),
+      'folder_ts': sortedMap(sync.folderUpdatedAtMs),
+      'del_folders': sortedMap(sync.deletedFolders),
       'folders': folders,
     });
     return sha256.convert(utf8.encode(canonical)).toString();
@@ -461,25 +695,33 @@ class DriveBackupClient {
   static const String _cachedFolderIdKey = 'songbook.drive.folder_id';
   static const String _cachedBackupFileIdKey = 'songbook.drive.backup_file_id';
   static const String _lastSyncedMd5Key = 'songbook.drive.last_synced_md5';
+  static const String _lastSyncedLocalDigestKey =
+      'songbook.drive.last_synced_local_digest';
 
   final SecureKvStore kv;
   final Dio _dio;
   final Dio? apiDio;
   String _clientId;
   bool _serverOAuthEnabled = false;
+  Future<String>? _inFlightRefresh;
 
   String get clientId => _clientId;
 
   bool get isConfigured => _clientId.trim().isNotEmpty;
 
+  Future<bool> hasPendingAuthorization() async {
+    final verifier = await kv.read(_pendingVerifierKey);
+    return verifier != null && verifier.trim().isNotEmpty;
+  }
+
   /// Resolves the Google Drive OAuth client ID from build-time env, cached KV,
   /// or the stateless `/api/v2/drive/oauth/config` endpoint on `songbook.igrek.dev`.
   Future<bool> resolveConfiguration() async {
-    if (_clientId.trim().isNotEmpty) {
+    if (_clientId.trim().isNotEmpty && (apiDio == null || _serverOAuthEnabled)) {
       return true;
     }
     final cached = await kv.read(_cachedClientIdKey);
-    if (cached != null && cached.trim().isNotEmpty) {
+    if (_clientId.trim().isEmpty && cached != null && cached.trim().isNotEmpty) {
       _clientId = cached.trim();
       _serverOAuthEnabled = apiDio != null;
     }
@@ -491,9 +733,11 @@ class DriveBackupClient {
           final enabled = map['enabled'] == true;
           final id = (map['client_id'] as String?)?.trim() ?? '';
           if (enabled && id.isNotEmpty) {
-            _clientId = id;
+            if (_clientId.trim().isEmpty) {
+              _clientId = id;
+            }
             _serverOAuthEnabled = true;
-            await kv.write(_cachedClientIdKey, id);
+            await kv.write(_cachedClientIdKey, _clientId);
             return true;
           }
         }
@@ -560,9 +804,7 @@ class DriveBackupClient {
     final returnedState = callbackUri.queryParameters['state']?.trim();
     if (expectedState != null &&
         expectedState.isNotEmpty &&
-        returnedState != null &&
-        returnedState.isNotEmpty &&
-        expectedState != returnedState) {
+        returnedState != expectedState) {
       throw const FormatException('OAuth state mismatch');
     }
     return completeAuthorizationWithCode(code);
@@ -644,63 +886,95 @@ class DriveBackupClient {
     bool forcePull = false,
   }) async {
     await resolveConfiguration();
-    final localBefore = await backupService.userDataStore.exportSnapshot();
-    final localBeforeDigest = PortableBackupService.computeSyncContentDigest(
-      localBefore,
-    );
-
     final remoteMeta = await findUnifiedBackupFile();
     final lastSyncedMd5 = await kv.read(_lastSyncedMd5Key);
+    final lastSyncedLocalDigest = await kv.read(_lastSyncedLocalDigestKey);
     final remoteChanged =
         remoteMeta != null &&
         (forcePull ||
             remoteMeta.md5Checksum == null ||
             remoteMeta.md5Checksum != lastSyncedMd5);
 
-    var merged = localBefore;
+    UserDataSnapshot? remoteSnapshot;
     String? remoteDigest;
-    var pulled = false;
-
     if (remoteMeta != null && remoteChanged) {
       final rawRemote = await readDriveFile(remoteMeta.id);
       if (rawRemote.trim().isNotEmpty) {
         final decoded = jsonDecode(rawRemote);
         if (decoded is Map) {
-          final remoteSnapshot = UserDataSnapshot.fromJson(
+          remoteSnapshot = UserDataSnapshot.fromJson(
             decoded.map((k, v) => MapEntry(k.toString(), v)),
           );
           remoteDigest = PortableBackupService.computeSyncContentDigest(
             remoteSnapshot,
           );
-          merged = PortableBackupService.mergeSnapshots(
-            localBefore,
-            remoteSnapshot,
-          );
-          final mergedDigest = PortableBackupService.computeSyncContentDigest(
-            merged,
-          );
-          if (mergedDigest != localBeforeDigest) {
-            await backupService.userDataStore.importSnapshot(
-              merged,
-              replace: true,
-            );
-            pulled = true;
-          }
         }
       }
     }
 
-    final mergedDigest = PortableBackupService.computeSyncContentDigest(merged);
+    // Export fresh local snapshot AFTER remote network read so concurrent
+    // local edits made during the download are never overwritten.
+    final localFresh = await backupService.userDataStore.exportSnapshot();
+    final localFreshDigest = PortableBackupService.computeSyncContentDigest(
+      localFresh,
+    );
+
+    var merged = localFresh;
+    var pulled = false;
+    if (remoteSnapshot != null) {
+      merged = PortableBackupService.mergeSnapshots(localFresh, remoteSnapshot);
+      final mergedDigestAfterPull =
+          PortableBackupService.computeSyncContentDigest(merged);
+      if (mergedDigestAfterPull != localFreshDigest) {
+        await backupService.userDataStore.importSnapshot(merged, replace: true);
+        pulled = true;
+      }
+    }
+
+    var mergedDigest = PortableBackupService.computeSyncContentDigest(merged);
     final needsPush =
         remoteMeta == null ||
         (remoteDigest != null && mergedDigest != remoteDigest) ||
-        (remoteDigest == null &&
-            localBefore.crossTrackSyncState.lastLocalHash != mergedDigest);
+        (remoteDigest == null && lastSyncedLocalDigest != mergedDigest);
 
     var pushed = false;
     String? finalMd5 = remoteMeta?.md5Checksum;
 
     if (needsPush) {
+      // Guard against concurrent upload from another device between pull and push.
+      if (remoteMeta != null && remoteMeta.md5Checksum != null) {
+        final currentMeta = await _withAuthorizedRetry(
+          (token) => _fetchFileMeta(remoteMeta.id, token),
+        );
+        if (currentMeta != null &&
+            currentMeta.md5Checksum != null &&
+            currentMeta.md5Checksum != remoteMeta.md5Checksum) {
+          final latestRaw = await readDriveFile(currentMeta.id);
+          if (latestRaw.trim().isNotEmpty) {
+            final latestDecoded = jsonDecode(latestRaw);
+            if (latestDecoded is Map) {
+              final latestRemote = UserDataSnapshot.fromJson(
+                latestDecoded.map((k, v) => MapEntry(k.toString(), v)),
+              );
+              final latestLocal =
+                  await backupService.userDataStore.exportSnapshot();
+              merged = PortableBackupService.mergeSnapshots(
+                latestLocal,
+                latestRemote,
+              );
+              await backupService.userDataStore.importSnapshot(
+                merged,
+                replace: true,
+              );
+              pulled = true;
+              mergedDigest = PortableBackupService.computeSyncContentDigest(
+                merged,
+              );
+            }
+          }
+        }
+      }
+
       final exportJson = const JsonEncoder.withIndent('  ').convert({
         ...merged.toJson(),
         'app_version': '2.0.0',
@@ -714,20 +988,12 @@ class DriveBackupClient {
     if (finalMd5 != null && finalMd5.isNotEmpty) {
       await kv.write(_lastSyncedMd5Key, finalMd5);
     }
+    await kv.write(_lastSyncedLocalDigestKey, mergedDigest);
 
-    // Record last synced local digest so subsequent syncs skip no-op pushes.
-    if (merged.crossTrackSyncState.lastLocalHash != mergedDigest) {
-      await backupService.userDataStore.saveCrossTrackSyncState(
-        merged.crossTrackSyncState.copyWith(
-          lastLocalHash: mergedDigest,
-          lastRemoteHash: finalMd5 ?? mergedDigest,
-        ),
-      );
-    }
-
-    if (settings != null && onSettingsUpdated != null) {
+    if (onSettingsUpdated != null) {
+      final latestSettings = await backupService.userDataStore.getSettings();
       await onSettingsUpdated(
-        settings.copyWith(
+        latestSettings.copyWith(
           lastDriveBackupTimestamp: DateTime.now().millisecondsSinceEpoch,
         ),
       );
@@ -826,24 +1092,51 @@ class DriveBackupClient {
     await kv.delete(_cachedFolderIdKey);
     await kv.delete(_cachedBackupFileIdKey);
     await kv.delete(_lastSyncedMd5Key);
+    await kv.delete(_lastSyncedLocalDigestKey);
   }
 
-  Future<String> _requireAccessToken() async {
+  static bool _isInvalidGrantError(DioException e) {
+    final status = e.response?.statusCode;
+    if (status != 400 && status != 401) return false;
+    final body = e.response?.data?.toString().toLowerCase() ?? '';
+    return body.contains('invalid_grant') || body.contains('revoked');
+  }
+
+  Future<String> _requireAccessToken({bool forceRefresh = false}) async {
     final access = await kv.read(_accessTokenKey);
     final expiresRaw = await kv.read(_expiresAtKey);
     final expiresAt = int.tryParse(expiresRaw ?? '') ?? 0;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    if (access != null && access.isNotEmpty && nowMs < expiresAt - 60000) {
+    if (!forceRefresh &&
+        access != null &&
+        access.isNotEmpty &&
+        (expiresAt == 0 || nowMs < expiresAt - 60000)) {
       return access;
     }
 
     final refresh = await kv.read(_refreshTokenKey);
     if (refresh != null && refresh.isNotEmpty) {
-      await resolveConfiguration();
+      return _inFlightRefresh ??= _refreshAccessToken(refresh).whenComplete(() {
+        _inFlightRefresh = null;
+      });
+    }
+
+    if (!forceRefresh &&
+        access != null &&
+        access.isNotEmpty &&
+        (expiresAt == 0 || nowMs < expiresAt)) {
+      return access;
+    }
+    throw StateError('Google Drive session expired. Please sign in again.');
+  }
+
+  Future<String> _refreshAccessToken(String refreshToken) async {
+    await resolveConfiguration();
+    try {
       if (apiDio != null && _serverOAuthEnabled) {
         final response = await apiDio!.post<Object?>(
           '/drive/oauth/refresh',
-          data: <String, Object?>{'refresh_token': refresh},
+          data: <String, Object?>{'refresh_token': refreshToken},
         );
         await _saveTokenResponse(response.data);
       } else if (isConfigured) {
@@ -851,23 +1144,44 @@ class DriveBackupClient {
           'https://oauth2.googleapis.com/token',
           data: <String, Object?>{
             'client_id': clientId,
-            'refresh_token': refresh,
+            'refresh_token': refreshToken,
             'grant_type': 'refresh_token',
           },
           options: Options(contentType: Headers.formUrlEncodedContentType),
         );
         await _saveTokenResponse(response.data);
+      } else {
+        throw StateError('Google Drive OAuth is not configured.');
       }
-      final refreshed = await kv.read(_accessTokenKey);
-      if (refreshed != null && refreshed.isNotEmpty) {
-        return refreshed;
+    } on DioException catch (e) {
+      if (_isInvalidGrantError(e)) {
+        await signOut();
       }
+      rethrow;
     }
+    final refreshed = await kv.read(_accessTokenKey);
+    if (refreshed != null && refreshed.isNotEmpty) {
+      return refreshed;
+    }
+    throw StateError('Could not refresh Google Drive access token.');
+  }
 
-    if (access != null && access.isNotEmpty) {
-      return access;
+  Future<T> _withAuthorizedRetry<T>(
+    Future<T> Function(String token) action,
+  ) async {
+    final token = await _requireAccessToken();
+    try {
+      return await action(token);
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 401) {
+        final refresh = await kv.read(_refreshTokenKey);
+        if (refresh != null && refresh.isNotEmpty) {
+          final nextToken = await _requireAccessToken(forceRefresh: true);
+          return action(nextToken);
+        }
+      }
+      rethrow;
     }
-    throw StateError('Not signed in to Google Drive.');
   }
 
   Options _authOptions(String token, {String? contentType}) {
@@ -892,6 +1206,9 @@ class DriveBackupClient {
         );
         if (!entry.trashed && entry.id.isNotEmpty) return entry;
       }
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 401) rethrow;
+      // Cached file may have been deleted or revoked; fall back to search.
     } catch (_) {
       // Cached file may have been deleted or revoked; fall back to search.
     }
@@ -900,8 +1217,10 @@ class DriveBackupClient {
 
   /// Finds the user's Songbook folder even if moved or renamed, using cached ID
   /// -> `appProperties` role tag -> legacy name lookup, or creates a new one.
-  Future<String> findOrCreateSongbookFolder() async {
-    final token = await _requireAccessToken();
+  Future<String> findOrCreateSongbookFolder() =>
+      _withAuthorizedRetry(_findOrCreateSongbookFolderWithToken);
+
+  Future<String> _findOrCreateSongbookFolderWithToken(String token) async {
 
     // 1. Cached folder ID (resilient to moves and renames)
     final cachedId = await kv.read(_cachedFolderIdKey);
@@ -970,8 +1289,14 @@ class DriveBackupClient {
   /// renames using cached ID -> `appProperties` tag -> legacy folder/name lookup.
   Future<DriveFileEntry?> findUnifiedBackupFile({
     String filename = kDriveBackupFilename,
+  }) => _withAuthorizedRetry(
+    (token) => _findUnifiedBackupFileWithToken(token, filename: filename),
+  );
+
+  Future<DriveFileEntry?> _findUnifiedBackupFileWithToken(
+    String token, {
+    String filename = kDriveBackupFilename,
   }) async {
-    final token = await _requireAccessToken();
 
     // 1. Cached file ID
     final cachedFileId = await kv.read(_cachedBackupFileIdKey);
@@ -1031,9 +1356,23 @@ class DriveBackupClient {
   Future<DriveFileEntry> uploadBackupJsonWithMeta(
     String jsonContent, {
     String filename = kDriveBackupFilename,
+  }) => _withAuthorizedRetry(
+    (token) => _uploadBackupJsonWithMetaAndToken(
+      token,
+      jsonContent,
+      filename: filename,
+    ),
+  );
+
+  Future<DriveFileEntry> _uploadBackupJsonWithMetaAndToken(
+    String token,
+    String jsonContent, {
+    String filename = kDriveBackupFilename,
   }) async {
-    final token = await _requireAccessToken();
-    final existing = await findUnifiedBackupFile(filename: filename);
+    final existing = await _findUnifiedBackupFileWithToken(
+      token,
+      filename: filename,
+    );
 
     if (existing != null) {
       final patchResp = await _dio.patch<Object?>(
@@ -1106,9 +1445,10 @@ class DriveBackupClient {
     return readDriveFile(existing.id);
   }
 
-  Future<List<DriveFileEntry>> listDriveSongs() async {
-    final token = await _requireAccessToken();
-    final folderId = await findOrCreateSongbookFolder();
+  Future<List<DriveFileEntry>> listDriveSongs() => _withAuthorizedRetry((
+    token,
+  ) async {
+    final folderId = await _findOrCreateSongbookFolderWithToken(token);
     final listResp = await _dio.get<Object?>(
       'https://www.googleapis.com/drive/v3/files',
       queryParameters: <String, Object?>{
@@ -1127,41 +1467,46 @@ class DriveBackupClient {
               f.name.endsWith('.chordpro'),
         )
         .toList(growable: false);
-  }
+  });
 
-  Future<String> readDriveFile(String fileId) async {
-    final token = await _requireAccessToken();
-    final resp = await _dio.get<Object?>(
-      'https://www.googleapis.com/drive/v3/files/$fileId',
-      queryParameters: const <String, Object?>{'alt': 'media'},
-      options: Options(
-        headers: <String, Object?>{'Authorization': 'Bearer $token'},
-        responseType: ResponseType.plain,
-      ),
-    );
-    final data = resp.data;
-    if (data == null) return '';
-    if (data is String) return data;
-    if (data is Map || data is List) return jsonEncode(data);
-    return data.toString();
-  }
+  Future<String> readDriveFile(String fileId) =>
+      _withAuthorizedRetry((token) async {
+        final resp = await _dio.get<Object?>(
+          'https://www.googleapis.com/drive/v3/files/$fileId',
+          queryParameters: const <String, Object?>{'alt': 'media'},
+          options: Options(
+            headers: <String, Object?>{'Authorization': 'Bearer $token'},
+            responseType: ResponseType.plain,
+          ),
+        );
+        final data = resp.data;
+        if (data == null) return '';
+        if (data is String) return data;
+        if (data is Map || data is List) return jsonEncode(data);
+        return data.toString();
+      });
 
-  Future<void> saveDriveFileInPlace(String fileId, String content) async {
-    final token = await _requireAccessToken();
-    await _dio.patch<Object?>(
-      'https://www.googleapis.com/upload/drive/v3/files/$fileId',
-      queryParameters: const <String, Object?>{'uploadType': 'media'},
-      data: content,
-      options: _authOptions(token, contentType: 'text/plain; charset=UTF-8'),
-    );
-  }
+  Future<DriveFileEntry?> getDriveFileMetadata(String fileId) =>
+      _withAuthorizedRetry((token) => _fetchFileMeta(fileId, token));
+
+  Future<void> saveDriveFileInPlace(String fileId, String content) =>
+      _withAuthorizedRetry((token) async {
+        await _dio.patch<Object?>(
+          'https://www.googleapis.com/upload/drive/v3/files/$fileId',
+          queryParameters: const <String, Object?>{'uploadType': 'media'},
+          data: content,
+          options: _authOptions(
+            token,
+            contentType: 'text/plain; charset=UTF-8',
+          ),
+        );
+      });
 
   Future<String> createDriveSongFile({
     required String filename,
     required String content,
-  }) async {
-    final token = await _requireAccessToken();
-    final folderId = await findOrCreateSongbookFolder();
+  }) => _withAuthorizedRetry((token) async {
+    final folderId = await _findOrCreateSongbookFolderWithToken(token);
     const boundary = 'songbook_drive_song_boundary_v2';
     final metadata = jsonEncode(<String, Object?>{
       'name': filename,
@@ -1190,7 +1535,7 @@ class DriveBackupClient {
       return ((createResp.data! as Map)['id'] as String?) ?? '';
     }
     return '';
-  }
+  });
 
   List<DriveFileEntry> _extractFiles(Object? raw) {
     if (raw is! Map) return const [];

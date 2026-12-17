@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -86,6 +87,49 @@ def main() -> int:
         )
         font_manifest.write_text(updated_manifest, encoding="utf-8")
         print(f"Hashed icon font -> fonts/{hashed_name}")
+
+    # Stamp sw.js with build version and offline precache manifest.
+    sw_js = dst / "sw.js"
+    if sw_js.is_file():
+        sw_version = (
+            hashlib.sha256(main_js.read_bytes()).hexdigest()[:10]
+            if main_js.is_file()
+            else "dev"
+        )
+        precache: list[str] = [
+            "./",
+            "index.html",
+            f"flutter_bootstrap.js?v={sw_version}",
+            f"main.dart.js?v={sw_version}",
+            "manifest.json",
+            f"favicon.png?v={sw_version}",
+        ]
+        for rel in (
+            "sqlite3.wasm",
+            "drift_worker.js",
+            "assets/FontManifest.json",
+            "assets/AssetManifest.json",
+            "assets/AssetManifest.bin",
+            "assets/AssetManifest.bin.json",
+            "assets/assets/seed/catalog.json.gz",
+            "assets/seed/catalog.json.gz",
+            "icons/Icon-192.png",
+            "icons/Icon-512.png",
+            "canvaskit/canvaskit.js",
+            "canvaskit/canvaskit.wasm",
+            "canvaskit/chromium/canvaskit.js",
+            "canvaskit/chromium/canvaskit.wasm",
+        ):
+            if (dst / rel).is_file():
+                precache.append(rel)
+        for font_file in sorted((dst / "assets" / "fonts").glob("*")):
+            if font_file.is_file() and font_file.name != "MaterialIcons-Regular.otf":
+                precache.append(f"assets/fonts/{font_file.name}")
+        sw_text = sw_js.read_text(encoding="utf-8")
+        sw_text = sw_text.replace("__SW_VERSION__", sw_version)
+        sw_text = sw_text.replace("__SW_PRECACHE_URLS__", json.dumps(precache))
+        sw_js.write_text(sw_text, encoding="utf-8")
+        print(f"Stamped sw.js cache=songbook-pwa-{sw_version} ({len(precache)} precache assets)")
 
     count = sum(1 for p in dst.rglob("*") if p.is_file())
     print(f"Synced {count} PWA files from {src} -> {dst}")

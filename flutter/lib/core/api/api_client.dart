@@ -48,6 +48,20 @@ class _SongbookAuthInterceptor extends Interceptor {
         (path == '/catalog' || path.startsWith('/catalog/'));
   }
 
+  static bool _isStatelessDriveOAuthPath(RequestOptions options) {
+    final path = options.path;
+    return path == '/drive/oauth' || path.startsWith('/drive/oauth/');
+  }
+
+  static bool _isSameOriginAsBaseUrl(RequestOptions options) {
+    final baseUri = Uri.tryParse(options.baseUrl);
+    final reqUri = options.uri;
+    if (baseUri == null || baseUri.host.isEmpty || reqUri.host.isEmpty) {
+      return true;
+    }
+    return baseUri.host == reqUri.host;
+  }
+
   static bool _isAdminPath(RequestOptions options) {
     final path = options.path;
     return path == '/admin' || path.startsWith('/admin/');
@@ -60,6 +74,8 @@ class _SongbookAuthInterceptor extends Interceptor {
   ) async {
     try {
       if (!_isPublicCatalogRead(options) &&
+          !_isStatelessDriveOAuthPath(options) &&
+          _isSameOriginAsBaseUrl(options) &&
           !options.headers.containsKey('X-Songbook-Device-Id')) {
         final deviceId = await _identityService.getOrCreateDeviceId();
         options.headers['X-Songbook-Device-Id'] = deviceId;

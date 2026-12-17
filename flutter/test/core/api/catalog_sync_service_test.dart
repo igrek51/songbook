@@ -228,7 +228,11 @@ void main() {
         ),
       ],
       artists: const [Artist(id: 'art-1', name: 'Old Artist')],
-      syncState: const CatalogSyncState(catalogVersion: 92, lastRevision: 50),
+      syncState: const CatalogSyncState(
+        catalogVersion: 92,
+        schemaVersion: 5,
+        lastRevision: 50,
+      ),
     );
 
     final adapter = _RouterHttpAdapter((options) {
@@ -347,7 +351,11 @@ void main() {
         ),
       ],
       artists: const [Artist(id: 'art-old', name: 'Old')],
-      syncState: const CatalogSyncState(catalogVersion: 80, lastRevision: 5),
+      syncState: const CatalogSyncState(
+        catalogVersion: 80,
+        schemaVersion: 5,
+        lastRevision: 5,
+      ),
     );
 
     final adapter = _RouterHttpAdapter((options) {

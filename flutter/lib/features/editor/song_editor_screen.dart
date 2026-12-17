@@ -42,12 +42,12 @@ String _plSemitones(int step) {
 
 /// Modal bottom sheet showing rolling local version history snapshots for a
 /// custom song with line-by-line diff preview and one-tap restore.
-Future<void> showVersionHistorySheet(
+Future<CustomSong?> showVersionHistorySheet(
   BuildContext context,
   WidgetRef ref,
   CustomSong song,
-) async {
-  await showModalBottomSheet<void>(
+) {
+  return showModalBottomSheet<CustomSong>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -220,14 +220,14 @@ class _VersionHistorySheetState extends ConsumerState<_VersionHistorySheet> {
                             const SizedBox(height: 12),
                             FilledButton.icon(
                               onPressed: () async {
-                                await ref
+                                final restored = await ref
                                     .read(libraryControllerProvider.notifier)
                                     .restoreCustomSongSnapshot(
                                       widget.song.id,
                                       snap,
                                     );
                                 if (context.mounted) {
-                                  Navigator.of(context).pop();
+                                  Navigator.of(context).pop(restored);
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                       content: Text(
@@ -272,6 +272,7 @@ class SongEditorScreen extends ConsumerStatefulWidget {
     this.driveFileId,
     this.driveFileName,
     this.initialDriveText,
+    this.initialDriveModifiedTime,
   });
 
   final String? songId;
@@ -279,6 +280,7 @@ class SongEditorScreen extends ConsumerStatefulWidget {
   final String? driveFileId;
   final String? driveFileName;
   final String? initialDriveText;
+  final DateTime? initialDriveModifiedTime;
 
   bool get isDriveLiveEdit =>
       driveFileId != null && driveFileId!.trim().isNotEmpty;
@@ -314,14 +316,38 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   CustomSong? _editingSong;
   ChordsNotation _notation = ChordsNotation.english;
   String? _folder;
+  DateTime? _driveModifiedTime;
   bool _showMobilePreview = false;
   bool _initialized = false;
   bool _isDirty = false;
   String? _validationError;
+  Map<String, String> _savedFieldSnapshot = const {};
+
+  Map<String, String> _captureFieldSnapshot() => {
+    'title': _titleController.text,
+    'artist': _artistController.text,
+    'lyrics': _lyricsController.text,
+    'key': _keyController.text,
+    'tempo': _tempoController.text,
+    'metre': _metreController.text,
+    'strumming': _strummingController.text,
+    'language': _languageController.text,
+    'capo': _capoController.text,
+    'comment': _commentController.text,
+  };
+
+  bool _hasFieldChanges() {
+    final now = _captureFieldSnapshot();
+    for (final entry in now.entries) {
+      if (_savedFieldSnapshot[entry.key] != entry.value) return true;
+    }
+    return false;
+  }
 
   @override
   void initState() {
     super.initState();
+    _driveModifiedTime = widget.initialDriveModifiedTime;
     _lyricsController.addListener(_onLyricsChanged);
     _titleController.addListener(_markDirty);
     _artistController.addListener(_markDirty);
@@ -336,7 +362,35 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   void _markDirty() {
     if (!_initialized || _isDirty) return;
+    if (!_hasFieldChanges()) return;
     setState(() => _isDirty = true);
+  }
+
+  void _loadSongIntoControllers(
+    CustomSong song,
+    ChordsNotation fallbackNotation,
+  ) {
+    _suppressTypingUndo = true;
+    _editingSong = song;
+    _titleController.text = song.title;
+    _artistController.text = song.artist ?? '';
+    _lyricsController.text = song.content;
+    _notation = song.chordsNotation ?? fallbackNotation;
+    _folder = song.folder;
+    _keyController.text = song.key ?? '';
+    _tempoController.text = song.tempoBpm?.toString() ?? '';
+    _metreController.text = song.metre ?? '';
+    _strummingController.text = song.strummingPattern ?? '';
+    _languageController.text = song.language ?? '';
+    final capo = (song.metadata['capo'] as num?)?.toInt();
+    _capoController.text = capo != null && capo > 0 ? '$capo' : '';
+    _commentController.text = song.comment ?? '';
+    _suppressTypingUndo = false;
+    _undoHistory.clear();
+    _lastSettledBuffer = _currentBuffer();
+    _savedFieldSnapshot = _captureFieldSnapshot();
+    _isDirty = false;
+    _runValidation();
   }
 
   void _initFromLibrary(LibraryState library) {
@@ -352,50 +406,21 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         id: 'drive-${widget.driveFileId}',
         fallbackTitle: fallbackTitle.isEmpty ? 'Drive Song' : fallbackTitle,
       );
-      _editingSong = parsed;
-      _titleController.text = parsed.title;
-      _artistController.text = parsed.artist ?? '';
-      _lyricsController.text = parsed.content;
-      _notation = parsed.chordsNotation ?? library.settings.chordsNotation;
-      _folder = parsed.folder;
-      _keyController.text = parsed.key ?? '';
-      _tempoController.text = parsed.tempoBpm?.toString() ?? '';
-      _metreController.text = parsed.metre ?? '';
-      _strummingController.text = parsed.strummingPattern ?? '';
-      _languageController.text = parsed.language ?? '';
-      final capo = (parsed.metadata['capo'] as num?)?.toInt();
-      _capoController.text = capo != null && capo > 0 ? '$capo' : '';
-      _commentController.text = parsed.comment ?? '';
-      _lastSettledBuffer = _currentBuffer();
-      _isDirty = false;
+      _loadSongIntoControllers(parsed, library.settings.chordsNotation);
       _initialized = true;
-      _runValidation();
       return;
     }
+
+    // Wait for local store hydration on cold-open / deep-link to `/editor/:id`.
+    if (library.isLoading) return;
 
     if (widget.songId != null && widget.songId != 'new') {
       final found = library.customSongs
           .where((s) => s.id == widget.songId)
           .firstOrNull;
       if (found != null) {
-        _editingSong = found;
-        _titleController.text = found.title;
-        _artistController.text = found.artist ?? '';
-        _lyricsController.text = found.content;
-        _notation = found.chordsNotation ?? library.settings.chordsNotation;
-        _folder = found.folder;
-        _keyController.text = found.key ?? '';
-        _tempoController.text = found.tempoBpm?.toString() ?? '';
-        _metreController.text = found.metre ?? '';
-        _strummingController.text = found.strummingPattern ?? '';
-        _languageController.text = found.language ?? '';
-        final capo = (found.metadata['capo'] as num?)?.toInt();
-        _capoController.text = capo != null && capo > 0 ? '$capo' : '';
-        _commentController.text = found.comment ?? '';
-        _lastSettledBuffer = _currentBuffer();
-        _isDirty = false;
+        _loadSongIntoControllers(found, library.settings.chordsNotation);
         _initialized = true;
-        _runValidation();
         return;
       }
     }
@@ -403,6 +428,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _notation = library.settings.chordsNotation;
     _folder = widget.initialFolder;
     _lastSettledBuffer = _currentBuffer();
+    _savedFieldSnapshot = _captureFieldSnapshot();
     _isDirty = false;
     _initialized = true;
     _runValidation();
@@ -434,6 +460,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     if (recordUndo) {
       _undoHistory.push(_currentBuffer());
     }
+    final previousText = _lyricsController.text;
     _suppressTypingUndo = true;
     _lyricsController.value = TextEditingValue(
       text: next.text,
@@ -444,8 +471,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     );
     _suppressTypingUndo = false;
     _lastSettledBuffer = _currentBuffer();
-    _isDirty = true;
-    _runValidation();
+    if (next.text != previousText) {
+      _isDirty = true;
+      _runValidation();
+    }
     setState(() {});
   }
 
@@ -482,8 +511,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   void _onLyricsChanged() {
     if (!_initialized) return;
-    if (!_suppressTypingUndo &&
-        _lyricsController.text != _lastSettledBuffer.text) {
+    final textChanged = _lyricsController.text != _lastSettledBuffer.text;
+    if (!_suppressTypingUndo && textChanged) {
       if (!_pendingTypingBurst) {
         _undoHistory.push(_lastSettledBuffer);
         _pendingTypingBurst = true;
@@ -496,7 +525,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         }
       });
     }
-    _isDirty = true;
+    if (!textChanged && !_hasFieldChanges()) return;
+    _isDirty = _hasFieldChanges();
     _runValidation();
     if (mounted) setState(() {});
   }
@@ -519,20 +549,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     }
   }
 
-  Future<bool> _saveSong({bool popOnSuccess = true}) async {
-    final s = AppStrings.of(context);
-    final title = _titleController.text.trim();
-    if (title.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.t('Please enter a song title.', 'Podaj tytuł piosenki.'),
-          ),
-        ),
-      );
-      return false;
-    }
-
+  CustomSong _buildCurrentDraftSong() {
     final metadata = Map<String, Object?>.of(_editingSong?.metadata ?? const {});
     final bpm = int.tryParse(_tempoController.text.trim());
     if (bpm != null && bpm > 0) {
@@ -565,11 +582,12 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       metadata.remove('comment');
     }
 
+    final title = _titleController.text.trim();
     final artist = _artistController.text.trim();
     final key = _keyController.text.trim();
     final language = _languageController.text.trim().toLowerCase();
 
-    final song = CustomSong(
+    return CustomSong(
       id: _editingSong?.id ?? _uuid.v4().replaceAll('-', ''),
       title: title,
       artist: artist.isEmpty ? null : artist,
@@ -588,16 +606,71 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       originalSongLegacyId: _editingSong?.originalSongLegacyId,
       versionHistory: _editingSong?.versionHistory ?? const [],
     );
+  }
+
+  Future<bool> _saveSong({bool popOnSuccess = true}) async {
+    final s = AppStrings.of(context);
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t('Please enter a song title.', 'Podaj tytuł piosenki.'),
+          ),
+        ),
+      );
+      return false;
+    }
+
+    final song = _buildCurrentDraftSong();
 
     if (widget.isDriveLiveEdit) {
       try {
+        final driveClient = ref.read(driveBackupClientProvider);
+        if (_driveModifiedTime != null) {
+          final remoteMeta = await driveClient.getDriveFileMetadata(
+            widget.driveFileId!,
+          );
+          if (remoteMeta?.modifiedTime != null &&
+              remoteMeta!.modifiedTime!.isAfter(_driveModifiedTime!) &&
+              mounted) {
+            final overwrite = await showDialog<bool>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: Text(
+                  s.t('File changed on Google Drive', 'Plik został zmieniony na Dysku'),
+                ),
+                content: Text(
+                  s.t(
+                    'This file was modified on Google Drive after you opened it. Overwrite with your local edits?',
+                    'Ten plik został zmodyfikowany na Dysku Google po jego otwarciu. Nadpisać lokalnymi zmianami?',
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: Text(s.cancelLabel),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    child: Text(s.t('Overwrite', 'Nadpisz')),
+                  ),
+                ],
+              ),
+            );
+            if (overwrite != true || !mounted) return false;
+          }
+        }
         final exported = SongTextCodec.exportSongText(song);
-        await ref
-            .read(driveBackupClientProvider)
-            .saveDriveFileInPlace(widget.driveFileId!, exported);
+        await driveClient.saveDriveFileInPlace(widget.driveFileId!, exported);
+        final updatedMeta = await driveClient.getDriveFileMetadata(
+          widget.driveFileId!,
+        );
         if (!mounted) return false;
         setState(() {
           _editingSong = song;
+          _driveModifiedTime = updatedMeta?.modifiedTime ?? DateTime.now().toUtc();
+          _savedFieldSnapshot = _captureFieldSnapshot();
           _isDirty = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
@@ -637,6 +710,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     if (!mounted) return false;
     setState(() {
       _editingSong = saved;
+      _savedFieldSnapshot = _captureFieldSnapshot();
       _isDirty = false;
     });
     final keepInSync =
@@ -1057,6 +1131,12 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     _initFromLibrary(library);
+    if (!_initialized) {
+      return Scaffold(
+        appBar: AppBar(title: Text(s.t('Edit Song', 'Edytuj piosenkę'))),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
 
     final width = MediaQuery.sizeOf(context).width;
     final isSplitDesktop = width >= _splitPreviewBreakpoint;
@@ -1520,19 +1600,34 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               onPressed: () =>
                   setState(() => _showMobilePreview = !_showMobilePreview),
             ),
-          if (_editingSong != null)
+          if (_editingSong != null && !widget.isDriveLiveEdit)
             IconButton(
               tooltip: s.t('Propose to catalog', 'Zaproponuj do katalogu'),
               icon: const Icon(Icons.publish_outlined),
-              onPressed: () =>
-                  unawaited(showProposeSongDialog(context, ref, _editingSong!)),
+              onPressed: () {
+                final draft = _buildCurrentDraftSong();
+                unawaited(showProposeSongDialog(context, ref, draft));
+              },
             ),
-          if (_editingSong != null)
+          if (_editingSong != null && !widget.isDriveLiveEdit)
             IconButton(
               tooltip: s.t('Version history', 'Historia wersji'),
               icon: const Icon(Icons.history),
-              onPressed: () =>
-                  unawaited(showVersionHistorySheet(context, ref, _editingSong!)),
+              onPressed: () async {
+                final restored = await showVersionHistorySheet(
+                  context,
+                  ref,
+                  _editingSong!,
+                );
+                if (restored != null && mounted) {
+                  setState(() {
+                    _loadSongIntoControllers(
+                      restored,
+                      ref.read(libraryControllerProvider).settings.chordsNotation,
+                    );
+                  });
+                }
+              },
             ),
           IconButton(
             tooltip: s.t(

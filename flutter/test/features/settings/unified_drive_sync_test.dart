@@ -89,6 +89,7 @@ void main() {
             id: 'song-remote-newer',
             title: 'New Remote Title',
             content: '[G]Updated on Web PWA',
+            folder: 'Acoustic',
             updateTimeMs: 2500 * 1000,
           ),
           CustomSong(
@@ -336,6 +337,126 @@ void main() {
         'song-1',
         'song-2',
       });
+    });
+
+    test('LWW merge preserves re-favourites, newer playlist/tweak edits, root moves, and validates Replace JSON + OAuth state', () async {
+      final local = UserDataSnapshot(
+        customSongs: [
+          CustomSong(
+            id: 'moved-to-root',
+            title: 'Root Song',
+            content: '[G]Now at root',
+            folder: null,
+            updateTimeMs: 1700000005000,
+          ),
+          CustomSong(
+            id: 'same-sec-del',
+            title: 'Deleted',
+            content: '[C]Gone',
+            updateTimeMs: 1700000002000,
+          ),
+        ],
+        favourites: const [SongRef(songId: 'fav-readded', isCustom: false)],
+        playlists: [
+          Playlist(
+            id: 'pl-1',
+            name: 'Newer Local Playlist',
+            songs: const [SongRef(songId: 's-new', isCustom: false)],
+          ),
+        ],
+        tweaks: const [
+          SongTweak(
+            songRef: SongRef(songId: 's-tweak', isCustom: false),
+            transposition: -3,
+          ),
+        ],
+        crossTrackSyncState: CrossTrackSyncState(
+          favouriteUpdatedAtMs: const {'public:fav-readded': 1700000006000},
+          playlistUpdatedAtMs: const {'pl-1': 1700000006000},
+          tweakUpdatedAtMs: const {'public:s-tweak': 1700000006000},
+        ),
+      );
+
+      final remote = UserDataSnapshot(
+        customSongs: [
+          CustomSong(
+            id: 'moved-to-root',
+            title: 'Root Song',
+            content: '[G]Old folder',
+            folder: 'OldFolder',
+            updateTimeMs: 1700000001000,
+          ),
+        ],
+        playlists: [
+          Playlist(
+            id: 'pl-1',
+            name: 'Older Remote Playlist',
+            songs: const [SongRef(songId: 's-old', isCustom: false)],
+          ),
+        ],
+        tweaks: const [
+          SongTweak(
+            songRef: SongRef(songId: 's-tweak', isCustom: false),
+            transposition: 2,
+          ),
+        ],
+        crossTrackSyncState: CrossTrackSyncState(
+          localTrash: const {'same-sec-del': 1700000002000},
+          deletedFavourites: const {'public:fav-readded': 1700000003000},
+          playlistUpdatedAtMs: const {'pl-1': 1700000002000},
+          tweakUpdatedAtMs: const {'public:s-tweak': 1700000002000},
+        ),
+      );
+
+      final merged = PortableBackupService.mergeSnapshots(local, remote);
+      final songById = {for (final s in merged.customSongs) s.id: s};
+      expect(songById.keys, {'moved-to-root'});
+      expect(songById['moved-to-root']!.folder, isNull);
+      expect(merged.favourites.map((f) => f.songId), ['fav-readded']);
+      expect(
+        merged.crossTrackSyncState.deletedFavourites.containsKey(
+          'public:fav-readded',
+        ),
+        isFalse,
+      );
+      expect(merged.playlists.single.name, 'Newer Local Playlist');
+      expect(merged.tweaks.single.transposition, -3);
+
+      // Unrecognized JSON in Replace mode must throw FormatException without wiping data.
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final store = DriftUserDataStore(db);
+      final kv = InMemorySecureKvStore();
+      await store.upsertCustomSong(
+        CustomSong(id: 'keep-me', title: 'Safe Song', content: '[C]Safe'),
+      );
+      final backupService = PortableBackupService(
+        userDataStore: store,
+        catalogStore: DriftCatalogStore(db),
+        identityService: DeviceIdentityService(kv),
+      );
+      await expectLater(
+        backupService.importPortableBackupJson('{"unrelated":true}', merge: false),
+        throwsFormatException,
+      );
+      expect((await store.getCustomSongs()).single.id, 'keep-me');
+
+      // OAuth callback with missing CSRF state must throw FormatException.
+      final driveClient = DriveBackupClient(
+        kv: kv,
+        dio: Dio(),
+        clientId: 'client-123',
+      );
+      await driveClient.beginAuthorization(
+        redirectUri: 'https://songbook.igrek.dev/app/',
+      );
+      expect(await driveClient.hasPendingAuthorization(), isTrue);
+      await expectLater(
+        driveClient.completeAuthorizationCallback(
+          Uri.parse('https://songbook.igrek.dev/app/?code=abc'),
+        ),
+        throwsFormatException,
+      );
     });
   });
 }

@@ -17,8 +17,11 @@ String? parseSongbookDeepLink(String? rawUrl) {
   // Handle `/app/#/cast/809102` or `/app/#/s/abc123` fragment routes.
   if (uri.fragment.isNotEmpty) {
     final frag = uri.fragment.startsWith('/') ? uri.fragment : '/${uri.fragment}';
-    final parsedFrag = _matchPath(Uri.parse('https://songbook.igrek.dev$frag'));
-    if (parsedFrag != null) return parsedFrag;
+    final fragUri = Uri.tryParse('https://songbook.igrek.dev$frag');
+    if (fragUri != null) {
+      final parsedFrag = _matchPath(fragUri);
+      if (parsedFrag != null) return parsedFrag;
+    }
   }
 
   return _matchPath(uri);
@@ -26,6 +29,16 @@ String? parseSongbookDeepLink(String? rawUrl) {
 
 String? _matchPath(Uri uri) {
   final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  // Handle host-less custom-scheme links like `songbook://s/{id}` or `songbook://c/{id}`.
+  if (uri.scheme == 'songbook' &&
+      uri.host.isNotEmpty &&
+      const {'s', 'c', 'cast', 'custom-songs'}.contains(uri.host)) {
+    segments.insert(0, uri.host);
+  }
+  // Strip leading `/app/` prefix when links point into the Web PWA mount.
+  if (segments.isNotEmpty && segments.first == 'app') {
+    segments.removeAt(0);
+  }
   if (segments.isEmpty) return null;
 
   // Unified share: /s/{short_id}

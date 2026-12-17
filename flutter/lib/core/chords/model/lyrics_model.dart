@@ -208,7 +208,24 @@ class LyricsModel {
 
   final List<LyricsLine> lines;
 
-  String displayString() => lines.map((l) => l.displayString()).join('\n');
+  String displayString() {
+    final out = <String>[];
+    var inTab = false;
+    for (final line in lines) {
+      if (line.isTab && !inTab) {
+        out.add('{section:tab}');
+        inTab = true;
+      } else if (!line.isTab && inTab) {
+        out.add('{/section}');
+        inTab = false;
+      }
+      out.add(line.displayString());
+    }
+    if (inTab) {
+      out.add('{/section}');
+    }
+    return out.join('\n');
+  }
 
   LyricsModel clone() =>
       LyricsModel(lines: [for (final l in lines) l.clone()]);

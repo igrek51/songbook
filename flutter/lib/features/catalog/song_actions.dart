@@ -19,15 +19,16 @@ String songPreviewPath(
   int? playlistIndex,
 }) {
   final kind = ref.isCustom ? 'custom' : 'public';
-  final base = '${AppRoutes.song}/$kind/${Uri.encodeComponent(ref.songId)}';
-  if (playlistId != null && playlistId.isNotEmpty) {
-    final params = <String, String>{
-      'playlist': playlistId,
-      if (playlistIndex != null) 'index': '$playlistIndex',
-    };
-    return Uri(path: base, queryParameters: params).toString();
-  }
-  return base;
+  final params = <String, String>{
+    if (playlistId != null && playlistId.isNotEmpty) 'playlist': playlistId,
+    if (playlistId != null && playlistId.isNotEmpty && playlistIndex != null)
+      'index': '$playlistIndex',
+  };
+  final uri = Uri(
+    pathSegments: <String>['song', kind, ref.songId],
+    queryParameters: params.isEmpty ? null : params,
+  );
+  return '/${uri.toString()}';
 }
 
 Future<void> openSong(
@@ -299,132 +300,128 @@ Future<void> showSongContextMenu(
   WidgetRef ref,
   SongListItem item,
 ) async {
+  final libraryNotifier = ref.read(libraryControllerProvider.notifier);
   final library = ref.read(libraryControllerProvider);
   final isFav = library.isFavourite(item.ref);
   final isAdmin = ref.read(adminAuthProvider).isSignedIn;
 
   await showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     showDragHandle: true,
     builder: (sheetContext) {
       final s = AppStrings.of(sheetContext);
       return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(
-                item.title,
-                style: Theme.of(sheetContext).textTheme.titleMedium,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: item.artistDisplay.isNotEmpty
-                  ? Text(item.artistDisplay)
-                  : null,
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.play_arrow_outlined),
-              title: Text(s.openLabel),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(openSong(context, ref, item.ref));
-              },
-            ),
-            ListTile(
-              leading: Icon(isFav ? Icons.star : Icons.star_outline),
-              title: Text(
-                isFav
-                    ? s.t('Remove from favourites', 'Usuń z ulubionych')
-                    : s.t('Add to favourites', 'Dodaj do ulubionych'),
-              ),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(
-                  ref
-                      .read(libraryControllerProvider.notifier)
-                      .toggleFavourite(item.ref),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.playlist_add),
-              title: Text(s.t('Add to playlist', 'Dodaj do playlisty')),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(showAddToPlaylistDialog(context, ref, item.ref));
-              },
-            ),
-            if (item.customSong != null)
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               ListTile(
-                leading: const Icon(Icons.edit_outlined),
-                title: Text(s.t('Edit song', 'Edytuj piosenkę')),
+                title: Text(
+                  item.title,
+                  style: Theme.of(sheetContext).textTheme.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: item.artistDisplay.isNotEmpty
+                    ? Text(item.artistDisplay)
+                    : null,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.play_arrow_outlined),
+                title: Text(s.openLabel),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  unawaited(
-                    context.push(
-                      '${AppRoutes.editor}/${Uri.encodeComponent(item.customSong!.id)}',
-                    ),
-                  );
+                  unawaited(openSong(context, ref, item.ref));
                 },
               ),
-            if (item.publicSong != null)
               ListTile(
-                leading: const Icon(Icons.copy_outlined),
+                leading: Icon(isFav ? Icons.star : Icons.star_outline),
                 title: Text(
-                  s.t('Save a personal copy', 'Zapisz własną kopię'),
+                  isFav
+                      ? s.t('Remove from favourites', 'Usuń z ulubionych')
+                      : s.t('Add to favourites', 'Dodaj do ulubionych'),
                 ),
-                onTap: () async {
+                onTap: () {
                   Navigator.of(sheetContext).pop();
-                  await savePersonalCopyAndNotify(
-                    context,
-                    ref,
-                    item.publicSong!,
-                  );
+                  unawaited(libraryNotifier.toggleFavourite(item.ref));
                 },
               ),
-            ListTile(
-              leading: const Icon(Icons.share_outlined),
-              title: Text(s.t('Share link', 'Udostępnij link')),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(showShareSongDialog(context, ref, item));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: Text(s.t('Song info', 'Informacje o piosence')),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(showSongDetailsDialog(context, item));
-              },
-            ),
-            if (isAdmin && item.publicSong != null)
               ListTile(
-                leading: const Icon(Icons.admin_panel_settings_outlined),
-                title: Text(
-                  s.t(
-                    'Admin: Edit catalog song',
-                    'Admin: Edytuj piosenkę w katalogu',
-                  ),
-                ),
-                onTap: () async {
+                leading: const Icon(Icons.playlist_add),
+                title: Text(s.t('Add to playlist', 'Dodaj do playlisty')),
+                onTap: () {
                   Navigator.of(sheetContext).pop();
-                  final changed = await showAdminEditSongDialog(
-                    context,
-                    item.publicSong!,
-                  );
-                  if (changed == true) {
+                  unawaited(showAddToPlaylistDialog(context, ref, item.ref));
+                },
+              ),
+              if (item.customSong != null)
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: Text(s.t('Edit song', 'Edytuj piosenkę')),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
                     unawaited(
-                      ref
-                          .read(libraryControllerProvider.notifier)
-                          .syncCatalog(silent: true),
+                      context.push(
+                        '${AppRoutes.editor}/${Uri.encodeComponent(item.customSong!.id)}',
+                      ),
                     );
-                  }
+                  },
+                ),
+              if (item.publicSong != null)
+                ListTile(
+                  leading: const Icon(Icons.copy_outlined),
+                  title: Text(
+                    s.t('Save a personal copy', 'Zapisz własną kopię'),
+                  ),
+                  onTap: () async {
+                    Navigator.of(sheetContext).pop();
+                    await savePersonalCopyAndNotify(
+                      context,
+                      ref,
+                      item.publicSong!,
+                    );
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.share_outlined),
+                title: Text(s.t('Share link', 'Udostępnij link')),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(showShareSongDialog(context, ref, item));
                 },
               ),
-          ],
+              ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: Text(s.t('Song info', 'Informacje o piosence')),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(showSongDetailsDialog(context, item));
+                },
+              ),
+              if (isAdmin && item.publicSong != null)
+                ListTile(
+                  leading: const Icon(Icons.admin_panel_settings_outlined),
+                  title: Text(
+                    s.t(
+                      'Admin: Edit catalog song',
+                      'Admin: Edytuj piosenkę w katalogu',
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.of(sheetContext).pop();
+                    final changed = await showAdminEditSongDialog(
+                      context,
+                      item.publicSong!,
+                    );
+                    if (changed == true) {
+                      unawaited(libraryNotifier.syncCatalog(silent: true));
+                    }
+                  },
+                ),
+            ],
+          ),
         ),
       );
     },

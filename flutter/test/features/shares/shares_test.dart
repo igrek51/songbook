@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -81,10 +82,46 @@ void main() {
         'https://songbookapp.page.link/?link=${Uri.encodeQueryComponent('https://songbook.igrek.dev/song?d=$encoded')}',
       );
       expect(LegacyShareCodec.extractEncodedParam(wrappedUri), encoded);
+
+      // Malformed negative varint length must throw FormatException (not RangeError).
+      // Tag 1 (wire type 2 = length-delimited -> 0x0a), followed by negative varint (-1 in 10 bytes).
+      final malformedProto = Uint8List.fromList([
+        0x0a,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01,
+      ]);
+      final gz = const GZipEncoder().encode(malformedProto);
+      final encodedBad = base64Url.encode(gz).replaceAll('=', '');
+      expect(
+        () => LegacyShareCodec.decode(encodedBad),
+        throwsFormatException,
+      );
     });
   });
 
   group('ShareService (/api/v2/shares)', () {
+    test('resolving shared custom song leaves catalogSongId null', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+      dio.httpClientAdapter = _MockShareAdapter((opts) async {
+        if (opts.path == '/shares/custshort') {
+          return (200, {
+            'type': 'song',
+            'short_id': 'custshort',
+            'song': {
+              'id': 'share-row-uuid-999',
+              'title': 'My Shared Custom Song',
+              'artist': 'Me',
+              'content': '[Am]Custom lyrics',
+            },
+          });
+        }
+        throw StateError('Unexpected ${opts.path}');
+      });
+      final service = ShareService(dio);
+      final resolved = await service.resolveShare('custshort');
+      expect(resolved.song, isNotNull);
+      expect(resolved.song!.catalogSongId, isNull);
+      expect(resolved.song!.title, 'My Shared Custom Song');
+    });
     test('uploads deduplicated custom songs once when sharing a mixed playlist', () async {
       var songShareCalls = 0;
       List<Object?>? sentPlaylistEntries;

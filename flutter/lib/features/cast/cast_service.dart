@@ -84,6 +84,33 @@ class CastService {
     return const {};
   }
 
+  static String normalizeRoomCode(String raw) {
+    final trimmed = raw.trim();
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed != null && parsed.hasScheme) {
+      final segs = parsed.pathSegments.where((s) => s.isNotEmpty).toList();
+      if (segs.length >= 2 && (segs[0] == 'c' || segs[0] == 'cast')) {
+        return segs[1];
+      }
+      if (segs.length >= 3 && segs[0] == 'ui' && segs[1] == 'cast') {
+        return segs[2];
+      }
+      if (parsed.fragment.isNotEmpty) {
+        final frag = parsed.fragment.startsWith('/')
+            ? parsed.fragment
+            : '/${parsed.fragment}';
+        final fragUri = Uri.tryParse('https://songbook.igrek.dev$frag');
+        final fSegs =
+            fragUri?.pathSegments.where((s) => s.isNotEmpty).toList() ??
+            const [];
+        if (fSegs.length >= 2 && (fSegs[0] == 'c' || fSegs[0] == 'cast')) {
+          return fSegs[1];
+        }
+      }
+    }
+    return trimmed;
+  }
+
   Uri buildWebSocketUri(String shortId) {
     final base = Uri.parse(dio.options.baseUrl);
     final wsScheme = base.scheme == 'http' ? 'ws' : 'wss';
@@ -92,7 +119,7 @@ class CastService {
         : base.path;
     return base.replace(
       scheme: wsScheme,
-      path: '$basePath/cast/$shortId/events/ws',
+      path: '$basePath/cast/${Uri.encodeComponent(shortId)}/events/ws',
     );
   }
 
@@ -120,9 +147,10 @@ class CastService {
   }
 
   Future<void> promoteMember(String shortId, String memberPublicId) async {
+    final encRoom = Uri.encodeComponent(shortId);
     await runApiRequest(() async {
       await dio.post<Object?>(
-        '/cast/$shortId/member/${Uri.encodeComponent(memberPublicId)}/promote',
+        '/cast/$encRoom/member/${Uri.encodeComponent(memberPublicId)}/promote',
       );
     });
   }
@@ -131,9 +159,10 @@ class CastService {
     String shortId,
     String memberName,
   ) async {
+    final encRoom = Uri.encodeComponent(shortId);
     final data = await runApiRequest(() async {
       final resp = await dio.post<Object?>(
-        '/cast/$shortId/join',
+        '/cast/$encRoom/join',
         data: {'member_name': memberName},
       );
       return _asMap(resp.data);
@@ -142,14 +171,16 @@ class CastService {
   }
 
   Future<void> dropFromSession(String shortId) async {
+    final encRoom = Uri.encodeComponent(shortId);
     await runApiRequest(() async {
-      await dio.post<Object?>('/cast/$shortId/drop');
+      await dio.post<Object?>('/cast/$encRoom/drop');
     });
   }
 
   Future<CastSession> getSession(String shortId) async {
+    final encRoom = Uri.encodeComponent(shortId);
     final data = await runApiRequest(() async {
-      final resp = await dio.get<Object?>('/cast/$shortId');
+      final resp = await dio.get<Object?>('/cast/$encRoom');
       return _asMap(resp.data);
     });
     return CastSession.fromJson(data);
@@ -165,9 +196,10 @@ class CastService {
     int? songTransposition,
     Map<String, Object?> metadata = const {},
   }) async {
+    final encRoom = Uri.encodeComponent(shortId);
     await runApiRequest(() async {
       await dio.post<Object?>(
-        '/cast/$shortId/song',
+        '/cast/$encRoom/song',
         data: {
           'id': id,
           'title': title,
@@ -182,21 +214,27 @@ class CastService {
   }
 
   Future<void> deselectSong(String shortId) async {
+    final encRoom = Uri.encodeComponent(shortId);
     await runApiRequest(() async {
-      await dio.delete<Object?>('/cast/$shortId/song');
+      await dio.delete<Object?>('/cast/$encRoom/song');
     });
   }
 
   Future<void> updateScroll(String shortId, CastScroll scroll) async {
+    final encRoom = Uri.encodeComponent(shortId);
     await runApiRequest(() async {
-      await dio.post<Object?>('/cast/$shortId/scroll', data: scroll.toJson());
+      await dio.post<Object?>(
+        '/cast/$encRoom/scroll',
+        data: scroll.toJson(),
+      );
     });
   }
 
   Future<void> updateTransposition(String shortId, int transposedBy) async {
+    final encRoom = Uri.encodeComponent(shortId);
     await runApiRequest(() async {
       await dio.post<Object?>(
-        '/cast/$shortId/transpose',
+        '/cast/$encRoom/transpose',
         data: {'transposed_by': transposedBy},
       );
     });
@@ -206,9 +244,10 @@ class CastService {
     String shortId,
     String playlistShortId,
   ) async {
+    final encRoom = Uri.encodeComponent(shortId);
     final data = await runApiRequest(() async {
       final resp = await dio.post<Object?>(
-        '/cast/$shortId/playlist',
+        '/cast/$encRoom/playlist',
         data: {'playlist_short_id': playlistShortId},
       );
       return _asMap(resp.data);
@@ -221,9 +260,10 @@ class CastService {
     int? index,
     String? songId,
   }) async {
+    final encRoom = Uri.encodeComponent(shortId);
     final data = await runApiRequest(() async {
       final resp = await dio.post<Object?>(
-        '/cast/$shortId/playlist/select',
+        '/cast/$encRoom/playlist/select',
         data: {
           'index': ?index,
           'song_id': ?songId,
@@ -235,24 +275,27 @@ class CastService {
   }
 
   Future<CastPlaylist> nextPlaylistSong(String shortId) async {
+    final encRoom = Uri.encodeComponent(shortId);
     final data = await runApiRequest(() async {
-      final resp = await dio.post<Object?>('/cast/$shortId/playlist/next');
+      final resp = await dio.post<Object?>('/cast/$encRoom/playlist/next');
       return _asMap(resp.data);
     });
     return CastPlaylist.fromJson(data);
   }
 
   Future<CastPlaylist> previousPlaylistSong(String shortId) async {
+    final encRoom = Uri.encodeComponent(shortId);
     final data = await runApiRequest(() async {
-      final resp = await dio.post<Object?>('/cast/$shortId/playlist/previous');
+      final resp = await dio.post<Object?>('/cast/$encRoom/playlist/previous');
       return _asMap(resp.data);
     });
     return CastPlaylist.fromJson(data);
   }
 
   Future<void> sendChatMessage(String shortId, String text) async {
+    final encRoom = Uri.encodeComponent(shortId);
     await runApiRequest(() async {
-      await dio.post<Object?>('/cast/$shortId/chat', data: {'text': text});
+      await dio.post<Object?>('/cast/$encRoom/chat', data: {'text': text});
     });
   }
 

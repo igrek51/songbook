@@ -15,44 +15,63 @@ abstract final class SongTextCodec {
     r'^\s*\{([a-zA-Z0-9_-]+)\s*:\s*(.*?)\s*\}\s*$',
   );
 
+  static const int maxZipEntries = 2000;
+  static const int maxZipEntryBytes = 1024 * 1024;
+  static const int maxZipTotalUncompressedBytes = 50 * 1024 * 1024;
+
+  static String _sanitizeDirectiveValue(String raw) {
+    return raw
+        .replaceAll(RegExp(r'[\r\n]+'), ' ')
+        .replaceAll('}', '')
+        .trim();
+  }
+
   /// Export a single [CustomSong] into a portable ChordPro-compatible text file.
   static String exportSongText(CustomSong song) {
     final buf = StringBuffer();
-    buf.writeln('{title: ${song.title}}');
-    if (song.artist != null && song.artist!.trim().isNotEmpty) {
-      buf.writeln('{artist: ${song.artist!.trim()}}');
+    buf.writeln('{title: ${_sanitizeDirectiveValue(song.title)}}');
+    final artist = _sanitizeDirectiveValue(song.artist ?? '');
+    if (artist.isNotEmpty) {
+      buf.writeln('{artist: $artist}');
     }
     if (song.chordsNotation != null) {
       buf.writeln('{chords_notation: ${song.chordsNotation!.legacyName}}');
     }
-    if (song.key != null && song.key!.trim().isNotEmpty) {
-      buf.writeln('{key: ${song.key!.trim()}}');
+    final key = _sanitizeDirectiveValue(song.key ?? '');
+    if (key.isNotEmpty) {
+      buf.writeln('{key: $key}');
     }
     if (song.tempoBpm != null && song.tempoBpm! > 0) {
       buf.writeln('{tempo_bpm: ${song.tempoBpm}}');
     }
-    if (song.metre != null && song.metre!.trim().isNotEmpty) {
-      buf.writeln('{metre: ${song.metre!.trim()}}');
+    final metre = _sanitizeDirectiveValue(song.metre ?? '');
+    if (metre.isNotEmpty) {
+      buf.writeln('{metre: $metre}');
     }
-    if (song.strummingPattern != null &&
-        song.strummingPattern!.trim().isNotEmpty) {
-      buf.writeln('{strumming_pattern: ${song.strummingPattern!.trim()}}');
+    final strumming = _sanitizeDirectiveValue(song.strummingPattern ?? '');
+    if (strumming.isNotEmpty) {
+      buf.writeln('{strumming_pattern: $strumming}');
     }
-    if (song.language != null && song.language!.trim().isNotEmpty) {
-      buf.writeln('{language: ${song.language!.trim()}}');
+    final language = _sanitizeDirectiveValue(song.language ?? '');
+    if (language.isNotEmpty) {
+      buf.writeln('{language: $language}');
     }
     final capo = (song.metadata['capo'] as num?)?.toInt();
     if (capo != null && capo > 0) {
       buf.writeln('{capo: $capo}');
     }
-    if (song.folder != null && song.folder!.trim().isNotEmpty) {
-      buf.writeln('{folder: ${song.folder!.trim()}}');
+    final folder = _sanitizeDirectiveValue(song.folder ?? '');
+    if (folder.isNotEmpty) {
+      buf.writeln('{folder: $folder}');
     }
-    if (song.comment != null && song.comment!.trim().isNotEmpty) {
-      buf.writeln('{comment: ${song.comment!.trim()}}');
+    final comment = _sanitizeDirectiveValue(song.comment ?? '');
+    if (comment.isNotEmpty) {
+      buf.writeln('{comment: $comment}');
     }
-    final author = song.metadata['author']?.toString().trim();
-    if (author != null && author.isNotEmpty) {
+    final author = _sanitizeDirectiveValue(
+      song.metadata['author']?.toString() ?? '',
+    );
+    if (author.isNotEmpty) {
       buf.writeln('{author: $author}');
     }
     buf.writeln();
@@ -283,8 +302,14 @@ abstract final class SongTextCodec {
     int? nowMs,
   }) {
     final archive = ZipDecoder().decodeBytes(zipBytes);
+    if (archive.length > maxZipEntries) {
+      throw const FormatException(
+        'ZIP archive exceeds maximum allowed entry count ($maxZipEntries).',
+      );
+    }
     final songs = <CustomSong>[];
     final baseTs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    var totalUncompressedBytes = 0;
 
     for (final entry in archive) {
       if (!entry.isFile) continue;
@@ -302,7 +327,31 @@ abstract final class SongTextCodec {
       final ext = basename.substring(dotIdx).toLowerCase();
       if (!_supportedZipTextExtensions.contains(ext)) continue;
 
-      var text = utf8.decode(entry.content, allowMalformed: true);
+      if (entry.size < 0 || entry.size > maxZipEntryBytes) {
+        throw FormatException(
+          'ZIP entry "${entry.name}" exceeds maximum allowed size ($maxZipEntryBytes bytes).',
+        );
+      }
+      if (totalUncompressedBytes + entry.size > maxZipTotalUncompressedBytes) {
+        throw const FormatException(
+          'ZIP archive exceeds maximum total uncompressed size (50 MB).',
+        );
+      }
+
+      final bytes = entry.content;
+      if (bytes.length > maxZipEntryBytes) {
+        throw FormatException(
+          'ZIP entry "${entry.name}" exceeds maximum allowed size ($maxZipEntryBytes bytes).',
+        );
+      }
+      totalUncompressedBytes += bytes.length;
+      if (totalUncompressedBytes > maxZipTotalUncompressedBytes) {
+        throw const FormatException(
+          'ZIP archive exceeds maximum total uncompressed size (50 MB).',
+        );
+      }
+
+      var text = utf8.decode(bytes, allowMalformed: true);
       if (text.startsWith('\uFEFF')) {
         text = text.substring(1);
       }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -40,11 +41,36 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   String? _handledCrossTrackLink;
   bool _selectionMode = false;
   final Set<String> _selectedSongIds = <String>{};
+  late final CustomSongsBackHandlerNotifier _backHandlerNotifier;
 
   @override
   void initState() {
     super.initState();
+    _backHandlerNotifier = ref.read(customSongsBackHandlerProvider.notifier);
     unawaited(_initCrossTrack());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _backHandlerNotifier.setHandler(_handleBack);
+    });
+  }
+
+  bool _handleBack() {
+    if (!mounted) return false;
+    if (_selectionMode) {
+      _exitSelectionMode();
+      return true;
+    }
+    if (_openFolder != null) {
+      setState(() => _openFolder = null);
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void dispose() {
+    Future<void>.microtask(() => _backHandlerNotifier.clearIf(_handleBack));
+    super.dispose();
   }
 
   @override
@@ -298,6 +324,15 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     await ref
         .read(libraryControllerProvider.notifier)
         .deleteFolder(folderName, deleteSongs: action == 'delete_all');
+    if (!mounted) return;
+    if (action == 'delete_all' &&
+        ref.read(libraryControllerProvider).settings.keepCustomSongsInSync) {
+      unawaited(
+        ref
+            .read(crossTrackServiceProvider)
+            .syncIfAutoEnabled(keepInSync: true, ignoreThrottle: true),
+      );
+    }
     if (_openFolder == folderName && mounted) {
       setState(() => _openFolder = null);
     }
@@ -577,6 +612,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     final deletedCount = await ref
         .read(libraryControllerProvider.notifier)
         .deleteCustomSongs(selectedSongs.map((s) => s.id));
+    if (!mounted) return;
     _exitSelectionMode();
 
     final keepInSync = ref
@@ -590,18 +626,16 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             .syncIfAutoEnabled(keepInSync: true, ignoreThrottle: true),
       );
     }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.t(
-              'Deleted $deletedCount song${deletedCount == 1 ? '' : 's'}',
-              'Usunięto ${_plSongsAcc(deletedCount)}',
-            ),
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.t(
+            'Deleted $deletedCount song${deletedCount == 1 ? '' : 's'}',
+            'Usunięto ${_plSongsAcc(deletedCount)}',
           ),
         ),
-      );
-    }
+      ),
+    );
   }
 
   Future<void> _importFromFile() async {
@@ -636,10 +670,21 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         fallbackTitle ?? s.t('Imported Song', 'Zaimportowana piosenka');
     final trimmed = raw.trim();
     try {
-      if (trimmed.startsWith('{') &&
-              !trimmed.startsWith('{title:') &&
-              !trimmed.startsWith('{t:') ||
-          trimmed.startsWith('[')) {
+      var isBulkJson = false;
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          final decoded = jsonDecode(trimmed);
+          isBulkJson =
+              decoded is List ||
+              (decoded is Map &&
+                  (decoded['songs'] is List ||
+                      decoded['custom_songs'] is List));
+        } catch (_) {
+          // Not JSON (e.g. song starting with `[Am]` or `{artist:...}`).
+          isBulkJson = false;
+        }
+      }
+      if (isBulkJson) {
         final imported = SongTextCodec.importBulkJson(trimmed);
         final count = await ref
             .read(libraryControllerProvider.notifier)
@@ -861,6 +906,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                 await ref
                     .read(libraryControllerProvider.notifier)
                     .deleteCustomSong(song.id);
+                if (!mounted) return;
                 final keepInSync = ref
                     .read(libraryControllerProvider)
                     .settings
@@ -1164,21 +1210,26 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                         );
                         final bridge = ref.read(platformBridgeProvider);
                         if (bridge.supportsNativeFilePicker) {
+                          final messenger = ScaffoldMessenger.of(context);
                           unawaited(
-                            bridge.saveTextFile(
-                              suggestedName: 'customsongs.json',
-                              content: json,
-                            ),
-                          );
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                s.t(
-                                  'Exported customsongs.json',
-                                  'Wyeksportowano customsongs.json',
-                                ),
-                              ),
-                            ),
+                            bridge
+                                .saveTextFile(
+                                  suggestedName: 'customsongs.json',
+                                  content: json,
+                                )
+                                .then((saved) {
+                                  if (!saved || !mounted) return;
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        s.t(
+                                          'Exported customsongs.json',
+                                          'Wyeksportowano customsongs.json',
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }),
                           );
                         } else {
                           unawaited(
@@ -1585,19 +1636,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
       ],
     );
 
-    final isMySongsActive = ref.watch(activeShellTabProvider) == 4;
-    return PopScope(
-      canPop: !(isMySongsActive && (_selectionMode || _openFolder != null)),
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (_selectionMode) {
-          _exitSelectionMode();
-        } else if (_openFolder != null) {
-          setState(() => _openFolder = null);
-        }
-      },
-      child: content,
-    );
+    return content;
   }
 }
 

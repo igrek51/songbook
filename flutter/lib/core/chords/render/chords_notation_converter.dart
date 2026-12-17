@@ -35,7 +35,7 @@ class ChordsNotationConverter {
     final unknowns = <String>{};
     final chordFragments = ChordParser(
       fromNotation,
-    ).parseSingleChordFragments(chord, unknowns);
+    ).parseChordFragments(chord, unknowns);
     final lyricsFragment = LyricsFragment(
       text: chord,
       type: LyricsTextType.chords,

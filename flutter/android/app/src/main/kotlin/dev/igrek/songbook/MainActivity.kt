@@ -1,6 +1,7 @@
 package dev.igrek.songbook
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -23,6 +24,7 @@ import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -48,6 +50,8 @@ class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingSaveContent: String? = null
     private var pendingSaveBytes: ByteArray? = null
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val audioExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +65,11 @@ class MainActivity : FlutterActivity() {
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                     eventSink = events
+                    val buffered = initialDeepLink
+                    if (buffered != null && events != null) {
+                        initialDeepLink = null
+                        events.success(mapOf("type" to "deep_link", "url" to buffered))
+                    }
                 }
 
                 override fun onCancel(arguments: Any?) {
@@ -111,7 +120,6 @@ class MainActivity : FlutterActivity() {
                     result.error("BUSY", "Another file picker is already open", null)
                     return
                 }
-                pendingResult = result
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                     addFlags(
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -120,8 +128,7 @@ class MainActivity : FlutterActivity() {
                             Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
                     )
                 }
-                @Suppress("DEPRECATION")
-                startActivityForResult(picker, REQ_PICK_SAF_FOLDER)
+                launchPickerForResult(picker, REQ_PICK_SAF_FOLDER, result)
             }
 
             "writeSafFile" -> {
@@ -133,11 +140,13 @@ class MainActivity : FlutterActivity() {
                     result.error("INVALID_ARGS", "treeUri and filename are required", null)
                     return
                 }
-                try {
-                    writeSafDocument(Uri.parse(treeUriStr), filename, content, mimeType)
-                    result.success(true)
-                } catch (e: Exception) {
-                    result.error("SAF_WRITE_ERROR", e.message, null)
+                ioExecutor.execute {
+                    try {
+                        writeSafDocument(Uri.parse(treeUriStr), filename, content, mimeType)
+                        runOnUiThread { result.success(true) }
+                    } catch (e: Exception) {
+                        runOnUiThread { result.error("SAF_WRITE_ERROR", e.message, null) }
+                    }
                 }
             }
 
@@ -148,11 +157,13 @@ class MainActivity : FlutterActivity() {
                     result.error("INVALID_ARGS", "treeUri and filename are required", null)
                     return
                 }
-                try {
-                    val text = readSafDocument(Uri.parse(treeUriStr), filename)
-                    result.success(text)
-                } catch (e: Exception) {
-                    result.error("SAF_READ_ERROR", e.message, null)
+                ioExecutor.execute {
+                    try {
+                        val text = readSafDocument(Uri.parse(treeUriStr), filename)
+                        runOnUiThread { result.success(text) }
+                    } catch (e: Exception) {
+                        runOnUiThread { result.error("SAF_READ_ERROR", e.message, null) }
+                    }
                 }
             }
 
@@ -161,7 +172,6 @@ class MainActivity : FlutterActivity() {
                     result.error("BUSY", "Another file picker is already open", null)
                     return
                 }
-                pendingResult = result
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
@@ -176,8 +186,7 @@ class MainActivity : FlutterActivity() {
                         )
                     )
                 }
-                @Suppress("DEPRECATION")
-                startActivityForResult(picker, REQ_OPEN_TEXT_FILE)
+                launchPickerForResult(picker, REQ_OPEN_TEXT_FILE, result)
             }
 
             "saveTextFile" -> {
@@ -188,15 +197,13 @@ class MainActivity : FlutterActivity() {
                 val suggestedName = call.argument<String>("suggestedName") ?: "songbook-backup.json"
                 val content = call.argument<String>("content") ?: ""
                 val mimeType = call.argument<String>("mimeType") ?: "application/json"
-                pendingResult = result
                 pendingSaveContent = content
                 val saver = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = mimeType
                     putExtra(Intent.EXTRA_TITLE, suggestedName)
                 }
-                @Suppress("DEPRECATION")
-                startActivityForResult(saver, REQ_SAVE_TEXT_FILE)
+                launchPickerForResult(saver, REQ_SAVE_TEXT_FILE, result)
             }
 
             "pickOpenBinaryFile" -> {
@@ -204,7 +211,6 @@ class MainActivity : FlutterActivity() {
                     result.error("BUSY", "Another file picker is already open", null)
                     return
                 }
-                pendingResult = result
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
@@ -218,8 +224,7 @@ class MainActivity : FlutterActivity() {
                         )
                     )
                 }
-                @Suppress("DEPRECATION")
-                startActivityForResult(picker, REQ_OPEN_BINARY_FILE)
+                launchPickerForResult(picker, REQ_OPEN_BINARY_FILE, result)
             }
 
             "saveBinaryFile" -> {
@@ -230,15 +235,13 @@ class MainActivity : FlutterActivity() {
                 val suggestedName = call.argument<String>("suggestedName") ?: "songbook-songs.zip"
                 val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
                 val mimeType = call.argument<String>("mimeType") ?: "application/zip"
-                pendingResult = result
                 pendingSaveBytes = bytes
                 val saver = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = mimeType
                     putExtra(Intent.EXTRA_TITLE, suggestedName)
                 }
-                @Suppress("DEPRECATION")
-                startActivityForResult(saver, REQ_SAVE_BINARY_FILE)
+                launchPickerForResult(saver, REQ_SAVE_BINARY_FILE, result)
             }
 
             "shareText" -> {
@@ -284,12 +287,33 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun launchPickerForResult(
+        intent: Intent,
+        requestCode: Int,
+        result: MethodChannel.Result
+    ) {
+        pendingResult = result
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, requestCode)
+        } catch (e: ActivityNotFoundException) {
+            pendingResult = null
+            pendingSaveContent = null
+            pendingSaveBytes = null
+            result.error("NO_ACTIVITY", e.message ?: "No file picker available", null)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         val link = extractDeepLink(intent)
         if (link != null) {
-            emitEvent(mapOf("type" to "deep_link", "url" to link))
+            if (eventSink == null) {
+                initialDeepLink = link
+            } else {
+                emitEvent(mapOf("type" to "deep_link", "url" to link))
+            }
         }
     }
 
@@ -354,54 +378,59 @@ class MainActivity : FlutterActivity() {
         }
         val uri = data.data!!
 
-        try {
-            when (requestCode) {
-                REQ_PICK_SAF_FOLDER -> {
-                    val flags = data.flags and
-                        (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                    contentResolver.takePersistableUriPermission(
-                        uri,
-                        if (flags != 0) flags else (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                    )
-                    pending.success(uri.toString())
-                }
+        val dataFlags = data.flags
+        ioExecutor.execute {
+            try {
+                when (requestCode) {
+                    REQ_PICK_SAF_FOLDER -> {
+                        val flags = dataFlags and
+                            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            if (flags != 0) flags else (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        )
+                        runOnUiThread { pending.success(uri.toString()) }
+                    }
 
-                REQ_OPEN_TEXT_FILE -> {
-                    val name = queryDisplayName(uri) ?: "imported.txt"
-                    val isPdf = name.endsWith(".pdf", ignoreCase = true) ||
-                        contentResolver.getType(uri)?.equals("application/pdf", ignoreCase = true) == true
-                    if (isPdf) {
-                        val bytes = readBytesFromUri(uri)
-                        pending.success(mapOf("name" to name, "bytes" to bytes))
-                    } else {
-                        val text = readTextFromUri(uri)
-                        pending.success(mapOf("name" to name, "content" to text))
+                    REQ_OPEN_TEXT_FILE -> {
+                        val name = queryDisplayName(uri) ?: "imported.txt"
+                        val isPdf = name.endsWith(".pdf", ignoreCase = true) ||
+                            contentResolver.getType(uri)?.equals("application/pdf", ignoreCase = true) == true
+                        if (isPdf) {
+                            val bytes = readBytesFromUri(uri)
+                            runOnUiThread { pending.success(mapOf("name" to name, "bytes" to bytes)) }
+                        } else {
+                            val text = readTextFromUri(uri)
+                            runOnUiThread { pending.success(mapOf("name" to name, "content" to text)) }
+                        }
+                    }
+
+                    REQ_SAVE_TEXT_FILE -> {
+                        writeTextToUri(uri, saveContent ?: "")
+                        runOnUiThread { pending.success(true) }
+                    }
+
+                    REQ_OPEN_BINARY_FILE -> {
+                        val name = queryDisplayName(uri) ?: "songs.zip"
+                        val bytes = readBytesFromUri(uri, maxBytes = 25 * 1024 * 1024)
+                        runOnUiThread { pending.success(mapOf("name" to name, "bytes" to bytes)) }
+                    }
+
+                    REQ_SAVE_BINARY_FILE -> {
+                        writeBytesToUri(uri, saveBytes ?: ByteArray(0))
+                        runOnUiThread { pending.success(true) }
                     }
                 }
-
-                REQ_SAVE_TEXT_FILE -> {
-                    writeTextToUri(uri, saveContent ?: "")
-                    pending.success(true)
-                }
-
-                REQ_OPEN_BINARY_FILE -> {
-                    val name = queryDisplayName(uri) ?: "songs.zip"
-                    val bytes = readBytesFromUri(uri, maxBytes = 25 * 1024 * 1024)
-                    pending.success(mapOf("name" to name, "bytes" to bytes))
-                }
-
-                REQ_SAVE_BINARY_FILE -> {
-                    writeBytesToUri(uri, saveBytes ?: ByteArray(0))
-                    pending.success(true)
-                }
+            } catch (e: Exception) {
+                runOnUiThread { pending.error("FILE_IO_ERROR", e.message, null) }
             }
-        } catch (e: Exception) {
-            pending.error("FILE_IO_ERROR", e.message, null)
         }
     }
 
     override fun onDestroy() {
         updateMediaSession(false)
+        ioExecutor.shutdownNow()
+        audioExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -514,17 +543,32 @@ class MainActivity : FlutterActivity() {
         content: String,
         mimeType: String
     ) {
-        var targetUri = findSafChildUri(treeUri, filename)
-        if (targetUri == null) {
-            val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
-            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
-            targetUri = DocumentsContract.createDocument(
+        val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+        val existingUri = findSafChildUri(treeUri, filename)
+        // Mirror previous backup into `.bak` before overwriting so a crash mid-write cannot leave 0 bytes.
+        if (existingUri != null) {
+            try {
+                val previous = readTextFromUri(existingUri)
+                if (previous.isNotBlank()) {
+                    val bakName = "$filename.bak"
+                    val bakUri = findSafChildUri(treeUri, bakName)
+                        ?: DocumentsContract.createDocument(contentResolver, parentDocUri, mimeType, bakName)
+                    if (bakUri != null) {
+                        writeTextToUri(bakUri, previous)
+                    }
+                }
+            } catch (_: Exception) {
+                // Best-effort safety mirror; proceed with primary write.
+            }
+        }
+        val targetUri = existingUri
+            ?: DocumentsContract.createDocument(
                 contentResolver,
                 parentDocUri,
                 mimeType,
                 filename
             ) ?: throw IllegalStateException("Failed to create SAF document $filename")
-        }
         writeTextToUri(targetUri, content)
     }
 
@@ -553,7 +597,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun playSynthesizedStrumTone(strokeType: String) {
-        Thread {
+        audioExecutor.execute {
+            var track: AudioTrack? = null
             try {
                 val sampleRate = 22050
                 val durationMs = when (strokeType) {
@@ -581,7 +626,15 @@ class MainActivity : FlutterActivity() {
                         0.35 * sin(2.0 * PI * harmonicFreq * t)
                     pcm[i] = (wave * env * 14000.0).toInt().coerceIn(-32767, 32767).toShort()
                 }
-                val track = AudioTrack.Builder()
+                val minBuf = AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                val bufferBytes = maxOf(numSamples * 2, if (minBuf > 0) minBuf else numSamples * 2)
+                val paddedSamples = bufferBytes / 2
+                val paddedPcm = if (paddedSamples > pcm.size) pcm.copyOf(paddedSamples) else pcm
+                track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -595,18 +648,22 @@ class MainActivity : FlutterActivity() {
                             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                             .build()
                     )
-                    .setBufferSizeInBytes(numSamples * 2)
+                    .setBufferSizeInBytes(bufferBytes)
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
-                track.write(pcm, 0, pcm.size)
+                track.write(paddedPcm, 0, paddedPcm.size)
                 track.play()
                 Thread.sleep(durationMs.toLong() + 25L)
                 track.stop()
-                track.release()
             } catch (_: Exception) {
                 // Ignore audio output errors on headless/muted devices.
+            } finally {
+                try {
+                    track?.release()
+                } catch (_: Exception) {
+                }
             }
-        }.start()
+        }
     }
 
     private fun readTextFromUri(uri: Uri): String {

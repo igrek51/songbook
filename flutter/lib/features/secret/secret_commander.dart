@@ -6,6 +6,7 @@ import '../../core/models/models.dart';
 import '../../core/storage/device_identity_service.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/user_data_store.dart';
+import '../account/account_service.dart';
 import '../admin/admin_service.dart';
 import '../catalog/library_controller.dart';
 
@@ -73,9 +74,15 @@ class SecretCommander {
 
     final parts = trimmed.split(RegExp(r'\s+'));
     final cmd = parts.first.toLowerCase();
+    final isSensitiveSet =
+        (cmd == 'udid' || cmd == 'device') &&
+        parts.length >= 3 &&
+        parts[1].toLowerCase() == 'set';
     AppLogBuffer.instance.log(
       cmd == 'login' || (cmd == 'admin' && parts.length > 2)
           ? 'secret: $cmd <redacted>'
+          : isSensitiveSet
+          ? 'secret: $cmd set <redacted>'
           : 'secret: $trimmed',
     );
 
@@ -136,6 +143,7 @@ class SecretCommander {
 
       case 'udid' || 'device':
         final identity = ref.read(deviceIdentityServiceProvider);
+        final unreadNotifier = ref.read(unreadFeedbackCountProvider.notifier);
         if (parts.length >= 3 && parts[1].toLowerCase() == 'set') {
           final nextId = parts.sublist(2).join('').trim();
           final ok = await identity.setDeviceId(nextId);
@@ -145,6 +153,9 @@ class SecretCommander {
               isError: true,
             );
           }
+          try {
+            await unreadNotifier.refresh();
+          } catch (_) {}
           return SecretCommandResult(
             message:
                 'Device ID updated to ${DeviceIdentityService.redactSecret(nextId)}.',
@@ -187,13 +198,17 @@ class SecretCommander {
         }
         if (target == 'user') {
           final currentSettings = ref.read(libraryControllerProvider).settings;
-          await ref
-              .read(userDataStoreProvider)
-              .importSnapshot(
-                UserDataSnapshot(settings: currentSettings),
-                replace: true,
-              );
-          await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+          final userStore = ref.read(userDataStoreProvider);
+          final libraryNotifier = ref.read(libraryControllerProvider.notifier);
+          final kv = ref.read(secureKvStoreProvider);
+          await userStore.importSnapshot(
+            UserDataSnapshot(
+              settings: currentSettings.copyWith(keepCustomSongsInSync: false),
+            ),
+            replace: true,
+          );
+          await kv.delete('crosstrack_session_id');
+          await libraryNotifier.reloadFromStore();
           return const SecretCommandResult(
             message:
                 'Cleared local custom songs, playlists, favourites, and history.',

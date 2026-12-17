@@ -1,4 +1,6 @@
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,15 +8,21 @@ import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
 import 'package:songbook/core/api/api_providers.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
+import 'package:songbook/core/chords/chords.dart';
 import 'package:songbook/core/models/models.dart';
 import 'package:songbook/core/storage/catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/features/preview/autoscroll_controller.dart';
+import 'package:songbook/features/preview/chord_diagram_painters.dart';
 import 'package:songbook/features/preview/lyrics_canvas.dart';
 import 'package:songbook/features/preview/preview_panels.dart';
+import 'package:songbook/features/preview/strumming_bar.dart';
+import 'package:songbook/platform/platform_bridge.dart';
 import 'package:songbook/platform/secure_kv.dart';
+import 'package:songbook/platform/strumming_audio.dart';
 
 class _NoopSeedLoader extends CatalogSeedLoader {
   _NoopSeedLoader(CatalogStore store) : super(catalogStore: store);
@@ -23,10 +31,81 @@ class _NoopSeedLoader extends CatalogSeedLoader {
   Future<bool> seedIfEmpty() async => false;
 }
 
+class _RecordingBridge extends NoopPlatformBridge {
+  final List<bool> wakeLockCalls = [];
+  final List<bool> volumeInterceptCalls = [];
+  final List<bool> mediaInterceptCalls = [];
+
+  @override
+  Future<void> setWakeLock(bool enabled) async {
+    wakeLockCalls.add(enabled);
+  }
+
+  @override
+  Future<void> setVolumeKeyIntercept(bool enabled) async {
+    volumeInterceptCalls.add(enabled);
+  }
+
+  @override
+  Future<void> setMediaButtonIntercept(bool enabled) async {
+    mediaInterceptCalls.add(enabled);
+  }
+}
+
+class _RecordingStrummingAudio implements StrummingAudioEngine {
+  int playCount = 0;
+
+  @override
+  void playStroke(StrumStroke stroke, {bool accented = false}) {
+    playCount++;
+  }
+
+  @override
+  void dispose() {}
+}
+
+class _SlowViewport implements AutoscrollViewport {
+  _SlowViewport({
+    this.scrollPx = 0,
+    this.viewportHeightPx = 400,
+    this.lineHeightPx = 20,
+    this.totalLines = 40,
+  });
+
+  @override
+  double scrollPx;
+  @override
+  double viewportHeightPx;
+  @override
+  double lineHeightPx;
+  @override
+  double totalLines;
+
+  double get maxScrollPx =>
+      (totalLines * lineHeightPx - viewportHeightPx).clamp(0.0, double.infinity);
+
+  @override
+  bool get canScrollDown => scrollPx < maxScrollPx - 0.1;
+
+  @override
+  double get visibleLinesAtEnd => viewportHeightPx / lineHeightPx;
+
+  @override
+  bool scrollByLines(double lines) {
+    if (!canScrollDown) return false;
+    scrollPx = (scrollPx + lines * lineHeightPx).clamp(0.0, maxScrollPx);
+    // Intentionally return false on tiny sub-pixel deltas to verify
+    // AutoscrollController checks `!viewport.canScrollDown`.
+    return false;
+  }
+}
+
 Future<SongbookDatabase> _pumpPreviewApp(
   WidgetTester tester, {
   required String initialLocation,
   Size size = const Size(420, 844),
+  PlatformBridge? platformBridge,
+  Future<void> Function(DriftUserDataStore userStore)? seedUserData,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -36,6 +115,10 @@ Future<SongbookDatabase> _pumpPreviewApp(
   final db = SongbookDatabase(NativeDatabase.memory());
   addTearDown(db.close);
   final catalogStore = DriftCatalogStore(db);
+  final userStore = DriftUserDataStore(db);
+  if (seedUserData != null) {
+    await seedUserData(userStore);
+  }
 
   await catalogStore.replaceFullCatalog(
     songs: [
@@ -149,6 +232,8 @@ Future<SongbookDatabase> _pumpPreviewApp(
         catalogSeedLoaderProvider.overrideWithValue(
           _NoopSeedLoader(catalogStore),
         ),
+        if (platformBridge != null)
+          platformBridgeProvider.overrideWithValue(platformBridge),
         appRouterProvider.overrideWithValue(router),
       ],
       child: const SongbookApp(),
@@ -414,6 +499,237 @@ void main() {
       await bottomGesture.up();
       await tester.pumpAndSettle();
       expect(controller.scrollY, closeTo(controller.maxScrollY, 0.5));
+    },
+  );
+
+  testWidgets('ChordDiagramViewer honors forceSharp for English chord titles', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ChordDiagramViewer(
+            chordName: 'Bb',
+            instrument: ChordsInstrument.guitar,
+            sourceNotation: ChordsNotation.english,
+            diagramStyle: ChordDiagramStyle.vertical,
+            forceSharp: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('A#'), findsOneWidget);
+    expect(find.text('Bb'), findsNothing);
+  });
+
+  test('LyricsCanvasWidget chord token sanitizer preserves interior suffix parens and controller scrollByLines handles low speeds', () {
+    expect(LyricsCanvasWidget.sanitizeTappedChordToken('Cm7(b5)'), 'Cm7(b5)');
+    expect(
+      LyricsCanvasWidget.sanitizeTappedChordToken('C7(b5,b9)'),
+      'C7(b5,b9)',
+    );
+    expect(LyricsCanvasWidget.sanitizeTappedChordToken('(Cm7(b5))'), 'Cm7(b5)');
+    expect(LyricsCanvasWidget.sanitizeTappedChordToken('(Am)'), 'Am');
+    expect(LyricsCanvasWidget.sanitizeTappedChordToken('(Am'), 'Am');
+    expect(LyricsCanvasWidget.sanitizeTappedChordToken('G)'), 'G');
+
+    final ctrl = LyricsCanvasController();
+    ctrl.updateLayoutMetrics(
+      viewportSize: const Size(390, 400),
+      fontSize: 20,
+      lineHeightPx: 28,
+      totalLines: 40,
+      contentMaxWidthPx: 0,
+    );
+    var notifications = 0;
+    ctrl.addListener(() => notifications++);
+    // At minSpeed 0.001 lines/s over 60ms tick: 0.00006 lines (~0.00168 px).
+    expect(ctrl.scrollByLines(0.00006), isTrue);
+    expect(notifications, 1);
+    expect(ctrl.scrollY, greaterThan(0));
+    ctrl.dispose();
+  });
+
+  test('AutoscrollController stays in scrolling while canScrollDown, clamps elapsedS, and re-checks forwardNextSong', () {
+    fakeAsync((async) {
+      var now = DateTime.utc(2026, 1, 1);
+      final viewport = _SlowViewport(
+        scrollPx: 40,
+        viewportHeightPx: 200,
+        lineHeightPx: 20,
+        totalLines: 20, // maxScrollPx = 200
+      );
+      var advanced = false;
+      final ctrl = AutoscrollController(
+        viewport: viewport,
+        initialSpeed: 1.0,
+        forwardNextSong: true,
+        hasNextSong: () => true,
+        onAdvanceNextSong: () => advanced = true,
+        clock: () => now,
+      );
+
+      ctrl.start();
+      expect(ctrl.phase, AutoscrollPhase.scrolling);
+
+      // Even with a large clock jump (2s), delta is clamped to 0.25s = 5px,
+      // and controller stays in scrolling while viewport.canScrollDown is true.
+      now = now.add(const Duration(seconds: 2));
+      async.elapse(AutoscrollController.tickInterval);
+      expect(ctrl.phase, AutoscrollPhase.scrolling);
+      expect(viewport.scrollPx, closeTo(45.0, 0.5));
+
+      // Jump to bottom -> enters ending -> enters nextSongCountdown.
+      viewport.scrollPx = viewport.maxScrollPx;
+      now = now.add(AutoscrollController.tickInterval);
+      async.elapse(AutoscrollController.tickInterval);
+      expect(ctrl.phase, AutoscrollPhase.ending);
+
+      // Advance clock through ending into nextSongCountdown.
+      for (var i = 0; i < 40 && ctrl.phase == AutoscrollPhase.ending; i++) {
+        now = now.add(const Duration(milliseconds: 250));
+        async.elapse(AutoscrollController.tickInterval);
+      }
+      expect(ctrl.phase, AutoscrollPhase.nextSongCountdown);
+
+      // Disable forwardNextSong during countdown -> must NOT call onAdvanceNextSong.
+      ctrl.forwardNextSong = false;
+      now = now.add(const Duration(seconds: 15));
+      async.elapse(const Duration(seconds: 2));
+      expect(ctrl.phase, AutoscrollPhase.off);
+      expect(advanced, isFalse);
+
+      ctrl.dispose();
+    });
+  });
+
+  testWidgets('StrummingBarWidget restarts playback timer when metre changes', (
+    tester,
+  ) async {
+    final audio = _RecordingStrummingAudio();
+    final pattern44 = StrummingPattern.parse(
+      'D U D U',
+      tempoBpm: 120,
+      metre: '4/4',
+    );
+    // 4 steps in 4/4 at 120 BPM => 500ms per step.
+    // 4 steps in 2/4 at 120 BPM => 250ms per step.
+    final pattern24 = StrummingPattern.parse(
+      'D U D U',
+      tempoBpm: 120,
+      metre: '2/4',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StrummingBarWidget(pattern: pattern44, audioEngine: audio),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Play strumming'));
+    await tester.pump();
+    expect(audio.playCount, 1);
+
+    // Update metre while playing -> restarts timer at 250ms step duration.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StrummingBarWidget(pattern: pattern24, audioEngine: audio),
+        ),
+      ),
+    );
+    await tester.pump();
+    final countAfterUpdate = audio.playCount;
+
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(audio.playCount, greaterThan(countAfterUpdate));
+
+    await tester.tap(find.byTooltip('Stop strumming'));
+    await tester.pump();
+  });
+
+  testWidgets(
+    'SongPreviewScreen preserves wake lock across pushReplacement and supports keyboard repeat & desktop arrow keys',
+    (tester) async {
+      final bridge = _RecordingBridge();
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-tall?playlist=pl-1&index=0',
+        platformBridge: bridge,
+        seedUserData: (userStore) async {
+          await userStore.saveSettings(
+            AppSettings(
+              keepScreenOn: true,
+              autoscrollSpeedVolumeKeys: false,
+            ),
+          );
+          await userStore.upsertPlaylist(
+            Playlist(
+              id: 'pl-1',
+              name: 'Setlist',
+              songs: const [
+                SongRef(songId: 'uuid-tall', isCustom: false),
+                SongRef(songId: 'uuid-wish', isCustom: false),
+              ],
+            ),
+          );
+        },
+      );
+
+      expect(bridge.wakeLockCalls, [true]);
+
+      final canvasController = tester
+          .widget<LyricsCanvasWidget>(find.byType(LyricsCanvasWidget))
+          .controller;
+      expect(canvasController.scrollY, 0.0);
+
+      // Initial KeyDown + KeyRepeat on ArrowDown both scroll down.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      final afterDown = canvasController.scrollY;
+      expect(afterDown, greaterThan(0));
+
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(canvasController.scrollY, greaterThan(afterDown));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+
+      // Start autoscroll via Space (already scrolled -> scrolling phase).
+      // Even though autoscrollSpeedVolumeKeys is OFF, desktop ArrowDown still
+      // adjusts speed and shows the updated speed HUD.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(find.text('Autoscroll started'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(find.text('Speed: 0.22'), findsOneWidget);
+
+      // Stop, reset to top, start again (enters waiting phase), then ArrowUp
+      // stops autoscroll and derives "Autoscroll paused" HUD from phase.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      canvasController.resetScroll();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(find.text('Autoscroll paused'), findsOneWidget);
+
+      // Navigate to next playlist song via pushReplacement -> wakeLock must NOT be torn down!
+      await tester.tap(find.byTooltip('Next song in playlist'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(bridge.wakeLockCalls, [true]);
+
+      // Exit preview -> now last active preview disposes and releases wakeLock.
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+      expect(bridge.wakeLockCalls, [true, false]);
     },
   );
 }

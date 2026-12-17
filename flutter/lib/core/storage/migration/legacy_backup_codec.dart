@@ -57,7 +57,11 @@ class LegacyBackupCodec {
     for (final entry in _slotToFilename.entries) {
       final encodedSlot = decoded[entry.key];
       if (encodedSlot is String && encodedSlot.isNotEmpty) {
-        result[entry.value] = decodeFileSlot(encodedSlot);
+        try {
+          result[entry.value] = decodeFileSlot(encodedSlot);
+        } catch (_) {
+          // Skip corrupt individual slot so remaining slots can still migrate.
+        }
       }
     }
     if (result.isEmpty) {

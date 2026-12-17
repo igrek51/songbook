@@ -66,19 +66,35 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
         widget.roomCode != null &&
         widget.roomCode!.trim().isNotEmpty) {
       _autoJoinTriggered = true;
-      final cast = ref.read(castControllerProvider);
-      if (!cast.isInRoom) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            unawaited(
-              ref
-                  .read(castControllerProvider.notifier)
-                  .joinRoom(widget.roomCode!, memberName: _nameController.text),
-            );
-          }
-        });
-      }
+      _maybeAutoJoinRoom(widget.roomCode!);
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant SongCastScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.roomCode != oldWidget.roomCode &&
+        widget.roomCode != null &&
+        widget.roomCode!.trim().isNotEmpty) {
+      _codeController.text = widget.roomCode!.trim();
+      _maybeAutoJoinRoom(widget.roomCode!);
+    }
+  }
+
+  void _maybeAutoJoinRoom(String rawRoomCode) {
+    final target = CastService.normalizeRoomCode(rawRoomCode);
+    if (target.isEmpty) return;
+    final cast = ref.read(castControllerProvider);
+    if (cast.isInRoom && cast.shortId == target) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          ref
+              .read(castControllerProvider.notifier)
+              .joinRoom(target, memberName: _nameController.text),
+        );
+      }
+    });
   }
 
   @override

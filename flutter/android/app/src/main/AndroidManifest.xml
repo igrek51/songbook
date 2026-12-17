@@ -40,7 +40,7 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
 
-            <!-- HTTPS App Links: unified shares (/s/), SongCast room links (/c/, /ui/cast/), legacy shares (/song) -->
+            <!-- HTTPS App Links: unified shares (/s/), SongCast room links (/c/, /ui/cast/), legacy shares (/song), Android Drive OAuth (/oauth/android) -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -49,14 +49,16 @@
                 <data android:scheme="https" android:host="songbook.igrek.dev" android:pathPrefix="/c/" />
                 <data android:scheme="https" android:host="songbook.igrek.dev" android:pathPrefix="/song" />
                 <data android:scheme="https" android:host="songbook.igrek.dev" android:pathPrefix="/ui/cast/" />
+                <data android:scheme="https" android:host="songbook.igrek.dev" android:pathPrefix="/oauth/android" />
             </intent-filter>
 
-            <!-- Custom scheme deep links (songbook://songbook.igrek.dev/...) -->
+            <!-- Custom scheme deep links (songbook://songbook.igrek.dev/... and songbook://oauth/android) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="songbook" android:host="songbook.igrek.dev" />
+                <data android:scheme="songbook" android:host="oauth" />
             </intent-filter>
         </activity>
 

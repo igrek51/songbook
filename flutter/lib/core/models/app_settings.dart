@@ -36,6 +36,7 @@ class AppSettings {
     this.songLyricsSearch = true,
     this.swipeToRandomizeAgain = true,
     this.syncBackupAutomatically = false,
+    this.autoBackupToLocalFolder = false,
     this.saveCustomSongsBackups = true,
     this.keepCustomSongsInSync = false,
     this.lastDriveBackupTimestamp = 0,
@@ -81,6 +82,7 @@ class AppSettings {
   final bool songLyricsSearch;
   final bool swipeToRandomizeAgain;
   final bool syncBackupAutomatically;
+  final bool autoBackupToLocalFolder;
   final bool saveCustomSongsBackups;
   final bool keepCustomSongsInSync;
   final int lastDriveBackupTimestamp;
@@ -121,6 +123,7 @@ class AppSettings {
     bool? songLyricsSearch,
     bool? swipeToRandomizeAgain,
     bool? syncBackupAutomatically,
+    bool? autoBackupToLocalFolder,
     bool? saveCustomSongsBackups,
     bool? keepCustomSongsInSync,
     int? lastDriveBackupTimestamp,
@@ -170,6 +173,8 @@ class AppSettings {
           swipeToRandomizeAgain ?? this.swipeToRandomizeAgain,
       syncBackupAutomatically:
           syncBackupAutomatically ?? this.syncBackupAutomatically,
+      autoBackupToLocalFolder:
+          autoBackupToLocalFolder ?? this.autoBackupToLocalFolder,
       saveCustomSongsBackups:
           saveCustomSongsBackups ?? this.saveCustomSongsBackups,
       keepCustomSongsInSync:
@@ -258,6 +263,11 @@ class AppSettings {
           (json['swipe_to_randomize_again'] as bool?) ?? true,
       syncBackupAutomatically:
           (json['sync_backup_automatically'] as bool?) ?? false,
+      autoBackupToLocalFolder:
+          (json['auto_backup_to_local_folder'] as bool?) ??
+          ((json['sync_backup_automatically'] as bool? ?? false) &&
+              json['local_backup_folder_uri'] is String &&
+              (json['local_backup_folder_uri']! as String).isNotEmpty),
       saveCustomSongsBackups:
           (json['save_custom_songs_backups'] as bool?) ?? true,
       keepCustomSongsInSync:
@@ -309,6 +319,7 @@ class AppSettings {
     'song_lyrics_search': songLyricsSearch,
     'swipe_to_randomize_again': swipeToRandomizeAgain,
     'sync_backup_automatically': syncBackupAutomatically,
+    'auto_backup_to_local_folder': autoBackupToLocalFolder,
     'save_custom_songs_backups': saveCustomSongsBackups,
     'keep_custom_songs_in_sync': keepCustomSongsInSync,
     'last_drive_backup_timestamp': lastDriveBackupTimestamp,
@@ -356,6 +367,7 @@ class AppSettings {
           songLyricsSearch == other.songLyricsSearch &&
           swipeToRandomizeAgain == other.swipeToRandomizeAgain &&
           syncBackupAutomatically == other.syncBackupAutomatically &&
+          autoBackupToLocalFolder == other.autoBackupToLocalFolder &&
           saveCustomSongsBackups == other.saveCustomSongsBackups &&
           keepCustomSongsInSync == other.keepCustomSongsInSync &&
           lastDriveBackupTimestamp == other.lastDriveBackupTimestamp &&
@@ -397,6 +409,7 @@ class AppSettings {
     songLyricsSearch,
     swipeToRandomizeAgain,
     syncBackupAutomatically,
+    autoBackupToLocalFolder,
     saveCustomSongsBackups,
     keepCustomSongsInSync,
     lastDriveBackupTimestamp,

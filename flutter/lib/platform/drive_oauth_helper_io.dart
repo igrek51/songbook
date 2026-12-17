@@ -4,6 +4,10 @@ import 'dart:io';
 import '../features/settings/backup_service.dart';
 import 'platform_bridge_interface.dart';
 
+Uri? peekWebOAuthCallbackUri() => null;
+
+void clearWebOAuthCallbackFromUrl() {}
+
 Uri? consumeWebOAuthCallbackUri() => null;
 
 bool redirectWebToOAuth(String url) => false;
@@ -35,23 +39,36 @@ Future<bool?> tryLoopbackDriveSignIn({
       return false;
     }
 
-    final req = await server.first.timeout(const Duration(minutes: 3));
-    final callbackUri = Uri.parse(
-      'http://127.0.0.1:${server.port}${req.uri}',
-    );
+    final deadline = DateTime.now().add(const Duration(minutes: 3));
     var ok = false;
-    try {
-      ok = await driveClient.completeAuthorizationCallback(callbackUri);
-    } catch (_) {
-      ok = false;
+    while (true) {
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        break;
+      }
+      final req = await server.first.timeout(remaining);
+      if (req.uri.path != '/oauth/callback') {
+        req.response.statusCode = HttpStatus.notFound;
+        await req.response.close();
+        continue;
+      }
+      final callbackUri = Uri.parse(
+        'http://127.0.0.1:${server.port}${req.uri}',
+      );
+      try {
+        ok = await driveClient.completeAuthorizationCallback(callbackUri);
+      } catch (_) {
+        ok = false;
+      }
+      req.response.headers.contentType = ContentType.html;
+      req.response.write(
+        ok
+            ? '<html><body><h2>Songbook connected to Google Drive</h2><p>You can close this tab and return to Songbook.</p></body></html>'
+            : '<html><body><h2>Sign-in did not complete</h2><p>Please return to Songbook and try again.</p></body></html>',
+      );
+      await req.response.close();
+      break;
     }
-    req.response.headers.contentType = ContentType.html;
-    req.response.write(
-      ok
-          ? '<html><body><h2>Songbook connected to Google Drive</h2><p>You can close this tab and return to Songbook.</p></body></html>'
-          : '<html><body><h2>Sign-in did not complete</h2><p>Please return to Songbook and try again.</p></body></html>',
-    );
-    await req.response.close();
     await server.close(force: true);
     return ok;
   } catch (_) {

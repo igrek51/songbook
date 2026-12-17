@@ -39,6 +39,27 @@ final selectedArtistProvider = NotifierProvider<SelectedArtistNotifier, String?>
   SelectedArtistNotifier.new,
 );
 
+class CustomSongsBackHandlerNotifier extends Notifier<bool Function()?> {
+  @override
+  bool Function()? build() => null;
+
+  void setHandler(bool Function()? handler) => state = handler;
+
+  void clearIf(bool Function() handler) {
+    if (!ref.mounted) return;
+    if (state == handler) {
+      state = null;
+    }
+  }
+}
+
+/// Optional sub-level Back handler registered by `CustomSongsScreen` (branch 4)
+/// so [SongbookAppShell] handles all shell-level Back presses in one PopScope.
+final customSongsBackHandlerProvider =
+    NotifierProvider<CustomSongsBackHandlerNotifier, bool Function()?>(
+      CustomSongsBackHandlerNotifier.new,
+    );
+
 class SearchFocusRequestNotifier extends Notifier<int> {
   @override
   int build() => 0;
@@ -203,18 +224,17 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
         _requestSearchFocus();
       }
     });
+    final s = AppStrings.of(context);
+    final library = ref.watch(libraryControllerProvider);
+    if (library.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
     if (!_initialFocusChecked) {
       _initialFocusChecked = true;
       final path = GoRouterState.of(context).uri.path;
       if (path == AppRoutes.search) {
         _requestSearchFocus();
       }
-    }
-
-    final s = AppStrings.of(context);
-    final library = ref.watch(libraryControllerProvider);
-    if (library.isLoading) {
-      return const Center(child: CircularProgressIndicator());
     }
 
     final languages = CatalogSearchEngine.extractAvailableLanguages(
@@ -502,7 +522,6 @@ class ArtistsScreen extends ConsumerWidget {
       excludedLanguages: library.excludedLanguages,
     );
 
-    final isArtistsTabActive = ref.watch(activeShellTabProvider) == 2;
     if (selectedArtist != null) {
       final selectedGroup =
           groups.where((g) => g.name == selectedArtist).firstOrNull ??
@@ -510,42 +529,34 @@ class ArtistsScreen extends ConsumerWidget {
             library.allItems,
           ).where((g) => g.name == selectedArtist).firstOrNull;
       if (selectedGroup != null) {
-        return PopScope(
-          canPop: !isArtistsTabActive,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && ref.read(selectedArtistProvider) != null) {
-              ref.read(selectedArtistProvider.notifier).clear();
-            }
-          },
-          child: Column(
-            children: [
-              Material(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
-                child: ListTile(
-                  leading: IconButton(
-                    tooltip: s.t('All artists', 'Wszyscy artyści'),
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: () =>
-                        ref.read(selectedArtistProvider.notifier).clear(),
-                  ),
-                  title: Text(
-                    selectedGroup.name,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  trailing: Text('${selectedGroup.songs.length}'),
+        return Column(
+          children: [
+            Material(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              child: ListTile(
+                leading: IconButton(
+                  tooltip: s.t('All artists', 'Wszyscy artyści'),
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () =>
+                      ref.read(selectedArtistProvider.notifier).clear(),
                 ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: ListView.separated(
-                  itemCount: selectedGroup.songs.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (context, index) =>
-                      SongListTile(item: selectedGroup.songs[index]),
+                title: Text(
+                  selectedGroup.name,
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
+                trailing: Text('${selectedGroup.songs.length}'),
               ),
-            ],
-          ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.separated(
+                itemCount: selectedGroup.songs.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) =>
+                    SongListTile(item: selectedGroup.songs[index]),
+              ),
+            ),
+          ],
         );
       }
     }
@@ -682,7 +693,15 @@ class LatestSongsScreen extends ConsumerWidget {
                       const SizedBox(height: 120),
                       Center(
                         child: Text(
-                          s.t('No songs available.', 'Brak dostępnych piosenek.'),
+                          library.excludedLanguages.isNotEmpty
+                              ? s.t(
+                                  'No songs match the active language filter.',
+                                  'Brak piosenek pasujących do aktywnego filtra języków.',
+                                )
+                              : s.t(
+                                  'No songs available.',
+                                  'Brak dostępnych piosenek.',
+                                ),
                         ),
                       ),
                     ],
@@ -712,8 +731,19 @@ class FavouritesScreen extends ConsumerWidget {
     final favs = library.favourites;
 
     return Scaffold(
-      appBar: AppBar(title: Text(s.drawerFavourites)),
-      body: favs.isEmpty
+      appBar: AppBar(
+        leading: context.canPop()
+            ? null
+            : IconButton(
+                tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go(AppRoutes.top),
+              ),
+        title: Text(s.drawerFavourites),
+      ),
+      body: library.isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : favs.isEmpty
           ? _EmptyLibraryView(
               icon: Icons.star_outline,
               title: s.t('No favourites yet', 'Brak ulubionych'),
@@ -772,6 +802,13 @@ class OpenHistoryScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        leading: context.canPop()
+            ? null
+            : IconButton(
+                tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go(AppRoutes.top),
+              ),
         title: Text(s.drawerHistory),
         actions: [
           if (history.isNotEmpty)
@@ -784,7 +821,9 @@ class OpenHistoryScreen extends ConsumerWidget {
             ),
         ],
       ),
-      body: history.isEmpty
+      body: library.isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : history.isEmpty
           ? _EmptyLibraryView(
               icon: Icons.history,
               title: s.t('No recent songs', 'Brak ostatnich piosenek'),

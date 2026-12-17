@@ -197,9 +197,21 @@ class AdminFeedbackThread {
 
 /// Client for scoped Songbook Admin API v2 (`/api/v2/admin/*`).
 class AdminService {
-  AdminService(this._dio);
+  AdminService(this._dio, {this.onUnauthorized});
 
   final Dio _dio;
+  final Future<void> Function()? onUnauthorized;
+
+  Future<T> _runAdmin<T>(Future<T> Function() action) async {
+    try {
+      return await runApiRequest(action);
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 && onUnauthorized != null) {
+        await onUnauthorized!();
+      }
+      rethrow;
+    }
+  }
 
   Future<AdminTokenInfo> verifyToken({String? explicitToken}) {
     return runApiRequest(() async {
@@ -221,7 +233,7 @@ class AdminService {
     String? status = 'proposed',
     int limit = 50,
   }) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       final response = await _dio.get<Object?>(
         '/admin/proposals',
         queryParameters: <String, Object?>{
@@ -249,7 +261,7 @@ class AdminService {
     String? key,
     Map<String, Object?>? metadata,
   }) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       await _dio.post<Object?>(
         '/admin/proposals/$id/approve',
         data: <String, Object?>{
@@ -264,13 +276,13 @@ class AdminService {
   }
 
   Future<void> rejectProposal(String id) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       await _dio.post<Object?>('/admin/proposals/$id/reject');
     });
   }
 
   Future<void> deleteProposal(String id) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       await _dio.delete<Object?>('/admin/proposals/$id');
     });
   }
@@ -283,7 +295,7 @@ class AdminService {
     Map<String, Object?>? metadata,
     List<Map<String, Object?>>? versions,
   }) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       final response = await _dio.put<Object?>(
         '/admin/songs/$id',
         data: <String, Object?>{
@@ -299,13 +311,13 @@ class AdminService {
   }
 
   Future<void> deleteSong(String id) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       await _dio.delete<Object?>('/admin/songs/$id');
     });
   }
 
   Future<Artist> createArtist(String name) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       final response = await _dio.post<Object?>(
         '/admin/artists',
         data: <String, Object?>{'name': name.trim()},
@@ -318,7 +330,7 @@ class AdminService {
     String? status,
     int limit = 50,
   }) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       final response = await _dio.get<Object?>(
         '/admin/feedback/threads',
         queryParameters: <String, Object?>{
@@ -339,14 +351,14 @@ class AdminService {
   }
 
   Future<AdminFeedbackThread> getFeedbackThread(String id) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       final response = await _dio.get<Object?>('/admin/feedback/threads/$id');
       return AdminFeedbackThread.fromJson(_asJsonMap(response.data));
     });
   }
 
   Future<FeedbackMessage> replyFeedbackThread(String id, String body) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       final response = await _dio.post<Object?>(
         '/admin/feedback/$id/messages',
         data: <String, Object?>{'body': body.trim()},
@@ -356,7 +368,7 @@ class AdminService {
   }
 
   Future<void> closeFeedbackThread(String id) {
-    return runApiRequest(() async {
+    return _runAdmin(() async {
       await _dio.post<Object?>('/admin/feedback/$id/close');
     });
   }
@@ -416,7 +428,8 @@ class AdminAuthNotifier extends Notifier<AdminAuthState> {
     if (token.isEmpty) {
       throw const FormatException('Please enter an admin token.');
     }
-    state = const AdminAuthState(isChecking: true);
+    final previousState = state;
+    state = AdminAuthState(tokenInfo: previousState.tokenInfo, isChecking: true);
     try {
       final info = await ref
           .read(adminServiceProvider)
@@ -425,7 +438,10 @@ class AdminAuthNotifier extends Notifier<AdminAuthState> {
       state = AdminAuthState(tokenInfo: info);
       return info;
     } catch (e) {
-      state = AdminAuthState(error: e.toString());
+      state = AdminAuthState(
+        tokenInfo: previousState.tokenInfo,
+        error: e.toString(),
+      );
       rethrow;
     }
   }
@@ -437,7 +453,10 @@ class AdminAuthNotifier extends Notifier<AdminAuthState> {
 }
 
 final adminServiceProvider = Provider<AdminService>((ref) {
-  return AdminService(ref.watch(songbookDioProvider));
+  return AdminService(
+    ref.watch(songbookDioProvider),
+    onUnauthorized: () => ref.read(adminAuthProvider.notifier).signOut(),
+  );
 });
 
 final adminAuthProvider = NotifierProvider<AdminAuthNotifier, AdminAuthState>(

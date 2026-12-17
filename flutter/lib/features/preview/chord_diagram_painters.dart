@@ -365,6 +365,7 @@ class _FretboardPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+    tp.dispose();
   }
 
   @override
@@ -527,11 +528,22 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final displayTitle = widget.chordName.trim();
+    final rawChord = widget.chordName.trim();
+    final displayTitle = widget.forceSharp
+        ? ChordDiagramsRepository.toDisplayChordName(
+            ChordDiagramsRepository.toEnglishChordName(
+              rawChord,
+              sourceNotation: widget.sourceNotation,
+              forceSharp: true,
+            ),
+            targetNotation: widget.sourceNotation,
+            forceSharp: true,
+          )
+        : rawChord;
 
     if (widget.instrument == ChordsInstrument.piano) {
       final piano = PianoChordCalculator.calculate(
-        displayTitle,
+        rawChord,
         sourceNotation: widget.sourceNotation,
       );
       if (piano == null) {
@@ -552,7 +564,7 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
 
     final spec = InstrumentSpec.forInstrument(widget.instrument)!;
     final voicings = ChordDiagramsRepository.findFrettedVoicings(
-      displayTitle,
+      rawChord,
       instrument: widget.instrument,
       sourceNotation: widget.sourceNotation,
     );

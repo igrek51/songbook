@@ -34,6 +34,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     setState(() => _loginError = null);
     try {
       await ref.read(adminAuthProvider.notifier).signIn(_tokenCtrl.text);
+      if (!mounted) return;
       _tokenCtrl.clear();
     } catch (e) {
       if (!mounted) return;
@@ -200,7 +201,10 @@ class _AuthenticatedAdminViewState
     }
   }
 
+  int _feedbackRequestId = 0;
+
   Future<void> _loadFeedback() async {
+    final requestId = ++_feedbackRequestId;
     setState(() {
       _loadingFeedback = true;
       _feedbackError = null;
@@ -209,13 +213,13 @@ class _AuthenticatedAdminViewState
       final list = await ref
           .read(adminServiceProvider)
           .listFeedbackThreads(status: _feedbackStatusFilter);
-      if (!mounted) return;
+      if (!mounted || requestId != _feedbackRequestId) return;
       setState(() {
         _feedbackThreads = list;
         _loadingFeedback = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestId != _feedbackRequestId) return;
       setState(() {
         _feedbackError = e.toString();
         _loadingFeedback = false;
@@ -239,7 +243,7 @@ class _AuthenticatedAdminViewState
         originalSong: original,
       ),
     );
-    if (acted == true) {
+    if (acted == true && mounted) {
       await _loadProposals();
     }
   }
@@ -256,23 +260,29 @@ class _AuthenticatedAdminViewState
         ),
       ),
     );
+    if (!mounted) return;
     await _loadFeedback();
   }
 
   Future<void> _editCatalogSong(Song song) async {
     final s = AppStrings.of(context);
-    final updated = await showDialog<bool>(
+    final outcome = await showDialog<String>(
       context: context,
       builder: (dialogContext) => _AdminEditSongDialog(song: song),
     );
-    if (updated == true && mounted) {
+    if ((outcome == 'updated' || outcome == 'deleted') && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            s.t(
-              'Updated "${song.title}" on server',
-              'Zaktualizowano "${song.title}" na serwerze',
-            ),
+            outcome == 'deleted'
+                ? s.t(
+                    'Deleted "${song.title}" from server',
+                    'Usunięto "${song.title}" z serwera',
+                  )
+                : s.t(
+                    'Updated "${song.title}" on server',
+                    'Zaktualizowano "${song.title}" na serwerze',
+                  ),
           ),
         ),
       );
@@ -905,11 +915,12 @@ class _AdminProposalReviewSheetState
 
 /// Launches the full Admin Catalog Song editor dialog (title, rank, language,
 /// key, lyrics/chords content, and song deletion). Returns `true` if mutated.
-Future<bool?> showAdminEditSongDialog(BuildContext context, Song song) {
-  return showDialog<bool>(
+Future<bool?> showAdminEditSongDialog(BuildContext context, Song song) async {
+  final outcome = await showDialog<String>(
     context: context,
     builder: (dialogContext) => _AdminEditSongDialog(song: song),
   );
+  return outcome == 'updated' || outcome == 'deleted';
 }
 
 class _AdminEditSongDialog extends ConsumerStatefulWidget {
@@ -953,12 +964,33 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
   }
 
   Future<void> _save() async {
+    final s = AppStrings.of(context);
+    final trimmedTitle = _titleCtrl.text.trim();
+    if (trimmedTitle.isEmpty) {
+      setState(
+        () => _error = s.t('Title cannot be empty.', 'Tytuł nie może być pusty.'),
+      );
+      return;
+    }
+    final rawRank = _rankCtrl.text.trim().replaceAll(',', '.');
+    double? rank;
+    if (rawRank.isNotEmpty) {
+      rank = double.tryParse(rawRank);
+      if (rank == null) {
+        setState(
+          () => _error = s.t(
+            'Rank must be a valid number.',
+            'Ranking musi być poprawną liczbą.',
+          ),
+        );
+        return;
+      }
+    }
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      final rank = double.tryParse(_rankCtrl.text.trim());
       final ver = widget.song.defaultVersion;
       final editedContent = _contentCtrl.text;
       final editedLang = _langCtrl.text.trim().toLowerCase();
@@ -1002,12 +1034,12 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
           .read(adminServiceProvider)
           .updateSong(
             widget.song.id,
-            title: _titleCtrl.text.trim(),
+            title: trimmedTitle,
             rank: rank,
             versions: versionsPayload,
           );
       if (!mounted) return;
-      Navigator.of(context).pop(true);
+      Navigator.of(context).pop('updated');
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1051,7 +1083,7 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
     try {
       await ref.read(adminServiceProvider).deleteSong(widget.song.id);
       if (!mounted) return;
-      Navigator.of(context).pop(true);
+      Navigator.of(context).pop('deleted');
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1238,6 +1270,7 @@ class _AdminFeedbackThreadScreenState
       await ref
           .read(adminServiceProvider)
           .replyFeedbackThread(widget.threadId, text);
+      if (!mounted) return;
       _replyCtrl.clear();
       await _load();
     } catch (e) {
@@ -1259,6 +1292,7 @@ class _AdminFeedbackThreadScreenState
     final s = AppStrings.of(context);
     try {
       await ref.read(adminServiceProvider).closeFeedbackThread(widget.threadId);
+      if (!mounted) return;
       await _load();
     } catch (e) {
       if (mounted) {

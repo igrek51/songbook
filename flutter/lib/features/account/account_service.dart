@@ -177,10 +177,17 @@ final accountServiceProvider = Provider<AccountService>((ref) {
 });
 
 class UnreadFeedbackNotifier extends Notifier<int> {
+  bool _disposed = false;
+
   @override
-  int build() => 0;
+  int build() {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    return 0;
+  }
 
   void setCount(int count) {
+    if (_disposed) return;
     state = count < 0 ? 0 : count;
   }
 
@@ -189,6 +196,7 @@ class UnreadFeedbackNotifier extends Notifier<int> {
       final page = await ref
           .read(accountServiceProvider)
           .listFeedbackThreads(limit: 20);
+      if (_disposed) return;
       state = page.unreadTotal;
     } catch (_) {
       // Offline or unreachable — keep last known badge count.

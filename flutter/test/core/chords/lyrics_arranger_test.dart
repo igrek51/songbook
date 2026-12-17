@@ -192,4 +192,71 @@ void main() {
     expect(arranged.lines.length, 1);
     expect(arranged.lines.single.maxRightX, greaterThan(16.0));
   });
+
+  test('ChordsAbove preserves order for 3+ consecutive chords without text between them', () {
+    final arranger = LyricsArranger(
+      displayStyle: ChordsDisplayStyle.chordsAbove,
+      screenWRelative: 100.0,
+      measurer: measurer,
+    );
+
+    final arranged = arranger.arrangeModel(
+      LyricsModel(
+        lines: [
+          LyricsLine(
+            fragments: [
+              chord('C'),
+              chord('G'),
+              chord('Am'),
+              chord('F'),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final chordLine = arranged.lines.single;
+    expect(chordLine.fragments.map((f) => f.text).toList(), ['C', 'G', 'Am', 'F']);
+    for (var i = 1; i < chordLine.fragments.length; i++) {
+      expect(
+        chordLine.fragments[i].x,
+        greaterThanOrEqualTo(
+          chordLine.fragments[i - 1].x + chordLine.fragments[i - 1].width + 1.0,
+        ),
+      );
+    }
+  });
+
+  test('ChordsAlignedRight does not shift chords left over lyrics when line overflows screen width', () {
+    final arranged = LyricsArranger(
+      displayStyle: ChordsDisplayStyle.chordsAlignedRight,
+      screenWRelative: 12.0,
+      measurer: measurer,
+      horizontalScroll: true,
+    ).arrangeModel(
+      LyricsModel(
+        lines: [
+          LyricsLine(
+            fragments: [
+              text('very long lyric line'),
+              chord('Am'),
+              chord('G'),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final line = arranged.lines.single;
+    final textFrag = line.fragments.firstWhere(
+      (f) => f.type == LyricsTextType.regularText,
+    );
+    final chordFrags = line.fragments
+        .where((f) => f.type == LyricsTextType.chords)
+        .toList();
+    expect(chordFrags, isNotEmpty);
+    for (final c in chordFrags) {
+      expect(c.x, greaterThanOrEqualTo(textFrag.x + textFrag.width));
+    }
+  });
 }

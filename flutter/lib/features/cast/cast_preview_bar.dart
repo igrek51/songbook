@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/router.dart';
 import '../../core/models/enums.dart';
 import '../../l10n/app_strings.dart';
 import '../catalog/library_controller.dart';
@@ -160,11 +162,18 @@ class CastDockedPanel extends ConsumerWidget {
                       tooltip: s.t('Previous track', 'Poprzedni utwór'),
                       icon: const Icon(Icons.skip_previous),
                       onPressed: playlist?.hasPrevious == true
-                          ? () => unawaited(
-                              ref
+                          ? () async {
+                              await ref
                                   .read(castControllerProvider.notifier)
-                                  .previousTrack(),
-                            )
+                                  .previousTrack();
+                              if (context.mounted &&
+                                  GoRouterState.of(context).uri.path !=
+                                      '${AppRoutes.song}/cast/live') {
+                                context.pushReplacement(
+                                  '${AppRoutes.song}/cast/live',
+                                );
+                              }
+                            }
                           : null,
                     ),
                     const SizedBox(width: 6),
@@ -172,11 +181,18 @@ class CastDockedPanel extends ConsumerWidget {
                       tooltip: s.t('Next track', 'Następny utwór'),
                       icon: const Icon(Icons.skip_next),
                       onPressed: playlist?.hasNext == true
-                          ? () => unawaited(
-                              ref
+                          ? () async {
+                              await ref
                                   .read(castControllerProvider.notifier)
-                                  .nextTrack(),
-                            )
+                                  .nextTrack();
+                              if (context.mounted &&
+                                  GoRouterState.of(context).uri.path !=
+                                      '${AppRoutes.song}/cast/live') {
+                                context.pushReplacement(
+                                  '${AppRoutes.song}/cast/live',
+                                );
+                              }
+                            }
                           : null,
                     ),
                     const SizedBox(width: 10),
@@ -267,10 +283,20 @@ Future<void> showCastQueueSheet(BuildContext context, WidgetRef ref) async {
   );
 }
 
-class _CastQueueSheetBody extends ConsumerWidget {
+class _CastQueueSheetBody extends ConsumerStatefulWidget {
   const _CastQueueSheetBody();
 
-  Future<void> _pickLocalPlaylist(BuildContext context, WidgetRef ref) async {
+  @override
+  ConsumerState<_CastQueueSheetBody> createState() =>
+      _CastQueueSheetBodyState();
+}
+
+class _CastQueueSheetBodyState extends ConsumerState<_CastQueueSheetBody> {
+  bool _savingPlaylist = false;
+  bool _savedPlaylist = false;
+  final Set<String> _savingSongIds = <String>{};
+
+  Future<void> _pickLocalPlaylist() async {
     final s = AppStrings.of(context);
     final playlists = ref.read(libraryControllerProvider).playlists;
     if (playlists.isEmpty) {
@@ -307,7 +333,7 @@ class _CastQueueSheetBody extends ConsumerWidget {
         ],
       ),
     );
-    if (chosen == null) return;
+    if (chosen == null || !mounted) return;
     final pl = playlists.where((p) => p.id == chosen).firstOrNull;
     if (pl != null) {
       await ref.read(castControllerProvider.notifier).attachLocalPlaylist(pl);
@@ -315,7 +341,7 @@ class _CastQueueSheetBody extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final cast = ref.watch(castControllerProvider);
     final s = AppStrings.of(context);
     final playlist = cast.session?.playlist;
@@ -361,7 +387,7 @@ class _CastQueueSheetBody extends ConsumerWidget {
                     FilledButton.tonalIcon(
                       onPressed: cast.isBusy
                           ? null
-                          : () => unawaited(_pickLocalPlaylist(context, ref)),
+                          : () => unawaited(_pickLocalPlaylist()),
                       icon: const Icon(Icons.playlist_add, size: 18),
                       label: Text(
                         playlist == null
@@ -371,25 +397,47 @@ class _CastQueueSheetBody extends ConsumerWidget {
                     )
                   else if (playlist != null && playlist.songs.isNotEmpty)
                     FilledButton.tonalIcon(
-                      onPressed: () async {
-                        final saved = await ref
-                            .read(castControllerProvider.notifier)
-                            .saveCastPlaylistLocally();
-                        if (context.mounted && saved != null) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                s.t(
-                                  'Saved playlist "${saved.name}" locally',
-                                  'Zapisano playlistę "${saved.name}" lokalnie',
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.save_alt, size: 18),
-                      label: Text(s.t('Save playlist', 'Zapisz playlistę')),
+                      onPressed: (_savingPlaylist || _savedPlaylist)
+                          ? null
+                          : () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              setState(() => _savingPlaylist = true);
+                              try {
+                                final saved = await ref
+                                    .read(castControllerProvider.notifier)
+                                    .saveCastPlaylistLocally();
+                                if (!mounted) return;
+                                setState(() {
+                                  _savingPlaylist = false;
+                                  if (saved != null) _savedPlaylist = true;
+                                });
+                                if (saved != null) {
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        s.t(
+                                          'Saved playlist "${saved.name}" locally',
+                                          'Zapisano playlistę "${saved.name}" lokalnie',
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+                              } catch (_) {
+                                if (mounted) {
+                                  setState(() => _savingPlaylist = false);
+                                }
+                              }
+                            },
+                      icon: Icon(
+                        _savedPlaylist ? Icons.check : Icons.save_alt,
+                        size: 18,
+                      ),
+                      label: Text(
+                        _savedPlaylist
+                            ? s.t('Saved', 'Zapisano')
+                            : s.t('Save playlist', 'Zapisz playlistę'),
+                      ),
                     ),
                 ],
               ),
@@ -420,6 +468,7 @@ class _CastQueueSheetBody extends ConsumerWidget {
                         itemBuilder: (context, index) {
                           final song = playlist.songs[index];
                           final isCurrent = index == playlist.currentIndex;
+                          final savingSong = _savingSongIds.contains(song.id);
                           return ListTile(
                             selected: isCurrent,
                             leading: Icon(
@@ -445,30 +494,59 @@ class _CastQueueSheetBody extends ConsumerWidget {
                                 'Zapisz we Własnych',
                               ),
                               icon: const Icon(Icons.save_alt, size: 20),
-                              onPressed: () async {
-                                await ref
-                                    .read(castControllerProvider.notifier)
-                                    .saveCastSongLocally(song);
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        s.t(
-                                          'Saved "${song.title}" to My Songs',
-                                          'Zapisano "${song.title}" we Własnych',
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }
-                              },
+                              onPressed: savingSong
+                                  ? null
+                                  : () async {
+                                      setState(
+                                        () => _savingSongIds.add(song.id),
+                                      );
+                                      try {
+                                        await ref
+                                            .read(
+                                              castControllerProvider.notifier,
+                                            )
+                                            .saveCastSongLocally(song);
+                                        if (!mounted) return;
+                                        ScaffoldMessenger.of(
+                                          this.context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              s.t(
+                                                'Saved "${song.title}" to My Songs',
+                                                'Zapisano "${song.title}" we Własnych',
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                      } finally {
+                                        if (mounted) {
+                                          setState(
+                                            () =>
+                                                _savingSongIds.remove(song.id),
+                                          );
+                                        }
+                                      }
+                                    },
                             ),
                             onTap: cast.isPresenter
-                                ? () => unawaited(
-                                    ref
+                                ? () async {
+                                    await ref
                                         .read(castControllerProvider.notifier)
-                                        .selectPlaylistIndex(index),
-                                  )
+                                        .selectPlaylistIndex(index);
+                                    if (!mounted) return;
+                                    final nav = Navigator.of(this.context);
+                                    nav.pop();
+                                    if (this.context.mounted &&
+                                        GoRouterState.of(this.context)
+                                                .uri
+                                                .path !=
+                                            '${AppRoutes.song}/cast/live') {
+                                      this.context.pushReplacement(
+                                        '${AppRoutes.song}/cast/live',
+                                      );
+                                    }
+                                  }
                                 : null,
                           );
                         },

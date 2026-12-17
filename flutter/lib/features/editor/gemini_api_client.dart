@@ -46,19 +46,35 @@ class GeminiByokClient {
       notation: notation,
     );
 
-    final response = await _dio.post<Map<String, Object?>>(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
-      queryParameters: {'key': apiKey},
-      data: {
-        'contents': [
-          {
-            'parts': [
-              {'text': prompt},
-            ],
-          },
-        ],
-      },
-    );
+    late final Response<Map<String, Object?>> response;
+    try {
+      response = await _dio.post<Map<String, Object?>>(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+        options: Options(headers: {'x-goog-api-key': apiKey}),
+        data: {
+          'contents': [
+            {
+              'parts': [
+                {'text': prompt},
+              ],
+            },
+          ],
+        },
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      String? apiMessage;
+      final body = e.response?.data;
+      if (body is Map && body['error'] is Map) {
+        apiMessage = (body['error'] as Map)['message']?.toString();
+      }
+      final detail = apiMessage != null && apiMessage.isNotEmpty
+          ? apiMessage
+          : (status != null
+                ? 'HTTP $status from Gemini API'
+                : 'Network error calling Gemini API');
+      throw StateError(detail);
+    }
 
     final data = response.data ?? const <String, Object?>{};
     final candidates = data['candidates'];

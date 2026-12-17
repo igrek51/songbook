@@ -56,9 +56,10 @@ class DriftCatalogStore implements CatalogStore {
 
   @override
   Future<String?> findSongIdByLegacyId(int legacyId) async {
-    final row = await (_db.select(
-      _db.catalogSongs,
-    )..where((t) => t.legacyId.equals(legacyId))).getSingleOrNull();
+    final row = await (_db.select(_db.catalogSongs)
+          ..where((t) => t.legacyId.equals(legacyId))
+          ..limit(1))
+        .getSingleOrNull();
     return row?.id;
   }
 
@@ -180,6 +181,38 @@ class DriftCatalogStore implements CatalogStore {
             await _db
                 .into(_db.catalogArtists)
                 .insertOnConflictUpdate(_artistToCompanion(artist));
+            // Keep denormalized song artist names in sync with renamed artists.
+            final matchingRows = await (_db.select(
+              _db.catalogSongs,
+            )..where((t) => t.artistsJson.contains(artist.id))).get();
+            for (final row in matchingRows) {
+              final song = _rowToSong(row);
+              var updatedAny = false;
+              final nextArtists = [
+                for (final a in song.artists)
+                  if (a.id == artist.id)
+                    (() {
+                      if (a.name != artist.name ||
+                          a.legacyId != artist.legacyId) {
+                        updatedAny = true;
+                      }
+                      return artist;
+                    })()
+                  else
+                    a,
+              ];
+              if (updatedAny) {
+                await (_db.update(_db.catalogSongs)
+                      ..where((t) => t.id.equals(row.id)))
+                    .write(
+                      CatalogSongsCompanion(
+                        artistsJson: Value(
+                          jsonEncode([for (final a in nextArtists) a.toJson()]),
+                        ),
+                      ),
+                    );
+              }
+            }
           case CatalogChangeType.artistDelete:
             final id = event.data['id'] as String?;
             if (id != null && id.isNotEmpty) {

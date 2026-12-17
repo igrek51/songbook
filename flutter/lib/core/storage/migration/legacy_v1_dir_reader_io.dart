@@ -28,8 +28,12 @@ Future<Map<String, String>> readLegacyV1FilesFromDirectory(
     for (final candidate in [filename, '$filename.write.bak']) {
       final file = File('${dir.path}${Platform.pathSeparator}$candidate');
       if (file.existsSync()) {
-        final content = await file.readAsString();
-        result[candidate] = content;
+        try {
+          final content = await file.readAsString();
+          result[candidate] = content;
+        } catch (_) {
+          // Ignore individual unreadable/corrupt file so other slots still migrate.
+        }
       }
     }
   }

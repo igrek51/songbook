@@ -188,5 +188,21 @@ void main() {
       );
       expect(e2dutch.convertLyrics('[Bb F]'), '[Bes F]');
     });
+
+    test('indexToNote returns B (not Cb) for note index 11 in F# major unless flat forced', () {
+      expect(indexToNote(11, key: MajorKey.fSharpMajor), Note.b);
+      expect(
+        indexToNote(
+          11,
+          key: MajorKey.fSharpMajor,
+          forceModifier: NoteModifier.flat,
+        ),
+        Note.cFlat,
+      );
+      expect(
+        quickTranspose('[F# G#m A#m B C#]', ChordsNotation.english, 0),
+        '[F# G#m A#m B C#]',
+      );
+    });
   });
 }

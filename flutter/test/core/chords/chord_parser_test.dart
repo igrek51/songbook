@@ -181,6 +181,50 @@ void main() {
       expect(parser.isWordAChord('C/G'), isTrue);
       expect(parser.isWordAChord('hello'), isFalse);
     });
+
+    test('parses Japanese sharp/flat chords and suffixed chords with delimiters', () {
+      final japanese = ChordParser(ChordsNotation.japanese);
+      final jpUnknowns = <String>{};
+      final jpFragments = japanese.parseChordFragments(
+        'Ei-ha Hen-ni Ei-ha/Ni (Hen-rom)',
+        jpUnknowns,
+      );
+      expect(jpUnknowns, isEmpty);
+      expect(jpFragments[0].type, ChordFragmentType.singleChord);
+      expect(jpFragments[0].singleChord?.noteIndex, 1);
+      expect(jpFragments[2].type, ChordFragmentType.singleChord);
+      expect(jpFragments[2].singleChord?.noteIndex, 1);
+      expect(jpFragments[4].type, ChordFragmentType.compoundChord);
+      expect(jpFragments[4].compoundChord?.chord1.noteIndex, 1);
+      expect(jpFragments[4].compoundChord?.chord2.noteIndex, 2);
+      expect(japanese.parseGeneralChord('Ei-ha'), isA<Chord>());
+      expect(japanese.parseGeneralChord('Ei-ha/Ni'), isA<CompoundChord>());
+
+      final english = ChordParser(ChordsNotation.english);
+      final engUnknowns = <String>{};
+      final engFragments = english.parseChordFragments(
+        'C6/9 Cm7(b5) C7(b5,b9) Cm7(b5)/G (Cm7(b5))',
+        engUnknowns,
+      );
+      expect(engUnknowns, isEmpty);
+      expect(
+        engFragments
+            .where((f) => f.type == ChordFragmentType.singleChord)
+            .map((f) => f.text)
+            .toList(),
+        ['C6/9', 'Cm7(b5)', 'C7(b5,b9)', 'Cm7(b5)'],
+      );
+      final slash = engFragments.firstWhere(
+        (f) => f.type == ChordFragmentType.compoundChord,
+      );
+      expect(slash.text, 'Cm7(b5)/G');
+      expect(slash.compoundChord?.chord1.suffix, 'm7(b5)');
+      expect(slash.compoundChord?.chord2.noteIndex, Note.g.noteIndex);
+      expect(english.parseGeneralChord('C6/9'), isA<Chord>());
+      expect(english.parseGeneralChord('Cm7(b5)'), isA<Chord>());
+      expect(english.parseGeneralChord('C7(b5,b9)'), isA<Chord>());
+      expect(english.parseGeneralChord('Cm7(b5)/G'), isA<CompoundChord>());
+    });
   });
 
   group('LyricsExtractor', () {

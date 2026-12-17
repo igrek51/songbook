@@ -153,6 +153,7 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
   }
 
   Future<void> _checkWebStoragePersistence() async {
+    await requestPersistentStorage();
     final persistent = await isStoragePersistent();
     if (!persistent && mounted) {
       setState(() => _showNonPersistentBanner = true);
@@ -169,6 +170,8 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      // Do not hijack cold-start deep links already pushed on top of the shell.
+      if (ModalRoute.of(context)?.isCurrent != true) return;
       switch (pref) {
         case HomeScreenPreference.topSongs:
           break;
@@ -296,19 +299,21 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         ref.read(activeShellTabProvider.notifier).setTab(currentBranch);
+        if (previousBranch == 1) {
+          FocusManager.instance.primaryFocus?.unfocus();
+        }
         if (currentBranch == 1 && previousBranch != -1) {
           ref.read(searchFocusRequestProvider.notifier).requestFocus();
         }
       });
-      if (previousBranch == 1) {
-        FocusManager.instance.primaryFocus?.unfocus();
-      }
     }
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= kWideLayoutBreakpoint;
     final currentTabLabel = _tabLabel(s, navigationShell.currentIndex);
     final showLangFilter =
-        navigationShell.currentIndex == 0 || navigationShell.currentIndex == 2;
+        navigationShell.currentIndex == 0 ||
+        navigationShell.currentIndex == 2 ||
+        navigationShell.currentIndex == 3;
     final excludedCount = library.excludedLanguages.length;
     final cast = ref.watch(castControllerProvider);
     final colorScheme = Theme.of(context).colorScheme;
@@ -432,6 +437,15 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
         if (didPop) return;
         if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
           _scaffoldKey.currentState!.closeDrawer();
+          return;
+        }
+        if (navigationShell.currentIndex == 2 &&
+            ref.read(selectedArtistProvider) != null) {
+          ref.read(selectedArtistProvider.notifier).clear();
+          return;
+        }
+        if (navigationShell.currentIndex == 4 &&
+            (ref.read(customSongsBackHandlerProvider)?.call() ?? false)) {
           return;
         }
         if (navigationShell.currentIndex != 0) {

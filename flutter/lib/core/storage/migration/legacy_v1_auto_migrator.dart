@@ -48,6 +48,7 @@ class LegacyV1AutoMigrator {
 
     final result = _migrator.migrateFromFiles(files);
     await userStore.importSnapshot(result.snapshot, replace: false);
+    await userStore.saveSettings(result.snapshot.settings);
 
     if (result.migratedDeviceId != null &&
         result.migratedDeviceId!.trim().isNotEmpty) {

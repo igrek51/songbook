@@ -154,7 +154,7 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
       GoRoute(
         path: '${AppRoutes.share}/:shortId',
         builder: (context, state) => SharedResourceScreen(
-          shortId: Uri.decodeComponent(state.pathParameters['shortId'] ?? ''),
+          shortId: state.pathParameters['shortId'] ?? '',
         ),
       ),
       GoRoute(
@@ -169,7 +169,9 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
       ),
       GoRoute(
         path: AppRoutes.feedback,
-        builder: (context, state) => const FeedbackInboxScreen(),
+        builder: (context, state) => FeedbackInboxScreen(
+          initialTab: state.uri.queryParameters['tab'] == 'proposals' ? 1 : 0,
+        ),
       ),
       GoRoute(
         path: AppRoutes.settings,
@@ -184,7 +186,7 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
         builder: (context, state) {
           final kind = state.pathParameters['kind'] ?? 'public';
           return SongPreviewScreen(
-            songId: Uri.decodeComponent(state.pathParameters['id'] ?? ''),
+            songId: state.pathParameters['id'] ?? '',
             isCustom: kind == 'custom',
             isCastLive: kind == 'cast',
             playlistId: state.uri.queryParameters['playlist'],
@@ -203,7 +205,7 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
       GoRoute(
         path: '${AppRoutes.editor}/:id',
         builder: (context, state) => SongEditorScreen(
-          songId: Uri.decodeComponent(state.pathParameters['id'] ?? ''),
+          songId: state.pathParameters['id'] ?? '',
         ),
       ),
       GoRoute(

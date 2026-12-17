@@ -78,13 +78,15 @@ class _DriveSongsSheetState extends ConsumerState<_DriveSongsSheet> {
           .read(driveBackupClientProvider)
           .readDriveFile(entry.id);
       if (!mounted) return;
-      Navigator.of(context).pop();
-      await Navigator.of(context).push(
+      final navigator = Navigator.of(context);
+      navigator.pop();
+      await navigator.push(
         MaterialPageRoute<void>(
           builder: (_) => SongEditorScreen(
             driveFileId: entry.id,
             driveFileName: entry.name,
             initialDriveText: content,
+            initialDriveModifiedTime: entry.modifiedTime,
           ),
         ),
       );

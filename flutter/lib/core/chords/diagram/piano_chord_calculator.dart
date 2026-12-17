@@ -176,27 +176,22 @@ abstract final class PianoChordCalculator {
   }
 
   static Set<int>? _applyInversion(Set<int> notes, int bassNoteIndex) {
-    final sorted = notes.toList()..sort();
-    final targetMod = bassNoteIndex % 12;
-    if (!sorted.any((n) => n % 12 == targetMod)) {
-      // Allow non-chord bass tone below root (e.g. C/D).
-      final bass = targetMod < sorted.first ? targetMod : targetMod - 12;
-      final shift = bass < 0 ? 12 : 0;
-      return {bass + shift, for (final n in sorted) n + shift};
+    if (notes.isEmpty) return null;
+    final targetMod = ((bassNoteIndex % 12) + 12) % 12;
+    final result = <int>{targetMod};
+
+    for (final note in notes) {
+      final mod = ((note % 12) + 12) % 12;
+      if (mod == targetMod) continue;
+      final pitch = mod <= targetMod ? mod + 12 : mod;
+      result.add(pitch);
     }
 
-    final result = <int>{};
-    var foundBass = false;
-    for (final note in sorted) {
-      if (note % 12 == targetMod) {
-        result.add(note);
-        foundBass = true;
-      } else if (!foundBass) {
-        result.add(note + 12);
-      } else {
-        result.add(note);
-      }
+    final minNote = result.reduce((a, b) => a < b ? a : b);
+    if (minNote >= 12) {
+      final shift = (minNote ~/ 12) * 12;
+      return {for (final n in result) n - shift};
     }
-    return foundBass ? result : null;
+    return result;
   }
 }

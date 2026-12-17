@@ -100,4 +100,43 @@ e|--0--3--|
     expect(result.arranged.lines.where((l) => l.isTab), isEmpty);
     expect(result.arranged.displayString(), 'Hello world');
   });
+
+  test('convertLyrics and transposeLyrics preserve {section:tab} markers', () {
+    const content =
+        '[Em]Intro line\n'
+        '{section:tab}\n'
+        'e|--0--2--3--|\n'
+        'B|--0--0--0--|\n'
+        '{/section}\n'
+        '[G]Outro line';
+
+    const converter = ChordsNotationConverter(
+      fromNotation: ChordsNotation.english,
+      toNotation: ChordsNotation.german,
+    );
+    final converted = converter.convertLyrics(content);
+    expect(
+      converted,
+      '[e]Intro line\n'
+      '{section:tab}\n'
+      'e|--0--2--3--|\n'
+      'B|--0--0--0--|\n'
+      '{/section}\n'
+      '[G]Outro line',
+    );
+
+    const editor = ChordsEditorTransformer(
+      chordsNotation: ChordsNotation.english,
+    );
+    final transposed = editor.transposeLyrics(content, 2);
+    expect(
+      transposed,
+      '[F#m]Intro line\n'
+      '{section:tab}\n'
+      'e|--0--2--3--|\n'
+      'B|--0--0--0--|\n'
+      '{/section}\n'
+      '[A]Outro line',
+    );
+  });
 }

@@ -147,23 +147,28 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
   }
 
   Future<void> _joinSession() async {
-    final code = _joinController.text.trim();
+    final code = CrossTrackService.normalizeSessionInput(_joinController.text);
     if (code.isEmpty) return;
     setState(() {
       _syncing = true;
       _errorMessage = null;
       _statusMessage = null;
     });
+    final service = ref.read(crossTrackServiceProvider);
+    final previousSessionId = await service.getActiveSessionId();
     try {
-      final service = ref.read(crossTrackServiceProvider);
       await service.joinSession(code);
-      final result = await service.syncNow(explicitSessionId: code);
+      final result = await service.syncNow(
+        explicitSessionId: code,
+        recreateOnNotFound: false,
+      );
+      final activeId = await service.getActiveSessionId() ?? code;
       await ref.read(libraryControllerProvider.notifier).reloadFromStore();
       if (!mounted) return;
       final s = AppStrings.of(context);
       _joinController.clear();
       setState(() {
-        _sessionId = code;
+        _sessionId = activeId;
         _syncing = false;
         _statusMessage = s.t(
           'Joined & synced · pulled ${result.pulledCount}, pushed ${result.pushedCount}',
@@ -171,6 +176,11 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
         );
       });
     } catch (e) {
+      if (previousSessionId != null) {
+        await service.joinSession(previousSessionId);
+      } else {
+        await service.leaveSession();
+      }
       if (!mounted) return;
       final s = AppStrings.of(context);
       setState(() {
@@ -190,11 +200,14 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
       _statusMessage = null;
     });
     try {
-      final result = await ref.read(crossTrackServiceProvider).syncNow();
+      final service = ref.read(crossTrackServiceProvider);
+      final result = await service.syncNow();
+      final activeId = await service.getActiveSessionId();
       await ref.read(libraryControllerProvider.notifier).reloadFromStore();
       if (!mounted) return;
       final s = AppStrings.of(context);
       setState(() {
+        _sessionId = activeId;
         _syncing = false;
         _statusMessage = s.t(
           'Synced · pulled ${result.pulledCount}, pushed ${result.pushedCount}',

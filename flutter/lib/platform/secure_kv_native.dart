@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,6 +14,22 @@ class PlatformSecureKvStore implements SecureKvStore {
     : _directoryProvider = directoryProvider ?? getApplicationSupportDirectory;
 
   final Future<Directory> Function() _directoryProvider;
+  Future<void> _lock = Future<void>.value();
+  int _tmpCounter = 0;
+
+  Future<T> _synchronized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    final prev = _lock;
+    _lock = completer.future.then((_) {}, onError: (_, _) {});
+    prev.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   Future<File> _file() async {
     final dir = await _directoryProvider();
@@ -36,7 +53,7 @@ class PlatformSecureKvStore implements SecureKvStore {
 
   Future<void> _saveAll(Map<String, String> map) async {
     final file = await _file();
-    final tmp = File('${file.path}.tmp');
+    final tmp = File('${file.path}.$pid.${++_tmpCounter}.tmp');
     await tmp.writeAsString(jsonEncode(map), flush: true);
     if (Platform.isLinux || Platform.isMacOS) {
       await Process.run('chmod', ['600', tmp.path]);
@@ -45,22 +62,23 @@ class PlatformSecureKvStore implements SecureKvStore {
   }
 
   @override
-  Future<String?> read(String key) async => (await _loadAll())[key];
+  Future<String?> read(String key) =>
+      _synchronized(() async => (await _loadAll())[key]);
 
   @override
-  Future<void> write(String key, String value) async {
+  Future<void> write(String key, String value) => _synchronized(() async {
     final all = await _loadAll();
     all[key] = value;
     await _saveAll(all);
-  }
+  });
 
   @override
-  Future<void> delete(String key) async {
+  Future<void> delete(String key) => _synchronized(() async {
     final all = await _loadAll();
     if (all.remove(key) != null) {
       await _saveAll(all);
     }
-  }
+  });
 }
 
 SecureKvStore createPlatformSecureKvStore() => PlatformSecureKvStore();

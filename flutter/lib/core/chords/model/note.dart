@@ -81,8 +81,7 @@ Note indexToNote(
     },
     11 => switch (forceModifier) {
       NoteModifier.flat => Note.cFlat,
-      NoteModifier.natural => Note.b,
-      _ => key == MajorKey.fSharpMajor ? Note.cFlat : Note.b,
+      _ => Note.b,
     },
     _ => throw ArgumentError('Unknown note index $noteIndex'),
   };

@@ -68,14 +68,25 @@ class CatalogSyncService {
   ///    without touching custom songs, playlists, favourites, history, or settings.
   Future<CatalogSyncResult> sync({bool forceFullSnapshot = false}) async {
     if (!forceFullSnapshot && seedLoader != null) {
-      await seedLoader!.seedIfEmpty();
+      try {
+        await seedLoader!.seedIfEmpty();
+      } catch (_) {
+        // Corrupt or missing offline seed must not block online sync.
+      }
     }
 
     final manifest = await api.getManifest();
     final localState = await catalogStore.getSyncState();
 
+    final schemaChanged =
+        manifest.schemaVersion > 0 &&
+        localState.schemaVersion > 0 &&
+        localState.schemaVersion != manifest.schemaVersion;
+    final revisionReset = localState.lastRevision > manifest.revision;
+
     if (!forceFullSnapshot &&
         localState.isSeeded &&
+        !schemaChanged &&
         localState.lastRevision == manifest.revision &&
         localState.catalogVersion == manifest.catalogVersion) {
       return CatalogSyncResult(
@@ -84,7 +95,10 @@ class CatalogSyncService {
       );
     }
 
-    if (forceFullSnapshot || !localState.isSeeded) {
+    if (forceFullSnapshot ||
+        !localState.isSeeded ||
+        schemaChanged ||
+        revisionReset) {
       return _runFullSnapshot(
         manifest,
         mode: CatalogSyncMode.fullSnapshot,
@@ -115,10 +129,14 @@ class CatalogSyncService {
     final songs = <Song>[];
     final artistsById = <String, Artist>{};
     String? cursor;
+    final seenCursors = <String>{};
+    var pageCount = 0;
+    const maxPages = 1000;
     int? snapshotRevision;
     var snapshotVersion = manifest.catalogVersion;
 
-    while (true) {
+    while (pageCount < maxPages) {
+      pageCount++;
       final page = await api.getSongsPage(
         limit: snapshotPageSize,
         cursor: cursor,
@@ -133,13 +151,19 @@ class CatalogSyncService {
           artistsById[artist.id] = artist;
         }
       }
-      if (!page.hasMore || page.nextCursor == null || page.nextCursor!.isEmpty) {
+      final nextCursor = page.nextCursor;
+      if (!page.hasMore ||
+          nextCursor == null ||
+          nextCursor.isEmpty ||
+          !seenCursors.add(nextCursor)) {
         break;
       }
-      cursor = page.nextCursor;
+      cursor = nextCursor;
     }
 
-    final baseRevision = snapshotRevision > 0 ? snapshotRevision : manifest.revision;
+    final baseRevision = (snapshotRevision ?? 0) > 0
+        ? snapshotRevision!
+        : manifest.revision;
     final baseState = CatalogSyncState(
       catalogVersion: snapshotVersion,
       schemaVersion: manifest.schemaVersion,
@@ -213,13 +237,17 @@ class CatalogSyncService {
   }) async {
     final allEvents = <CatalogChangeEvent>[];
     String? cursor;
+    final seenCursors = <String>{};
+    var pageCount = 0;
+    const maxPages = 1000;
     var nextRevision = sinceRevision;
     var catalogVersion = manifest.catalogVersion > 0
         ? manifest.catalogVersion
         : currentState.catalogVersion;
     var updatedAt = manifest.updatedAt ?? currentState.updatedAt;
 
-    while (true) {
+    while (pageCount < maxPages) {
+      pageCount++;
       final page = await api.getChangesPage(
         sinceRevision: sinceRevision,
         limit: changesPageSize,
@@ -235,10 +263,14 @@ class CatalogSyncService {
       if (page.serverTime != null) {
         updatedAt = page.serverTime;
       }
-      if (!page.hasMore || page.nextCursor == null || page.nextCursor!.isEmpty) {
+      final nextCursor = page.nextCursor;
+      if (!page.hasMore ||
+          nextCursor == null ||
+          nextCursor.isEmpty ||
+          !seenCursors.add(nextCursor)) {
         break;
       }
-      cursor = page.nextCursor;
+      cursor = nextCursor;
     }
 
     return (

@@ -76,44 +76,20 @@ class ChordParser {
   }
 
   CompoundChord? recognizeCompoundChord(String chord) {
-    final parts = chord
-        .split(regexSplitSingleChordsWithDelimiters)
-        .where((p) => p.isNotEmpty);
-    final fragments = <ChordFragment>[];
-    for (final part in parts) {
-      if (singleChordsDelimiters.contains(part)) {
-        fragments.add(
-          ChordFragment(text: part, type: ChordFragmentType.chordSplitter),
-        );
-        continue;
-      }
-      final single = recognizeSingleChord(part);
-      if (single == null) return null;
-      fragments.add(
-        ChordFragment(
-          text: part,
-          type: ChordFragmentType.singleChord,
-          singleChord: single,
-        ),
-      );
-    }
+    final slashIdx = chord.lastIndexOf('/');
+    if (slashIdx <= 0 || slashIdx >= chord.length - 1) return null;
 
-    if (fragments.length != 3) return null;
-    final former = fragments[0];
-    final splitter = fragments[1];
-    final latter = fragments[2];
-
-    if (former.type != ChordFragmentType.singleChord ||
-        splitter.type != ChordFragmentType.chordSplitter ||
-        latter.type != ChordFragmentType.singleChord ||
-        !compoundChordAllowedSplitters.contains(splitter.text)) {
-      return null;
-    }
+    final left = chord.substring(0, slashIdx);
+    final right = chord.substring(slashIdx + 1);
+    final former = recognizeSingleChord(left);
+    if (former == null) return null;
+    final latter = recognizeSingleChord(right);
+    if (latter == null) return null;
 
     return CompoundChord(
-      chord1: former.singleChord!,
-      splitter: splitter.text,
-      chord2: latter.singleChord!,
+      chord1: former,
+      splitter: '/',
+      chord2: latter,
     );
   }
 
@@ -149,6 +125,17 @@ class ChordParser {
         );
         continue;
       }
+      final single = recognizeSingleChord(part);
+      if (single != null) {
+        raw.add(
+          ChordFragment(
+            text: part,
+            type: ChordFragmentType.singleChord,
+            singleChord: single,
+          ),
+        );
+        continue;
+      }
       final compound = recognizeCompoundChord(part);
       if (compound != null) {
         raw.add(
@@ -181,6 +168,52 @@ class ChordParser {
     String text,
     Set<String> unknowns,
   ) {
+    final wholeSingle = recognizeSingleChord(text);
+    if (wholeSingle != null) {
+      return [
+        ChordFragment(
+          text: text,
+          type: ChordFragmentType.singleChord,
+          singleChord: wholeSingle,
+        ),
+      ];
+    }
+
+    if (_hasMatchingOuterParens(text)) {
+      final inner = text.substring(1, text.length - 1);
+      final innerFragments = <ChordFragment>[];
+      if (inner.isNotEmpty) {
+        final innerSingle = recognizeSingleChord(inner);
+        if (innerSingle != null) {
+          innerFragments.add(
+            ChordFragment(
+              text: inner,
+              type: ChordFragmentType.singleChord,
+              singleChord: innerSingle,
+            ),
+          );
+        } else {
+          final innerCompound = recognizeCompoundChord(inner);
+          if (innerCompound != null) {
+            innerFragments.add(
+              ChordFragment(
+                text: inner,
+                type: ChordFragmentType.compoundChord,
+                compoundChord: innerCompound,
+              ),
+            );
+          } else {
+            innerFragments.addAll(parseSingleChordFragments(inner, unknowns));
+          }
+        }
+      }
+      return [
+        ChordFragment(text: '(', type: ChordFragmentType.chordSplitter),
+        ...innerFragments,
+        ChordFragment(text: ')', type: ChordFragmentType.chordSplitter),
+      ];
+    }
+
     final parts = text
         .split(regexSplitSingleChordsWithDelimiters)
         .where((p) => p.isNotEmpty);
@@ -212,6 +245,23 @@ class ChordParser {
     return result;
   }
 
+  static bool _hasMatchingOuterParens(String text) {
+    if (text.length < 2 || !text.startsWith('(') || !text.endsWith(')')) {
+      return false;
+    }
+    var depth = 0;
+    for (var i = 0; i < text.length; i++) {
+      if (text[i] == '(') {
+        depth++;
+      } else if (text[i] == ')') {
+        depth--;
+        if (depth == 0 && i < text.length - 1) return false;
+        if (depth < 0) return false;
+      }
+    }
+    return depth == 0;
+  }
+
   bool isWordAChord(String word) {
     final unknowns = <String>{};
     final fragments = parseChordFragments(word, unknowns);
@@ -226,48 +276,10 @@ class ChordParser {
   }
 
   GeneralChord? parseGeneralChord(String chord) {
-    final parts = chord
-        .split(regexSplitSingleChordsWithDelimiters)
-        .where((p) => p.isNotEmpty);
-    final fragments = <ChordFragment>[];
-    for (final part in parts) {
-      if (singleChordsDelimiters.contains(part)) {
-        fragments.add(
-          ChordFragment(text: part, type: ChordFragmentType.chordSplitter),
-        );
-        continue;
-      }
-      final single = recognizeSingleChord(part);
-      if (single == null) return null;
-      fragments.add(
-        ChordFragment(
-          text: part,
-          type: ChordFragmentType.singleChord,
-          singleChord: single,
-        ),
-      );
-    }
-
-    if (fragments.isEmpty) return null;
-    if (fragments.every((f) => f.type == ChordFragmentType.chordSplitter)) {
-      return null;
-    }
-
-    if (fragments.length == 3 &&
-        fragments[0].type == ChordFragmentType.singleChord &&
-        fragments[1].type == ChordFragmentType.chordSplitter &&
-        fragments[2].type == ChordFragmentType.singleChord) {
-      return CompoundChord(
-        chord1: fragments[0].singleChord!,
-        splitter: fragments[1].text,
-        chord2: fragments[2].singleChord!,
-      );
-    }
-
-    if (fragments.length == 1 &&
-        fragments[0].type == ChordFragmentType.singleChord) {
-      return fragments[0].singleChord;
-    }
+    final single = recognizeSingleChord(chord);
+    if (single != null) return single;
+    final compound = recognizeCompoundChord(chord);
+    if (compound != null) return compound;
     return null;
   }
 

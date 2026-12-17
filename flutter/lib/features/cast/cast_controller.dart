@@ -126,15 +126,18 @@ class CastController extends Notifier<CastUiState> {
   AppLifecycleListener? _lifecycleListener;
   bool _refreshInFlight = false;
   bool _refreshQueued = false;
+  bool _disposed = false;
+  int _joinGeneration = 0;
 
   @override
   CastUiState build() {
+    _disposed = false;
     final savedScrollMode =
         ref.read(libraryControllerProvider).settings.castScrollControl;
     try {
       _lifecycleListener = AppLifecycleListener(
         onResume: () {
-          if (state.isInRoom && state.shortId != null) {
+          if (!_disposed && state.isInRoom && state.shortId != null) {
             unawaited(refreshSession());
             if (state.status != CastConnectionStatus.connected) {
               _connectWebSocket(state.shortId!);
@@ -146,6 +149,7 @@ class CastController extends Notifier<CastUiState> {
       // Pure ProviderContainer unit tests without WidgetsBinding.
     }
     ref.onDispose(() {
+      _disposed = true;
       _lifecycleListener?.dispose();
       _lifecycleListener = null;
       _teardownTransport();
@@ -188,11 +192,15 @@ class CastController extends Notifier<CastUiState> {
   }
 
   Future<bool> rejoinPreviousRoom() async {
+    final gen = ++_joinGeneration;
+    _teardownTransport();
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final service = ref.read(castServiceProvider);
       final joined = await service.rejoinSession();
+      if (_disposed || gen != _joinGeneration) return false;
       final session = await service.getSession(joined.shortId);
+      if (_disposed || gen != _joinGeneration) return false;
       state = state.copyWith(
         isBusy: false,
         shortId: joined.shortId,
@@ -204,6 +212,7 @@ class CastController extends Notifier<CastUiState> {
       _connectWebSocket(joined.shortId);
       return true;
     } catch (e) {
+      if (_disposed || gen != _joinGeneration) return false;
       state = state.copyWith(
         isBusy: false,
         error: 'No active previous room found ($e)',
@@ -218,13 +227,17 @@ class CastController extends Notifier<CastUiState> {
       await ref
           .read(castServiceProvider)
           .promoteMember(state.shortId!, memberPublicId);
+      if (_disposed) return;
       await refreshSession();
     } catch (e) {
+      if (_disposed) return;
       state = state.copyWith(error: 'Could not promote member: $e');
     }
   }
 
   Future<bool> createRoom({String? memberName}) async {
+    final gen = ++_joinGeneration;
+    _teardownTransport();
     final name = (memberName?.trim().isNotEmpty == true)
         ? memberName!.trim()
         : (state.memberName.isNotEmpty
@@ -234,7 +247,9 @@ class CastController extends Notifier<CastUiState> {
     try {
       final service = ref.read(castServiceProvider);
       final joined = await service.createOrRejoinSession(name);
+      if (_disposed || gen != _joinGeneration) return false;
       final session = await service.getSession(joined.shortId);
+      if (_disposed || gen != _joinGeneration) return false;
       state = state.copyWith(
         isBusy: false,
         shortId: joined.shortId,
@@ -246,17 +261,20 @@ class CastController extends Notifier<CastUiState> {
       _connectWebSocket(joined.shortId);
       return true;
     } catch (e) {
+      if (_disposed || gen != _joinGeneration) return false;
       state = state.copyWith(isBusy: false, error: 'Could not start room: $e');
       return false;
     }
   }
 
   Future<bool> joinRoom(String rawShortId, {String? memberName}) async {
-    final shortId = rawShortId.trim();
+    final shortId = CastService.normalizeRoomCode(rawShortId);
     if (shortId.isEmpty) {
       state = state.copyWith(error: 'Enter a 6-digit room code.');
       return false;
     }
+    final gen = ++_joinGeneration;
+    _teardownTransport();
     final name = (memberName?.trim().isNotEmpty == true)
         ? memberName!.trim()
         : (state.memberName.isNotEmpty
@@ -266,7 +284,9 @@ class CastController extends Notifier<CastUiState> {
     try {
       final service = ref.read(castServiceProvider);
       final joined = await service.joinSession(shortId, name);
+      if (_disposed || gen != _joinGeneration) return false;
       final session = await service.getSession(joined.shortId);
+      if (_disposed || gen != _joinGeneration) return false;
       state = state.copyWith(
         isBusy: false,
         shortId: joined.shortId,
@@ -278,6 +298,7 @@ class CastController extends Notifier<CastUiState> {
       _connectWebSocket(joined.shortId);
       return true;
     } catch (e) {
+      if (_disposed || gen != _joinGeneration) return false;
       state = state.copyWith(isBusy: false, error: 'Could not join room: $e');
       return false;
     }
@@ -532,6 +553,7 @@ class CastController extends Notifier<CastUiState> {
   }
 
   void _connectWebSocket(String shortId) {
+    if (_disposed) return;
     _teardownSocketOnly();
     state = state.copyWith(
       status: state.reconnectAttempts == 0
@@ -546,7 +568,9 @@ class CastController extends Notifier<CastUiState> {
 
       _wsSub = channel.stream.listen(
         (message) {
-          if (state.shortId != shortId) return;
+          if (_disposed || _channel != channel || state.shortId != shortId) {
+            return;
+          }
           _resetHeartbeatWatchdog(shortId);
           if (state.status != CastConnectionStatus.connected) {
             state = state.copyWith(
@@ -560,14 +584,27 @@ class CastController extends Notifier<CastUiState> {
             unawaited(refreshSession());
           }
         },
-        onError: (_) => _scheduleReconnect(shortId),
-        onDone: () => _scheduleReconnect(shortId),
+        onError: (_) => _scheduleReconnect(shortId, channel: channel),
+        onDone: () => _scheduleReconnect(shortId, channel: channel),
         cancelOnError: true,
       );
 
-      state = state.copyWith(
-        status: CastConnectionStatus.connected,
-        reconnectAttempts: 0,
+      unawaited(
+        channel.ready.then(
+          (_) {
+            if (_disposed || _channel != channel || state.shortId != shortId) {
+              return;
+            }
+            state = state.copyWith(
+              status: CastConnectionStatus.connected,
+              reconnectAttempts: 0,
+              clearError: true,
+            );
+          },
+          onError: (_) {
+            _scheduleReconnect(shortId, channel: channel);
+          },
+        ),
       );
     } catch (_) {
       _scheduleReconnect(shortId);
@@ -577,14 +614,17 @@ class CastController extends Notifier<CastUiState> {
   void _resetHeartbeatWatchdog(String shortId) {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = Timer(heartbeatTimeout, () {
-      if (state.shortId == shortId) {
+      if (!_disposed && state.shortId == shortId) {
         _scheduleReconnect(shortId);
       }
     });
   }
 
-  void _scheduleReconnect(String shortId) {
-    if (state.shortId != shortId) return;
+  void _scheduleReconnect(String shortId, {WebSocketChannel? channel}) {
+    if (_disposed || state.shortId != shortId) return;
+    if (channel != null && _channel != null && !identical(_channel, channel)) {
+      return;
+    }
     _teardownSocketOnly();
 
     final attempt = state.reconnectAttempts;
@@ -599,7 +639,7 @@ class CastController extends Notifier<CastUiState> {
 
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(delay, () {
-      if (state.shortId != shortId) return;
+      if (_disposed || state.shortId != shortId) return;
       _connectWebSocket(shortId);
       unawaited(refreshSession());
     });

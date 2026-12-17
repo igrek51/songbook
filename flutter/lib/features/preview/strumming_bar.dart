@@ -42,8 +42,13 @@ class _StrummingBarWidgetState extends State<StrummingBarWidget> {
   void didUpdateWidget(covariant StrummingBarWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.pattern.raw != widget.pattern.raw ||
-        oldWidget.pattern.tempoBpm != widget.pattern.tempoBpm) {
-      _stop();
+        oldWidget.pattern.tempoBpm != widget.pattern.tempoBpm ||
+        oldWidget.pattern.metre != widget.pattern.metre) {
+      if (_isPlaying && !widget.pattern.isEmpty) {
+        _start();
+      } else {
+        _stop();
+      }
     }
   }
 

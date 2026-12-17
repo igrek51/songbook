@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_exception.dart';
@@ -171,25 +174,28 @@ CrossTrackReconciliation reconcileCrossTrack({
   var pushed = 0;
   var needsPush = false;
 
+  int toSec(int ts) => ts <= 0 ? -1 : (ts >= 1000000000000 ? ts ~/ 1000 : ts);
+
   for (final id in allIds) {
     final local = localById[id];
     final remote = remoteById[id];
-    final localDel = localTrash[id];
-    final remoteDel = remoteDeleted[id];
+    final localDelRaw = localTrash[id];
+    final remoteDelRaw = remoteDeleted[id];
 
     final localAliveTs = local != null ? local.updateTimeMs ~/ 1000 : -1;
     final remoteAliveTs = remote != null ? remote.updateTimestampSec : -1;
-    final bestDelTs = [
-      ?localDel,
-      ?remoteDel,
-    ].fold<int>(-1, (a, b) => a > b ? a : b);
+    final localDelSec = localDelRaw != null ? toSec(localDelRaw) : -1;
+    final remoteDelSec = remoteDelRaw != null ? toSec(remoteDelRaw) : -1;
+    final bestDelTs = localDelSec >= remoteDelSec ? localDelSec : remoteDelSec;
 
     final bestAliveTs =
         localAliveTs >= remoteAliveTs ? localAliveTs : remoteAliveTs;
 
-    if (bestDelTs > bestAliveTs) {
-      // Deletion wins (LWW).
-      nextTrash[id] = bestDelTs;
+    if (bestDelTs >= 0 && bestDelTs >= bestAliveTs) {
+      // Deletion wins (LWW, including same-second delete ties).
+      nextTrash[id] = localDelSec >= remoteDelSec && localDelRaw != null
+          ? localDelRaw
+          : (remoteDelRaw ?? bestDelTs);
       if (local != null) deletedIds.add(id);
       if (remote != null) needsPush = true;
       continue;
@@ -301,6 +307,25 @@ class CrossTrackService {
 
   DateTime? _lastAutoSyncAt;
   bool _autoSyncInFlight = false;
+  Future<CrossTrackReconciliation>? _inFlightSync;
+  static const _uuid = Uuid();
+
+  static String normalizeSessionInput(String raw) {
+    final trimmed = raw.trim();
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed != null) {
+      final qp = parsed.queryParameters['crosstrack']?.trim();
+      if (qp != null && qp.isNotEmpty) return qp;
+      if (parsed.fragment.isNotEmpty) {
+        final fragUri = Uri.tryParse(
+          'https://songbook.igrek.dev${parsed.fragment.startsWith('/') ? parsed.fragment : '/${parsed.fragment}'}',
+        );
+        final fragQp = fragUri?.queryParameters['crosstrack']?.trim();
+        if (fragQp != null && fragQp.isNotEmpty) return fragQp;
+      }
+    }
+    return trimmed;
+  }
 
   Map<String, Object?> _asMap(Object? data) {
     if (data is Map) {
@@ -312,21 +337,23 @@ class CrossTrackService {
   Future<String?> getActiveSessionId() => readSavedSessionId();
 
   Future<String> createOrReuseSession() async {
-    final deviceId = await getDeviceId();
+    // Use an ephemeral guest session UUID rather than exposing the device's
+    // permanent `X-Songbook-Device-Id` inside shareable CrossTrack links.
+    final guestSessionSeed = _uuid.v4().replaceAll('-', '').toLowerCase();
     final data = await runApiRequest(() async {
       final resp = await dio.post<Object?>(
         '/editor/session',
-        data: {'device_id': deviceId},
+        data: {'device_id': guestSessionSeed},
       );
       return _asMap(resp.data);
     });
-    final sessionId = (data['id'] ?? deviceId).toString();
+    final sessionId = (data['id'] ?? guestSessionSeed).toString();
     await writeSavedSessionId(sessionId);
     return sessionId;
   }
 
   Future<void> joinSession(String sessionId) async {
-    final clean = sessionId.trim();
+    final clean = normalizeSessionInput(sessionId);
     if (clean.isEmpty) return;
     await writeSavedSessionId(clean);
   }
@@ -336,23 +363,54 @@ class CrossTrackService {
   }
 
   Future<CrossTrackSessionHeader> fetchHeader(String sessionId) async {
+    final encoded = Uri.encodeComponent(sessionId);
     final data = await runApiRequest(() async {
-      final resp = await dio.get<Object?>('/editor/session/$sessionId/header');
+      final resp = await dio.get<Object?>('/editor/session/$encoded/header');
       return _asMap(resp.data);
     });
     return CrossTrackSessionHeader.fromJson(data);
   }
 
   Future<CrossTrackSessionPayload> fetchSession(String sessionId) async {
+    final encoded = Uri.encodeComponent(sessionId);
     final data = await runApiRequest(() async {
-      final resp = await dio.get<Object?>('/editor/session/$sessionId');
+      final resp = await dio.get<Object?>('/editor/session/$encoded');
       return _asMap(resp.data);
     });
     return CrossTrackSessionPayload.fromJson(data);
   }
 
-  Future<CrossTrackReconciliation> syncNow({String? explicitSessionId}) async {
-    var sessionId = explicitSessionId ?? await readSavedSessionId();
+  Future<CrossTrackReconciliation> syncNow({
+    String? explicitSessionId,
+    bool recreateOnNotFound = true,
+  }) async {
+    final existing = _inFlightSync;
+    if (existing != null) {
+      try {
+        await existing;
+      } catch (_) {}
+    }
+    final future = _runSyncNow(
+      explicitSessionId: explicitSessionId,
+      recreateOnNotFound: recreateOnNotFound,
+    );
+    _inFlightSync = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightSync, future)) {
+        _inFlightSync = null;
+      }
+    }
+  }
+
+  Future<CrossTrackReconciliation> _runSyncNow({
+    String? explicitSessionId,
+    required bool recreateOnNotFound,
+  }) async {
+    var sessionId = explicitSessionId != null
+        ? normalizeSessionInput(explicitSessionId)
+        : await readSavedSessionId();
     sessionId ??= await createOrReuseSession();
 
     CrossTrackSessionHeader header;
@@ -361,7 +419,7 @@ class CrossTrackService {
       header = await fetchHeader(sessionId);
       payload = await fetchSession(sessionId);
     } on ApiException catch (e) {
-      if (e.statusCode == 404) {
+      if (e.statusCode == 404 && recreateOnNotFound) {
         // Session expired (>24h) -> recreate fresh session and push local songs.
         sessionId = await createOrReuseSession();
         header = CrossTrackSessionHeader(sessionId: sessionId, sessionHash: '');
@@ -396,9 +454,10 @@ class CrossTrackService {
     // Push reconciled alive set back if local changes or local tombstones need propagation.
     var latestHash = payload.currentHash;
     if (reconciliation.needsPush) {
+      final encoded = Uri.encodeComponent(sessionId);
       final pushResp = await runApiRequest(() async {
         final resp = await dio.post<Object?>(
-          '/editor/session/$sessionId/push',
+          '/editor/session/$encoded/push',
           data: {
             'songs': [
               for (final s in reconciliation.mergedSongs)
@@ -419,8 +478,10 @@ class CrossTrackService {
       }
     }
 
+    // Preserve playlists, favourites, tweaks, and folder tombstones/timestamps.
+    final latestSyncState = await userStore.getCrossTrackSyncState();
     await userStore.saveCrossTrackSyncState(
-      CrossTrackSyncState(
+      latestSyncState.copyWith(
         lastLocalHash: latestHash,
         lastRemoteHash: latestHash,
         localIdToRemoteMap: {

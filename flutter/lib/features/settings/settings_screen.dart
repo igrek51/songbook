@@ -1162,7 +1162,7 @@ class _BackupAccountSettingsBodyState
         .updateSettings(
           settings.copyWith(
             localBackupFolderUri: uri,
-            syncBackupAutomatically: true,
+            autoBackupToLocalFolder: true,
           ),
         );
     await _backupToLocalFolder(folderUri: uri);
@@ -1412,6 +1412,19 @@ class _BackupAccountSettingsBodyState
 
   Future<void> _restoreFromDrive() async {
     final s = AppStrings.of(context);
+    if (ref.read(libraryControllerProvider).isDriveSyncing) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Google Drive sync is already in progress.',
+              'Synchronizacja z Dyskiem Google jest już w toku.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
       final raw = await ref
@@ -1543,14 +1556,15 @@ class _BackupAccountSettingsBodyState
         return;
       }
 
-      // On Web & Android, persist PKCE verifier and open browser OAuth URL.
-      final webLocalRedirect =
-          kIsWeb &&
-              (Uri.base.host == '127.0.0.1' || Uri.base.host == 'localhost')
-          ? '${Uri.base.origin}/app/'
-          : 'https://songbook.igrek.dev/app/';
+      // On Web use `/app/`; on Android use dedicated `/oauth/android` App Link
+      // so Chrome hands the callback back to the native app without booting the PWA.
+      final redirectUri = kIsWeb
+          ? ((Uri.base.host == '127.0.0.1' || Uri.base.host == 'localhost')
+                ? '${Uri.base.origin}/app/'
+                : 'https://songbook.igrek.dev/app/')
+          : 'https://songbook.igrek.dev/oauth/android';
       final authUri = await driveClient.beginAuthorization(
-        redirectUri: webLocalRedirect,
+        redirectUri: redirectUri,
       );
       if (kIsWeb && redirectWebToOAuth(authUri.toString())) {
         return;
@@ -1854,12 +1868,12 @@ class _BackupAccountSettingsBodyState
                   'Automatycznie aktualizuj plik songbook-backup-v2.json',
                 ),
               ),
-              value: settings.syncBackupAutomatically,
+              value: settings.autoBackupToLocalFolder,
               onChanged: (v) => unawaited(
                 ref
                     .read(libraryControllerProvider.notifier)
                     .updateSettings(
-                      settings.copyWith(syncBackupAutomatically: v),
+                      settings.copyWith(autoBackupToLocalFolder: v),
                     ),
               ),
             ),
@@ -2156,7 +2170,7 @@ class _SecretCommandsDialogState extends ConsumerState<_SecretCommandsDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _running ? null : () => Navigator.of(context).pop(),
           child: Text(s.closeLabel),
         ),
         FilledButton(

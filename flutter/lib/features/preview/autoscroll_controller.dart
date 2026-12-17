@@ -311,6 +311,7 @@ class AutoscrollController extends ChangeNotifier {
     final elapsedMs = now.difference(_lastTickAt).inMilliseconds;
     final elapsedS = (elapsedMs > 0 ? elapsedMs : tickInterval.inMilliseconds) /
         1000.0;
+    final clampedElapsedS = elapsedS.clamp(0.0, 0.25);
     _lastTickAt = now;
 
     switch (_snapshot.phase) {
@@ -339,13 +340,13 @@ class AutoscrollController extends ChangeNotifier {
         notifyListeners();
 
       case AutoscrollPhase.scrolling:
-        final linesDelta = _snapshot.speed * tickInterval.inMilliseconds / 1000.0;
-        final moved = viewport.scrollByLines(linesDelta);
+        final linesDelta = _snapshot.speed * clampedElapsedS;
+        viewport.scrollByLines(linesDelta);
         final lineHeight = viewport.lineHeightPx;
         final eyeLines = lineHeight > 0
             ? (viewport.scrollPx + viewport.viewportHeightPx / 2.0) / lineHeight
             : _snapshot.eyeFocusLines;
-        if (!moved) {
+        if (!viewport.canScrollDown) {
           _snapshot = _snapshot.copyWith(
             phase: AutoscrollPhase.ending,
             eyeFocusLines: eyeLines,
@@ -357,7 +358,7 @@ class AutoscrollController extends ChangeNotifier {
         notifyListeners();
 
       case AutoscrollPhase.ending:
-        final delta = _snapshot.speed * tickInterval.inMilliseconds / 1000.0;
+        final delta = _snapshot.speed * clampedElapsedS;
         final nextEye = _snapshot.eyeFocusLines + delta;
         if (nextEye <= viewport.totalLines) {
           _snapshot = _snapshot.copyWith(eyeFocusLines: nextEye);
@@ -374,8 +375,11 @@ class AutoscrollController extends ChangeNotifier {
       case AutoscrollPhase.nextSongCountdown:
         final remainingMs = _nextSongAt.difference(now).inMilliseconds;
         if (remainingMs <= 0) {
+          final shouldAdvance = _canCountdownToNextSong();
           stop();
-          onAdvanceNextSong?.call();
+          if (shouldAdvance) {
+            onAdvanceNextSong?.call();
+          }
         } else {
           _snapshot = _snapshot.copyWith(
             remainingNextSongSeconds: ((remainingMs + 500) ~/ 1000),

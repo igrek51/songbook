@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../app/router.dart';
+import '../../core/api/api_exception.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
@@ -210,7 +211,7 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
   }
 }
 
-enum _ShareError { missingCode, invalidOrExpired }
+enum _ShareError { missingCode, invalidOrExpired, networkError }
 
 String _polishSongsCount(int count) {
   final mod100 = count % 100;
@@ -247,12 +248,30 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
   _ShareError? _error;
   ShareResolution? _resolution;
   SharedSongData? _previewingPlaylistSong;
-  bool _saved = false;
+  bool _savingSong = false;
+  bool _savingPlaylist = false;
+  bool _playlistSaved = false;
+  final Set<String> _savedSongKeys = <String>{};
+
+  String _songSaveKey(SharedSongData song) =>
+      '${song.shortId ?? ''}|${song.catalogSongId ?? ''}|${song.title}|${song.artistDisplay}';
 
   @override
   void initState() {
     super.initState();
     unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(covariant SharedResourceScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.shortId != oldWidget.shortId ||
+        widget.legacyEncodedData != oldWidget.legacyEncodedData) {
+      _previewingPlaylistSong = null;
+      _playlistSaved = false;
+      _savedSongKeys.clear();
+      unawaited(_load());
+    }
   }
 
   Future<void> _load() async {
@@ -297,7 +316,16 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
         _resolution = resolved;
         _loading = false;
       });
-    } catch (e) {
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final isMissing = e.statusCode == 404 || e.statusCode == 410;
+      setState(() {
+        _error = isMissing
+            ? _ShareError.invalidOrExpired
+            : _ShareError.networkError;
+        _loading = false;
+      });
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _error = _ShareError.invalidOrExpired;
@@ -307,62 +335,103 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
   }
 
   Future<void> _saveSharedSong(SharedSongData song) async {
+    final key = _songSaveKey(song);
+    if (_savingSong || _savedSongKeys.contains(key)) return;
     final s = AppStrings.of(context);
-    final custom = song.toCustomSong(id: _uuid.v4().replaceAll('-', ''));
-    await ref
-        .read(libraryControllerProvider.notifier)
-        .saveCustomSong(custom, recordHistorySnapshot: false);
-    if (!mounted) return;
-    setState(() => _saved = true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          s.t(
-            'Saved "${song.title}" to My Songs',
-            'Zapisano "${song.title}" we Własnych',
+    setState(() => _savingSong = true);
+    try {
+      final custom = song.toCustomSong(id: _uuid.v4().replaceAll('-', ''));
+      await ref
+          .read(libraryControllerProvider.notifier)
+          .saveCustomSong(custom, recordHistorySnapshot: false);
+      if (!mounted) return;
+      setState(() {
+        _savedSongKeys.add(key);
+        _savingSong = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Saved "${song.title}" to My Songs',
+              'Zapisano "${song.title}" we Własnych',
+            ),
           ),
         ),
-      ),
-    );
+      );
+    } finally {
+      if (mounted && _savingSong) {
+        setState(() => _savingSong = false);
+      }
+    }
   }
 
   Future<void> _saveSharedPlaylist(ResolvedSharedPlaylist playlist) async {
+    if (_savingPlaylist || _playlistSaved) return;
     final s = AppStrings.of(context);
-    final notifier = ref.read(libraryControllerProvider.notifier);
-    final refs = <SongRef>[];
-    var savedCustomCount = 0;
+    setState(() => _savingPlaylist = true);
+    try {
+      final notifier = ref.read(libraryControllerProvider.notifier);
+      final refs = <SongRef>[];
+      var savedCustomCount = 0;
 
-    for (final entry in playlist.entries) {
-      if (entry.unavailable || entry.song == null) continue;
-      if (entry.type == 'catalog' && entry.song!.catalogSongId != null) {
-        refs.add(SongRef(songId: entry.song!.catalogSongId!, isCustom: false));
-      } else {
-        final custom = entry.song!.toCustomSong(
-          id: _uuid.v4().replaceAll('-', ''),
-        );
-        await notifier.saveCustomSong(custom, recordHistorySnapshot: false);
-        refs.add(SongRef(songId: custom.id, isCustom: true));
-        savedCustomCount++;
+      for (final entry in playlist.entries) {
+        if (entry.unavailable || entry.song == null) continue;
+        if (entry.type == 'catalog' && entry.song!.catalogSongId != null) {
+          refs.add(
+            SongRef(songId: entry.song!.catalogSongId!, isCustom: false),
+          );
+        } else {
+          final custom = entry.song!.toCustomSong(
+            id: _uuid.v4().replaceAll('-', ''),
+          );
+          await notifier.saveCustomSong(custom, recordHistorySnapshot: false);
+          refs.add(SongRef(songId: custom.id, isCustom: true));
+          savedCustomCount++;
+        }
       }
-    }
 
-    final created = await notifier.createPlaylist(playlist.name);
-    await notifier.setPlaylistSongs(created.id, refs);
+      if (refs.isEmpty) {
+        if (!mounted) return;
+        setState(() => _savingPlaylist = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'No available songs to save in this playlist.',
+                'Brak dostępnych piosenek do zapisania na tej playliście.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
 
-    if (!mounted) return;
-    setState(() => _saved = true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          s.t(
-            'Saved playlist "${playlist.name}" (${refs.length} songs'
-                '${savedCustomCount > 0 ? ', $savedCustomCount added to My Songs' : ''})',
-            'Zapisano playlistę "${playlist.name}" (${_polishSongsCount(refs.length)}'
-                '${savedCustomCount > 0 ? ', $savedCustomCount dodano do Własnych' : ''})',
+      final created = await notifier.createPlaylist(playlist.name);
+      await notifier.setPlaylistSongs(created.id, refs);
+
+      if (!mounted) return;
+      setState(() {
+        _playlistSaved = true;
+        _savingPlaylist = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Saved playlist "${playlist.name}" (${refs.length} songs'
+                  '${savedCustomCount > 0 ? ', $savedCustomCount added to My Songs' : ''})',
+              'Zapisano playlistę "${playlist.name}" (${_polishSongsCount(refs.length)}'
+                  '${savedCustomCount > 0 ? ', $savedCustomCount dodano do Własnych' : ''})',
+            ),
           ),
         ),
-      ),
-    );
+      );
+    } finally {
+      if (mounted && _savingPlaylist) {
+        setState(() => _savingPlaylist = false);
+      }
+    }
   }
 
   String _formatExpiry(AppStrings s, DateTime? expiresAt) {
@@ -419,6 +488,10 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
         _ShareError.invalidOrExpired => s.t(
           'This share link is invalid or has expired.',
           'Ten link udostępniania jest nieprawidłowy lub wygasł.',
+        ),
+        _ShareError.networkError => s.t(
+          'Could not reach server. Check your internet connection and try again.',
+          'Nie można połączyć się z serwerem. Sprawdź połączenie z internetem i spróbuj ponownie.',
         ),
         null => s.t('Share unavailable', 'Udostępnienie niedostępne'),
       };
@@ -512,10 +585,19 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                       ),
                     ),
                     FilledButton.icon(
-                      onPressed: () => unawaited(_saveSharedSong(activeSong)),
-                      icon: Icon(_saved ? Icons.check : Icons.save_alt, size: 18),
+                      onPressed:
+                          (_savingSong ||
+                              _savedSongKeys.contains(_songSaveKey(activeSong)))
+                          ? null
+                          : () => unawaited(_saveSharedSong(activeSong)),
+                      icon: Icon(
+                        _savedSongKeys.contains(_songSaveKey(activeSong))
+                            ? Icons.check
+                            : Icons.save_alt,
+                        size: 18,
+                      ),
                       label: Text(
-                        _saved
+                        _savedSongKeys.contains(_songSaveKey(activeSong))
                             ? s.t('Saved', 'Zapisano')
                             : s.t('Save to My Songs', 'Zapisz we Własnych'),
                       ),
@@ -548,7 +630,35 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
     }
 
     // Shared Playlist view
-    final playlist = _resolution!.playlist!;
+    final playlist = _resolution!.playlist;
+    if (playlist == null) {
+      return Scaffold(
+        appBar: AppBar(
+          leading: homeLeading,
+          title: Text(s.t('Shared Link', 'Udostępniony link')),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.link_off, size: 48, color: colorScheme.outline),
+                const SizedBox(height: 12),
+                Text(
+                  s.t(
+                    'This share link is invalid or unsupported.',
+                    'Ten link udostępniania jest nieprawidłowy lub nieobsługiwany.',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(leading: homeLeading, title: Text(playlist.name)),
       body: Column(
@@ -566,10 +676,15 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                     ),
                   ),
                   FilledButton.icon(
-                    onPressed: () => unawaited(_saveSharedPlaylist(playlist)),
-                    icon: Icon(_saved ? Icons.check : Icons.playlist_add, size: 18),
+                    onPressed: (_savingPlaylist || _playlistSaved)
+                        ? null
+                        : () => unawaited(_saveSharedPlaylist(playlist)),
+                    icon: Icon(
+                      _playlistSaved ? Icons.check : Icons.playlist_add,
+                      size: 18,
+                    ),
                     label: Text(
-                      _saved
+                      _playlistSaved
                           ? s.t('Saved', 'Zapisano')
                           : s.t('Save Playlist', 'Zapisz playlistę'),
                     ),

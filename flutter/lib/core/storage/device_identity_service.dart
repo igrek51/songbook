@@ -14,13 +14,21 @@ class DeviceIdentityService {
   final Uuid _uuid;
 
   String? _cachedDeviceId;
+  Future<String>? _inFlightGetOrCreate;
 
   /// Returns the existing 32-hex device UUID or generates and persists a new
   /// random one on first launch.
-  Future<String> getOrCreateDeviceId() async {
-    if (_cachedDeviceId != null && _isValidDeviceId(_cachedDeviceId!)) {
-      return _cachedDeviceId!;
+  Future<String> getOrCreateDeviceId() {
+    final cached = _cachedDeviceId;
+    if (cached != null && _isValidDeviceId(cached)) {
+      return Future<String>.value(cached);
     }
+    return _inFlightGetOrCreate ??= _resolveOrCreateDeviceId().whenComplete(() {
+      _inFlightGetOrCreate = null;
+    });
+  }
+
+  Future<String> _resolveOrCreateDeviceId() async {
     final stored = await _kv.read(_deviceIdStorageKey);
     if (stored != null && _isValidDeviceId(stored)) {
       _cachedDeviceId = stored;

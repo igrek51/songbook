@@ -229,7 +229,7 @@ class ChordDiagramsRepository {
   }) {
     final trimmed = chordName.trim();
     if (trimmed.isEmpty) return '';
-    if (sourceNotation == ChordsNotation.english) return trimmed;
+    if (sourceNotation == ChordsNotation.english && !forceSharp) return trimmed;
     final converter = ChordsNotationConverter(
       fromNotation: sourceNotation,
       toNotation: ChordsNotation.english,
@@ -244,7 +244,9 @@ class ChordDiagramsRepository {
     required ChordsNotation targetNotation,
     bool forceSharp = false,
   }) {
-    if (targetNotation == ChordsNotation.english) return englishChordName;
+    if (targetNotation == ChordsNotation.english && !forceSharp) {
+      return englishChordName;
+    }
     final converter = ChordsNotationConverter(
       fromNotation: ChordsNotation.english,
       toNotation: targetNotation,
@@ -278,11 +280,15 @@ class ChordDiagramsRepository {
           forceSharp: true,
         );
         codes = map[altSharp];
-        if (codes == null && parsed.baseChord.minor) {
+        if (codes == null) {
+          final base = parsed.baseChord;
           final rootSharp = ChordNames
-              .validMajorChordNames[ChordsNotation.english]![parsed.baseChord.noteIndex]
+              .validMajorChordNames[ChordsNotation.english]![base.noteIndex]
               .first;
-          codes = map['${rootSharp}m${parsed.baseChord.suffix}'];
+          final baseKey = base.minor
+              ? '${rootSharp}m${base.suffix}'
+              : '$rootSharp${base.suffix}';
+          codes = map[baseKey];
         }
       }
     }

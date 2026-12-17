@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -115,9 +116,15 @@ class LibraryController extends Notifier<LibraryState> {
   static const _uuid = Uuid();
   final math.Random _random = math.Random();
   bool _initialized = false;
+  final Completer<void> _initialLoadCompleter = Completer<void>();
   DebouncedSaver<String>? _autoBackupSaver;
   DebouncedSaver<int>? _autoDriveSyncSaver;
+  AppLifecycleListener? _lifecycleListener;
   DateTime? _lastAutoDriveSyncAt;
+  bool _driveSyncPendingRerun = false;
+
+  /// Completes once [loadInitial] has hydrated persisted library state.
+  Future<void> get initialized => _initialLoadCompleter.future;
 
   @override
   LibraryState build() {
@@ -126,14 +133,30 @@ class LibraryController extends Notifier<LibraryState> {
       _autoBackupSaver = DebouncedSaver<String>(
         delay: const Duration(seconds: 3),
         onSave: _performAutoFolderBackup,
-        onError: (_, _) {},
+        onError: (e, _) => AppLogBuffer.instance.log(
+          'Auto local folder backup failed: $e',
+          level: 'WARN',
+        ),
       );
       _autoDriveSyncSaver = DebouncedSaver<int>(
         delay: const Duration(seconds: 5),
         onSave: (_) => _performDebouncedDriveSync(),
-        onError: (_, _) {},
+        onError: (e, _) => AppLogBuffer.instance.log(
+          'Auto Google Drive sync failed: $e',
+          level: 'WARN',
+        ),
       );
+      try {
+        _lifecycleListener = AppLifecycleListener(
+          onInactive: _flushPendingBackups,
+          onPause: _flushPendingBackups,
+          onDetach: _flushPendingBackups,
+        );
+      } catch (_) {
+        // Non-binding test environments may not initialize WidgetsBinding.
+      }
       ref.onDispose(() {
+        _lifecycleListener?.dispose();
         unawaited(_autoBackupSaver?.dispose(flushPending: false));
         unawaited(_autoDriveSyncSaver?.dispose(flushPending: false));
       });
@@ -142,14 +165,22 @@ class LibraryController extends Notifier<LibraryState> {
     return LibraryState();
   }
 
+  void _flushPendingBackups() {
+    unawaited(_autoBackupSaver?.flush());
+    unawaited(_autoDriveSyncSaver?.flush());
+  }
+
   void _scheduleAutoFolderBackup() {
     final settings = state.settings;
-    if (!settings.syncBackupAutomatically) return;
     final folderUri = settings.localBackupFolderUri;
-    if (folderUri != null && folderUri.trim().isNotEmpty) {
+    if (settings.autoBackupToLocalFolder &&
+        folderUri != null &&
+        folderUri.trim().isNotEmpty) {
       _autoBackupSaver?.schedule(folderUri);
     }
-    _autoDriveSyncSaver?.schedule(DateTime.now().millisecondsSinceEpoch);
+    if (settings.syncBackupAutomatically) {
+      _autoDriveSyncSaver?.schedule(DateTime.now().millisecondsSinceEpoch);
+    }
   }
 
   Future<void> _performDebouncedDriveSync() async {
@@ -176,20 +207,23 @@ class LibraryController extends Notifier<LibraryState> {
     return syncWithDriveNow(silent: true);
   }
 
-  /// Runs an immediate two-way Google Drive sync (pull + per-song LWW CRDT
+  /// Runs an immediate two-way Google Drive sync (pull + per-item LWW CRDT
   /// merge + push) and reloads the local library so changes appear right away.
   Future<DriveSyncResult?> syncWithDriveNow({
     bool silent = false,
     bool forcePull = false,
   }) async {
-    if (state.isDriveSyncing) return null;
+    if (state.isDriveSyncing) {
+      _driveSyncPendingRerun = true;
+      return null;
+    }
     state = state.copyWith(isDriveSyncing: true);
+    DriveSyncResult? result;
     try {
       final driveClient = ref.read(driveBackupClientProvider);
       final backupService = ref.read(portableBackupServiceProvider);
-      final result = await driveClient.syncWithDriveNow(
+      result = await driveClient.syncWithDriveNow(
         backupService: backupService,
-        settings: state.settings,
         onSettingsUpdated: (next) =>
             updateSettings(next, triggerAutoBackup: false),
         forcePull: forcePull,
@@ -197,12 +231,18 @@ class LibraryController extends Notifier<LibraryState> {
       _lastAutoDriveSyncAt = DateTime.now();
       await reloadFromStore();
       state = state.copyWith(isDriveSyncing: false);
-      return result;
     } catch (e) {
       state = state.copyWith(isDriveSyncing: false);
+      AppLogBuffer.instance.log('Google Drive sync failed: $e', level: 'WARN');
       if (!silent) rethrow;
       return null;
     }
+
+    if (_driveSyncPendingRerun) {
+      _driveSyncPendingRerun = false;
+      unawaited(syncWithDriveNow(silent: true));
+    }
+    return result;
   }
 
   Future<void> _performAutoFolderBackup(String folderUri) async {
@@ -257,14 +297,24 @@ class LibraryController extends Notifier<LibraryState> {
         await _applyFirstRunLocaleDefaults();
       }
       await reloadFromStore();
+      if (!_initialLoadCompleter.isCompleted) {
+        _initialLoadCompleter.complete();
+      }
       if (ref.read(autoBackgroundSyncEnabledProvider)) {
-        unawaited(syncCatalog(silent: true));
-        unawaited(ref.read(unreadFeedbackCountProvider.notifier).refresh());
-        unawaited(syncDriveIfAutoEnabled());
+        unawaited(_runInitialBackgroundSyncs());
       }
     } catch (e) {
       state = state.copyWith(isLoading: false, syncError: e.toString());
+      if (!_initialLoadCompleter.isCompleted) {
+        _initialLoadCompleter.complete();
+      }
     }
+  }
+
+  Future<void> _runInitialBackgroundSyncs() async {
+    unawaited(ref.read(unreadFeedbackCountProvider.notifier).refresh());
+    await syncCatalog(silent: true);
+    await syncDriveIfAutoEnabled();
   }
 
   Future<void> _applyFirstRunLocaleDefaults() async {
@@ -378,20 +428,37 @@ class LibraryController extends Notifier<LibraryState> {
   Future<void> toggleFavourite(SongRef refItem) async {
     final userStore = ref.read(userDataStoreProvider);
     final isNowFav = !state.isFavourite(refItem);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     await userStore.setFavourite(refItem, isFavourite: isNowFav);
     final syncState = await userStore.getCrossTrackSyncState();
     final updatedDelFavs = Map<String, int>.of(syncState.deletedFavourites);
+    final updatedFavTs = Map<String, int>.of(syncState.favouriteUpdatedAtMs);
     if (isNowFav) {
       updatedDelFavs.remove(refItem.storageKey);
+      updatedFavTs[refItem.storageKey] = nowMs;
     } else {
-      updatedDelFavs[refItem.storageKey] =
-          DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      updatedDelFavs[refItem.storageKey] = nowMs;
     }
     await userStore.saveCrossTrackSyncState(
-      syncState.copyWith(deletedFavourites: updatedDelFavs),
+      syncState.copyWith(
+        deletedFavourites: updatedDelFavs,
+        favouriteUpdatedAtMs: updatedFavTs,
+      ),
     );
     final updated = await userStore.getFavourites();
     state = state.copyWith(favourites: updated);
+    _scheduleAutoFolderBackup();
+  }
+
+  Future<void> recordTweakUpdated(SongRef refItem) async {
+    final userStore = ref.read(userDataStoreProvider);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final syncState = await userStore.getCrossTrackSyncState();
+    final updatedTweakTs = Map<String, int>.of(syncState.tweakUpdatedAtMs)
+      ..[refItem.storageKey] = nowMs;
+    await userStore.saveCrossTrackSyncState(
+      syncState.copyWith(tweakUpdatedAtMs: updatedTweakTs),
+    );
     _scheduleAutoFolderBackup();
   }
 
@@ -407,9 +474,26 @@ class LibraryController extends Notifier<LibraryState> {
     state = state.copyWith(history: const []);
   }
 
+  Future<void> _recordPlaylistUpdated(String playlistId) async {
+    final userStore = ref.read(userDataStoreProvider);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final syncState = await userStore.getCrossTrackSyncState();
+    final updatedPlTs = Map<String, int>.of(syncState.playlistUpdatedAtMs)
+      ..[playlistId] = nowMs;
+    final updatedDelPl = Map<String, int>.of(syncState.deletedPlaylists)
+      ..remove(playlistId);
+    await userStore.saveCrossTrackSyncState(
+      syncState.copyWith(
+        playlistUpdatedAtMs: updatedPlTs,
+        deletedPlaylists: updatedDelPl,
+      ),
+    );
+  }
+
   Future<Playlist> createPlaylist(String name) async {
     final playlist = Playlist(id: _uuid.v4(), name: name.trim());
     await ref.read(userDataStoreProvider).upsertPlaylist(playlist);
+    await _recordPlaylistUpdated(playlist.id);
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
     _scheduleAutoFolderBackup();
@@ -422,6 +506,7 @@ class LibraryController extends Notifier<LibraryState> {
     await ref
         .read(userDataStoreProvider)
         .upsertPlaylist(existing.copyWith(name: newName.trim()));
+    await _recordPlaylistUpdated(playlistId);
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
     _scheduleAutoFolderBackup();
@@ -431,8 +516,11 @@ class LibraryController extends Notifier<LibraryState> {
     final userStore = ref.read(userDataStoreProvider);
     await userStore.deletePlaylist(playlistId);
     final syncState = await userStore.getCrossTrackSyncState();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final prevTs = syncState.playlistUpdatedAtMs[playlistId] ?? 0;
+    final delTs = nowMs > prevTs ? nowMs : prevTs + 1;
     final updatedDelPl = Map<String, int>.of(syncState.deletedPlaylists)
-      ..[playlistId] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      ..[playlistId] = delTs;
     await userStore.saveCrossTrackSyncState(
       syncState.copyWith(deletedPlaylists: updatedDelPl),
     );
@@ -466,6 +554,7 @@ class LibraryController extends Notifier<LibraryState> {
     await ref
         .read(userDataStoreProvider)
         .upsertPlaylist(existing.copyWith(songs: songs));
+    await _recordPlaylistUpdated(playlistId);
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
     _scheduleAutoFolderBackup();
@@ -588,17 +677,26 @@ class LibraryController extends Notifier<LibraryState> {
       );
     }
 
-    // Clear any deletion tombstone if song ID was recreated.
+    // Clear any deletion tombstone if song ID was recreated (preserving all other tombstones).
     final syncState = await userStore.getCrossTrackSyncState();
-    if (syncState.localTrash.containsKey(toSave.id)) {
-      final updatedTrash = Map<String, int>.of(syncState.localTrash)
-        ..remove(toSave.id);
+    final updatedTrash = Map<String, int>.of(syncState.localTrash);
+    final updatedFolderTs = Map<String, int>.of(syncState.folderUpdatedAtMs);
+    final updatedDelFolders = Map<String, int>.of(syncState.deletedFolders);
+    var syncChanged = false;
+    if (updatedTrash.remove(toSave.id) != null) {
+      syncChanged = true;
+    }
+    if (folder != null && folder.isNotEmpty) {
+      updatedFolderTs[folder] = nowMs;
+      updatedDelFolders.remove(folder);
+      syncChanged = true;
+    }
+    if (syncChanged) {
       await userStore.saveCrossTrackSyncState(
-        CrossTrackSyncState(
-          lastLocalHash: syncState.lastLocalHash,
-          lastRemoteHash: syncState.lastRemoteHash,
-          localIdToRemoteMap: syncState.localIdToRemoteMap,
+        syncState.copyWith(
           localTrash: updatedTrash,
+          folderUpdatedAtMs: updatedFolderTs,
+          deletedFolders: updatedDelFolders,
         ),
       );
     }
@@ -618,16 +716,20 @@ class LibraryController extends Notifier<LibraryState> {
     if (ids.isEmpty) return 0;
 
     final userStore = ref.read(userDataStoreProvider);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final existingUpdateById = <String, int>{
+      for (final s in state.customSongs) s.id: s.updateTimeMs,
+    };
     for (final songId in ids) {
       await userStore.deleteCustomSong(songId);
     }
 
-    // Record CrossTrack LWW tombstones so deletions propagate across devices.
-    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    // Record millisecond LWW tombstones guaranteed strictly newer than the deleted song.
     final syncState = await userStore.getCrossTrackSyncState();
     final updatedTrash = Map<String, int>.of(syncState.localTrash);
     for (final songId in ids) {
-      updatedTrash[songId] = nowSec;
+      final prevUpdate = existingUpdateById[songId] ?? 0;
+      updatedTrash[songId] = nowMs > prevUpdate ? nowMs : prevUpdate + 1;
     }
     await userStore.saveCrossTrackSyncState(
       syncState.copyWith(localTrash: updatedTrash),
@@ -678,26 +780,59 @@ class LibraryController extends Notifier<LibraryState> {
   Future<void> createFolder(String name) async {
     final clean = name.trim();
     if (clean.isEmpty) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final userStore = ref.read(userDataStoreProvider);
+    final syncState = await userStore.getCrossTrackSyncState();
+    final updatedFolderTs = Map<String, int>.of(syncState.folderUpdatedAtMs)
+      ..[clean] = nowMs;
+    final updatedDelFolders = Map<String, int>.of(syncState.deletedFolders)
+      ..remove(clean);
+    await userStore.saveCrossTrackSyncState(
+      syncState.copyWith(
+        folderUpdatedAtMs: updatedFolderTs,
+        deletedFolders: updatedDelFolders,
+      ),
+    );
     final next = {...state.settings.customSongFolders, clean}.toList()..sort();
     await updateSettings(state.settings.copyWith(customSongFolders: next));
   }
 
   Future<void> renameFolder(String oldName, String newName) async {
+    final cleanOld = oldName.trim();
     final cleanNew = newName.trim();
-    if (cleanNew.isEmpty || oldName == cleanNew) return;
+    if (cleanNew.isEmpty || cleanOld == cleanNew) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final userStore = ref.read(userDataStoreProvider);
     for (final song in state.customSongs) {
-      if (song.folder == oldName) {
-        await userStore.upsertCustomSong(song.copyWith(folder: cleanNew));
+      if (song.folder?.trim() == cleanOld) {
+        final nextTs = nowMs > song.updateTimeMs
+            ? nowMs
+            : song.updateTimeMs + 1;
+        await userStore.upsertCustomSong(
+          song.copyWith(folder: cleanNew, updateTimeMs: nextTs),
+        );
       }
     }
+    final syncState = await userStore.getCrossTrackSyncState();
+    final updatedFolderTs = Map<String, int>.of(syncState.folderUpdatedAtMs)
+      ..[cleanNew] = nowMs;
+    final updatedDelFolders = Map<String, int>.of(syncState.deletedFolders)
+      ..[cleanOld] = nowMs
+      ..remove(cleanNew);
+    await userStore.saveCrossTrackSyncState(
+      syncState.copyWith(
+        folderUpdatedAtMs: updatedFolderTs,
+        deletedFolders: updatedDelFolders,
+      ),
+    );
     final nextFolders = {
       for (final f in state.settings.customSongFolders)
-        if (f == oldName) cleanNew else f,
+        if (f.trim() == cleanOld) cleanNew else f.trim(),
       cleanNew,
     }.toList()..sort();
     await updateSettings(
       state.settings.copyWith(customSongFolders: nextFolders),
+      triggerAutoBackup: false,
     );
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
@@ -705,21 +840,36 @@ class LibraryController extends Notifier<LibraryState> {
   }
 
   Future<void> deleteFolder(String folderName, {bool deleteSongs = false}) async {
+    final cleanName = folderName.trim();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final userStore = ref.read(userDataStoreProvider);
-    for (final song in state.customSongs) {
-      if (song.folder == folderName) {
-        if (deleteSongs) {
-          await deleteCustomSong(song.id);
-        } else {
-          await userStore.upsertCustomSong(song.copyWith(clearFolder: true));
-        }
+    final matchingSongs = state.customSongs
+        .where((song) => song.folder?.trim() == cleanName)
+        .toList(growable: false);
+    if (deleteSongs && matchingSongs.isNotEmpty) {
+      await deleteCustomSongs(matchingSongs.map((s) => s.id));
+    } else {
+      for (final song in matchingSongs) {
+        final nextTs = nowMs > song.updateTimeMs
+            ? nowMs
+            : song.updateTimeMs + 1;
+        await userStore.upsertCustomSong(
+          song.copyWith(clearFolder: true, updateTimeMs: nextTs),
+        );
       }
     }
+    final syncState = await userStore.getCrossTrackSyncState();
+    final updatedDelFolders = Map<String, int>.of(syncState.deletedFolders)
+      ..[cleanName] = nowMs;
+    await userStore.saveCrossTrackSyncState(
+      syncState.copyWith(deletedFolders: updatedDelFolders),
+    );
     final nextFolders = state.settings.customSongFolders
-        .where((f) => f != folderName)
+        .where((f) => f.trim() != cleanName)
         .toList();
     await updateSettings(
       state.settings.copyWith(customSongFolders: nextFolders),
+      triggerAutoBackup: false,
     );
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);

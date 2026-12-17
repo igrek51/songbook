@@ -143,7 +143,7 @@ class SharedSongData {
       metadata: mergedMeta,
       shortId: shortId,
       expiresAt: expiresAt,
-      catalogSongId: catalogSongId ?? (songJson['id'] as String?),
+      catalogSongId: catalogSongId,
     );
   }
 }
@@ -412,8 +412,9 @@ class ShareService {
   }
 
   Future<ShareResolution> resolveShare(String shortId) async {
+    final encoded = Uri.encodeComponent(shortId);
     final data = await runApiRequest(() async {
-      final resp = await dio.get<Object?>('/shares/$shortId');
+      final resp = await dio.get<Object?>('/shares/$encoded');
       return _asMap(resp.data);
     });
     return ShareResolution.fromJson(data);

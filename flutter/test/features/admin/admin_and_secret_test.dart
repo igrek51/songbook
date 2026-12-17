@@ -10,6 +10,7 @@ import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
 import 'package:songbook/core/api/api_providers.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
+import 'package:songbook/core/logging/app_log_buffer.dart';
 import 'package:songbook/core/storage/catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
@@ -237,6 +238,19 @@ void main() {
       expect(find.text('Proposals (0)'), findsOneWidget);
       expect(find.text('Catalog'), findsOneWidget);
       expect(find.text('Feedback (0)'), findsOneWidget);
+      // Secret udid set must be redacted in AppLogBuffer.
+      final logBuffer = AppLogBuffer.instance;
+      logBuffer.clear();
+      final udidRes = (await tester.runAsync(
+        () => commander.execute(
+          capturedRef!,
+          'udid set 12345678-1234-4123-8123-123456789abc',
+        ),
+      ))!;
+      expect(udidRes.isError, isFalse);
+      final dump = logBuffer.dumpReversed();
+      expect(dump, contains('udid set <redacted>'));
+      expect(dump, isNot(contains('12345678-1234-4123-8123-123456789abc')));
     });
   });
 }

@@ -73,7 +73,7 @@ fl-web-run:
 	cd $(FLUTTER_DIR) && $(FLUTTER) run -d chrome
 
 fl-web-build:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build web --release --base-href=/app/
+	cd $(FLUTTER_DIR) && $(FLUTTER) build web --release --base-href=/app/ --no-web-resources-cdn
 
 fl-web-serve: fl-web-build
 	python3 -c "import http.server, socketserver, pathlib, functools; \

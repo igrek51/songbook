@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/logging/app_log_buffer.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/settings/backup_service.dart';
 import '../l10n/app_strings.dart';
@@ -32,9 +33,9 @@ class _SongbookAppState extends ConsumerState<SongbookApp> {
     if (_deepLinksInitialized) return;
     _deepLinksInitialized = true;
     final bridge = ref.read(platformBridgeProvider);
-    final webOAuthUri = consumeWebOAuthCallbackUri();
+    final webOAuthUri = peekWebOAuthCallbackUri();
     if (webOAuthUri != null) {
-      unawaited(_completeDriveOAuthCallback(webOAuthUri));
+      unawaited(_handleWebOAuthCallback(webOAuthUri));
     }
     unawaited(_handleInitialDeepLink(bridge));
     _platformSub = bridge.events.listen((event) {
@@ -42,6 +43,16 @@ class _SongbookAppState extends ConsumerState<SongbookApp> {
         _navigateToDeepLink(event.payload);
       }
     });
+  }
+
+  Future<void> _handleWebOAuthCallback(Uri uri) async {
+    final driveClient = ref.read(driveBackupClientProvider);
+    // Only strip `?code=` on Web when this browser actually started a PKCE flow.
+    if (!await driveClient.hasPendingAuthorization()) {
+      return;
+    }
+    clearWebOAuthCallbackFromUrl();
+    await _completeDriveOAuthCallback(uri);
   }
 
   Future<void> _handleInitialDeepLink(PlatformBridge bridge) async {
@@ -52,15 +63,19 @@ class _SongbookAppState extends ConsumerState<SongbookApp> {
 
   Future<void> _completeDriveOAuthCallback(Uri uri) async {
     try {
-      final ok = await ref
-          .read(driveBackupClientProvider)
-          .completeAuthorizationCallback(uri);
+      final driveClient = ref.read(driveBackupClientProvider);
+      final libraryNotifier = ref.read(libraryControllerProvider.notifier);
+      final ok = await driveClient.completeAuthorizationCallback(uri);
       if (ok) {
-        await ref
-            .read(libraryControllerProvider.notifier)
-            .syncWithDriveNow(forcePull: true);
+        await libraryNotifier.initialized;
+        await libraryNotifier.syncWithDriveNow(forcePull: true);
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogBuffer.instance.log(
+        'Google Drive OAuth callback failed: $e',
+        level: 'WARN',
+      );
+    }
   }
 
   void _navigateToDeepLink(String? rawUrl) {

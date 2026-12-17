@@ -14,6 +14,7 @@ import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/features/catalog/song_actions.dart';
 import 'package:songbook/features/shares/legacy_share_codec.dart';
 import 'package:songbook/platform/platform_bridge.dart';
 import 'package:songbook/platform/platform_bridge_native.dart';
@@ -148,6 +149,35 @@ void main() {
 
       expect(parseSongbookDeepLink('https://example.com/unrelated'), isNull);
       expect(parseSongbookDeepLink(''), isNull);
+
+      // /app/ prefix, host-less custom schemes, and malformed fragments.
+      expect(
+        parseSongbookDeepLink('https://songbook.igrek.dev/app/s/abc12345'),
+        '/s/abc12345',
+      );
+      expect(
+        parseSongbookDeepLink('songbook://s/abc12345'),
+        '/s/abc12345',
+      );
+      expect(
+        parseSongbookDeepLink('songbook://c/809102'),
+        '/cast/809102',
+      );
+      expect(
+        parseSongbookDeepLink('https://songbook.igrek.dev/app/#/%ZZinvalid'),
+        isNull,
+      );
+
+      // songPreviewPath must not double-encode IDs containing special characters.
+      final path = songPreviewPath(
+        const SongRef(songId: 'id with space/slash', isCustom: true),
+        playlistId: 'pl 1',
+        playlistIndex: 2,
+      );
+      final parsed = Uri.parse(path);
+      expect(parsed.pathSegments, ['song', 'custom', 'id with space/slash']);
+      expect(parsed.queryParameters['playlist'], 'pl 1');
+      expect(parsed.queryParameters['index'], '2');
     });
   });
 

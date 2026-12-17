@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbook/core/chords/chords.dart';
 import 'package:songbook/core/models/models.dart';
@@ -238,8 +242,14 @@ void main() {
       expect(english.transposeLyrics('[C]Hello [G]world', 2), '[D]Hello [A]world');
 
       expect(english.quietValidate('[C]Hello [G]world'), isNull);
+      expect(english.quietValidate('[Cm7(b5)]Hello [C6/9 C7(b5,b9)]'), isNull);
       expect(english.quietValidate('[C Hello'), isNotNull);
       expect(english.quietValidate('[NotAChord]Hello'), isNotNull);
+
+      const japanese = ChordsEditorTransformer(
+        chordsNotation: ChordsNotation.japanese,
+      );
+      expect(japanese.quietValidate('[Ei-ha]Hello [Hen-ni/Ni]'), isNull);
 
       final history = EditorUndoHistory();
       const st1 = EditorBufferState(text: 'v1');
@@ -247,6 +257,28 @@ void main() {
       history.push(st1);
       expect(history.undo(st2)?.text, 'v1');
       expect(history.redo(st1)?.text, 'v2');
+    });
+
+    test('reversed selection does not throw in duplicateSelection, addChordSplitter, insertTabSection, selectNextLine', () {
+      const reversed = EditorBufferState(
+        text: 'line one\nline two\nline three',
+        selectionStart: 12,
+        selectionEnd: 5,
+      );
+
+      final dup = english.duplicateSelection(reversed);
+      expect(dup.text, 'line one\nlinone\nline two\nline three');
+
+      final split = english.addChordSplitter(reversed);
+      expect(split.text, 'line [e two\nline three');
+
+      final tab = english.insertTabSection(reversed);
+      expect(tab.text, contains('{section:tab}'));
+      expect(tab.text, contains('{/section}'));
+
+      final sel = english.selectNextLine(reversed);
+      expect(sel.selectionStart, 0);
+      expect(sel.selectionEnd, 18);
     });
   });
 
@@ -314,6 +346,59 @@ void main() {
       );
       expect(res.formatted, '[G]Every breath you take [Em C]');
       expect(res.validationWarning, isNull);
+    });
+
+    test('exportSongText sanitizes CR/LF and closing braces in single-line directives', () {
+      final song = CustomSong(
+        id: 'c-bad',
+        title: 'Title}\n{key: Evil',
+        artist: 'Artist\r\nLine2}',
+        folder: 'My}Folder\nName',
+        metadata: const {'comment': 'Line1\nLine2}End'},
+        content: '[C]Lyrics body',
+        chordsNotation: ChordsNotation.english,
+      );
+
+      final exported = SongTextCodec.exportSongText(song);
+      final headerSection = exported.split('\n\n').first;
+      for (final line in headerSection.split('\n')) {
+        expect(line.startsWith('{'), isTrue);
+        expect(line.endsWith('}'), isTrue);
+        expect(line.indexOf('}'), line.length - 1);
+      }
+
+      final reimported = SongTextCodec.importSongText(exported, id: 'c-re');
+      expect(reimported.title, 'Title {key: Evil');
+      expect(reimported.artist, 'Artist Line2');
+      expect(reimported.folder, 'MyFolder Name');
+      expect(reimported.comment, 'Line1 Line2End');
+      expect(reimported.key, isNull);
+      expect(reimported.content, '[C]Lyrics body');
+    });
+
+    test('importSongsZip enforces max entries and max per-entry size limits', () {
+      // Exceed max entries (2001).
+      final manyArchive = Archive();
+      for (var i = 0; i <= SongTextCodec.maxZipEntries; i++) {
+        final bytes = utf8.encode('[C]Song $i');
+        manyArchive.addFile(ArchiveFile('song_$i.txt', bytes.length, bytes));
+      }
+      final manyZip = Uint8List.fromList(ZipEncoder().encode(manyArchive));
+      expect(
+        () => SongTextCodec.importSongsZip(manyZip, idGenerator: () => 'id'),
+        throwsFormatException,
+      );
+
+      // Exceed max single entry size (> 1 MB).
+      final bigArchive = Archive();
+      final bigBytes = Uint8List(SongTextCodec.maxZipEntryBytes + 1)
+        ..fillRange(0, SongTextCodec.maxZipEntryBytes + 1, 0x41);
+      bigArchive.addFile(ArchiveFile('huge.txt', bigBytes.length, bigBytes));
+      final bigZip = Uint8List.fromList(ZipEncoder().encode(bigArchive));
+      expect(
+        () => SongTextCodec.importSongsZip(bigZip, idGenerator: () => 'id'),
+        throwsFormatException,
+      );
     });
   });
 }

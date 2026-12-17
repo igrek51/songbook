@@ -95,7 +95,14 @@ class LegacyV1Migrator {
 
     String? readSlot(String filename) {
       final primary = filesByName[filename];
-      if (primary != null && primary.trim().isNotEmpty) return primary;
+      if (primary != null && primary.trim().isNotEmpty) {
+        try {
+          jsonDecode(primary);
+          return primary;
+        } catch (_) {
+          // Primary file was truncated/corrupted mid-write; fall back to .write.bak.
+        }
+      }
       final writeBak = filesByName['$filename.write.bak'];
       if (writeBak != null && writeBak.trim().isNotEmpty) {
         warnings.add('Recovered $filename from .write.bak mirror');

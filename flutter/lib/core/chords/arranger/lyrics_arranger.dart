@@ -130,6 +130,7 @@ class LyricsArranger {
     if (chords.isEmpty) return;
     final lastChord = chords.last;
     final moveRightBy = screenWRelative - (lastChord.x + lastChord.width);
+    if (moveRightBy <= 0) return;
     for (final chordFragment in chords) {
       chordFragment.x += moveRightBy;
     }

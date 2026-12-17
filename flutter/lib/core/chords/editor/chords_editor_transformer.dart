@@ -111,16 +111,17 @@ class ChordsEditorTransformer {
     caseSensitive: false,
   );
 
+  (int, int) _normalizedSelection(EditorBufferState state) {
+    final len = state.text.length;
+    final a = state.selectionStart.clamp(0, len);
+    final b = state.selectionEnd.clamp(0, len);
+    return a <= b ? (a, b) : (b, a);
+  }
+
   // 1. Wrap selection in `[...]` or insert `[]` at cursor.
   EditorBufferState wrapChord(EditorBufferState state) {
     var edited = state.text;
-    var selStart = state.selectionStart.clamp(0, edited.length);
-    var selEnd = state.selectionEnd.clamp(0, edited.length);
-    if (selStart > selEnd) {
-      final tmp = selStart;
-      selStart = selEnd;
-      selEnd = tmp;
-    }
+    var (selStart, selEnd) = _normalizedSelection(state);
 
     final before = edited.substring(0, selStart);
     final after = edited.substring(selEnd);
@@ -157,8 +158,7 @@ class ChordsEditorTransformer {
   // Insert alternating `[` or `]` bracket at cursor.
   EditorBufferState addChordSplitter(EditorBufferState state) {
     final edited = state.text;
-    final selStart = state.selectionStart.clamp(0, edited.length);
-    final selEnd = state.selectionEnd.clamp(0, edited.length);
+    final (selStart, selEnd) = _normalizedSelection(state);
     final before = edited.substring(0, selStart);
     final after = edited.substring(selEnd);
 
@@ -190,8 +190,7 @@ class ChordsEditorTransformer {
         'E|----------------|\n'
         '{/section}\n';
     final edited = state.text;
-    final selStart = state.selectionStart.clamp(0, edited.length);
-    final selEnd = state.selectionEnd.clamp(0, edited.length);
+    final (selStart, selEnd) = _normalizedSelection(state);
     final before = edited.substring(0, selStart);
     final after = edited.substring(selEnd);
     final prefix = before.isEmpty || before.endsWith('\n') ? '' : '\n';
@@ -403,8 +402,7 @@ class ChordsEditorTransformer {
   // Helper: Select current/next line (ported from SelectNextLineTest).
   EditorBufferState selectNextLine(EditorBufferState state) {
     final text = state.text;
-    final selStart = state.selectionStart.clamp(0, text.length);
-    final selEnd = state.selectionEnd.clamp(0, text.length);
+    final (selStart, selEnd) = _normalizedSelection(state);
 
     if (selStart != selEnd) {
       final (start1, _) = _findLineRange(text, selStart);
@@ -426,8 +424,7 @@ class ChordsEditorTransformer {
   // Helper: Duplicate selected text or current line.
   EditorBufferState duplicateSelection(EditorBufferState state) {
     final text = state.text;
-    final selStart = state.selectionStart.clamp(0, text.length);
-    final selEnd = state.selectionEnd.clamp(0, text.length);
+    final (selStart, selEnd) = _normalizedSelection(state);
 
     final (start, end) = selStart != selEnd
         ? (selStart, selEnd)
@@ -524,12 +521,12 @@ class ChordsEditorTransformer {
 
     for (final match in _multilineBracketRegex.allMatches(filtered)) {
       final group = match.group(1)!;
-      final tokens = group.split(RegExp(r'[\s()]+'));
-      for (final token in tokens) {
-        if (token.isEmpty) continue;
-        if (!parser.isWordAChord(token)) {
-          return 'Unrecognized chord "$token" for ${chordsNotation.name} notation.';
-        }
+      if (group.trim().isEmpty) continue;
+      final unknowns = <String>{};
+      parser.parseChordFragments(group, unknowns);
+      if (unknowns.isNotEmpty) {
+        final token = unknowns.first;
+        return 'Unrecognized chord "$token" for ${chordsNotation.name} notation.';
       }
     }
     return null;

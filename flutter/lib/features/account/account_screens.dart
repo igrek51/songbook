@@ -124,6 +124,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
         builder: (_) => _FeedbackThreadDetailScreen(threadId: created.id),
       ),
     );
+    if (!mounted) return;
     await _loadInbox();
   }
 
@@ -136,6 +137,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
         ),
       ),
     );
+    if (!mounted) return;
     await _loadInbox();
   }
 
@@ -877,6 +879,7 @@ class _FeedbackThreadDetailScreenState
       if (thread.unreadCount > 0) {
         try {
           await service.markFeedbackThreadRead(widget.threadId);
+          unawaited(ref.read(unreadFeedbackCountProvider.notifier).refresh());
         } catch (_) {}
       }
       if (!mounted) return;
@@ -902,6 +905,7 @@ class _FeedbackThreadDetailScreenState
       await ref
           .read(accountServiceProvider)
           .replyFeedbackThread(widget.threadId, text);
+      if (!mounted) return;
       _replyCtrl.clear();
       await _loadThread();
     } catch (e) {
@@ -1131,6 +1135,7 @@ Future<void> showProposeSongDialog(
     builder: (dialogContext) => _ProposeSongDialog(song: song),
   );
   if (submitted == null || !context.mounted) return;
+  final router = ref.read(appRouterProvider);
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(
@@ -1141,7 +1146,8 @@ Future<void> showProposeSongDialog(
       ),
       action: SnackBarAction(
         label: s.t('View', 'Zobacz'),
-        onPressed: () => unawaited(context.push(AppRoutes.feedback)),
+        onPressed: () =>
+            unawaited(router.push('${AppRoutes.feedback}?tab=proposals')),
       ),
     ),
   );
@@ -1224,6 +1230,10 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
     });
     try {
       final metadata = Map<String, Object?>.of(widget.song.metadata);
+      final notation =
+          widget.song.chordsNotation ??
+          ref.read(libraryControllerProvider).settings.chordsNotation;
+      metadata['chords_notation'] = notation.id;
       final note = _noteCtrl.text.trim();
       if (note.isNotEmpty) {
         metadata['submitter_note'] = note;

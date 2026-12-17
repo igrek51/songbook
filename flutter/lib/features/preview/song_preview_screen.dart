@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +14,7 @@ import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/debounced_saver.dart';
 import '../../core/storage/storage_providers.dart';
+import '../../core/storage/user_data_store.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../cast/cast_controller.dart';
@@ -27,6 +30,19 @@ import 'preview_panels.dart';
 import 'strumming_bar.dart';
 
 enum _DockedPanel { none, transpose, autoscroll, cast }
+
+class _BridgeLeaseCounts {
+  int wakeLock = 0;
+  int volumeIntercept = 0;
+  int mediaIntercept = 0;
+}
+
+final Expando<_BridgeLeaseCounts> _previewHardwareLeases =
+    Expando<_BridgeLeaseCounts>('previewHardwareLeases');
+
+_BridgeLeaseCounts _leaseCountsFor(PlatformBridge bridge) {
+  return _previewHardwareLeases[bridge] ??= _BridgeLeaseCounts();
+}
 
 /// Full Song Preview screen powered by `CustomPainter` + [LyricsPipeline],
 /// 5-state eye-focus autoscroll, docked Transpose/Autoscroll/SongCast panels,
@@ -55,11 +71,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   final LyricsCanvasController _canvasController = LyricsCanvasController();
   late final AutoscrollController _autoscrollController;
   late final LibraryController _libraryController;
+  late final UserDataStore _userDataStore;
   late final DebouncedSaver<double> _fontSizeSaver;
+  late final DebouncedSaver<({SongRef ref, double speed})> _speedSaver;
   final FocusNode _keyboardFocusNode = FocusNode();
   StreamSubscription<PlatformEvent>? _platformEventSub;
   PlatformBridge? _platformBridge;
   Timer? _hudTimer;
+  Future<void> _tweakWriteQueue = Future<void>.value();
 
   int _transposition = 0;
   int _selectedVersionIndex = 0;
@@ -71,15 +90,19 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   ArrangedLyricsResult? _lastPipelineResult;
   bool _presenterBroadcastedInitial = false;
   double _lastAppliedCastScrollStart = -1;
+  String? _lastCastSongId;
   bool _spectatorShowFullLyrics = false;
   String? _hudMessage;
   bool _autostartTriggered = false;
+  bool _userEditedTransposition = false;
+  bool _userEditedSpeed = false;
+  int _loadGeneration = 0;
   double? _liveFontSize;
   double? _lastSettingsFontSize;
   late AppSettings _latestSettings;
-  bool _appliedKeepScreenOn = false;
-  bool _appliedVolumeIntercept = false;
-  bool _appliedMediaIntercept = false;
+  bool _heldWakeLock = false;
+  bool _heldVolumeIntercept = false;
+  bool _heldMediaIntercept = false;
 
   SongRef get _songRef =>
       SongRef(songId: widget.songId, isCustom: widget.isCustom);
@@ -88,6 +111,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   void initState() {
     super.initState();
     _libraryController = ref.read(libraryControllerProvider.notifier);
+    _userDataStore = ref.read(userDataStoreProvider);
     final settings = ref.read(libraryControllerProvider).settings;
     _latestSettings = settings;
     _lastSettingsFontSize = settings.fontSize;
@@ -101,6 +125,26 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         await _libraryController.updateSettings(
           current.copyWith(fontSize: nextSize),
         );
+      },
+      onError: (_, _) {},
+    );
+    _speedSaver = DebouncedSaver<({SongRef ref, double speed})>(
+      delay: const Duration(milliseconds: 350),
+      onSave: (payload) async {
+        final current = mounted
+            ? ref.read(libraryControllerProvider).settings
+            : _latestSettings;
+        if ((current.autoscrollSpeed - payload.speed).abs() >= 1e-4) {
+          await _libraryController.updateSettings(
+            current.copyWith(autoscrollSpeed: payload.speed),
+          );
+        }
+        if (current.autoscrollIndividualSpeed) {
+          await _persistSongTweak(
+            songRef: payload.ref,
+            autoscrollSpeed: payload.speed,
+          );
+        }
       },
       onError: (_, _) {},
     );
@@ -123,17 +167,39 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       unawaited(_loadSongTweaks());
     }
     _attachPlatformHardware(settings);
-    if (settings.autoscrollAutostart && !widget.isCastLive) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_autostartTriggered) {
-          _autostartTriggered = true;
-          _autoscrollController.start();
-          final s = AppStrings.of(context);
-          _showHudMessage(
-            s.t('Autoscroll started', 'Autoprzewijanie uruchomione'),
-          );
-        }
-      });
+  }
+
+  @override
+  void didUpdateWidget(covariant SongPreviewScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.songId != widget.songId ||
+        oldWidget.isCustom != widget.isCustom ||
+        oldWidget.isCastLive != widget.isCastLive) {
+      unawaited(_speedSaver.flush());
+      _autoscrollController.stop();
+      _canvasController.resetScroll();
+      _transposition = 0;
+      _selectedVersionIndex = 0;
+      _uniqueChords = const [];
+      _detectedKeyLabel = null;
+      _lastPipelineResult = null;
+      _presenterBroadcastedInitial = false;
+      _lastAppliedCastScrollStart = -1;
+      _lastCastSongId = null;
+      _spectatorShowFullLyrics = false;
+      _autostartTriggered = false;
+      _userEditedTransposition = false;
+      _userEditedSpeed = false;
+      _loadGeneration++;
+      _activePanel = widget.isCastLive ? _DockedPanel.cast : _DockedPanel.none;
+      final settings = ref.read(libraryControllerProvider).settings;
+      _autoscrollController.setSpeed(
+        settings.autoscrollSpeed,
+        notifyPersistence: false,
+      );
+      if (!widget.isCastLive) {
+        unawaited(_loadSongTweaks());
+      }
     }
   }
 
@@ -171,6 +237,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final step = _resolvePlaylistStep(delta);
     if (step == null) return;
     _autoscrollController.stop();
+    unawaited(_platformEventSub?.cancel());
+    _platformEventSub = null;
     unawaited(
       ref.read(libraryControllerProvider.notifier).recordSongOpen(step.targetRef),
     );
@@ -195,72 +263,161 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final s = AppStrings.of(context);
     final wasRunning = _autoscrollController.isRunning;
     _autoscrollController.toggle();
-    _showHudMessage(
-      wasRunning
-          ? s.t('Autoscroll paused', 'Autoprzewijanie wstrzymane')
-          : s.t('Autoscroll started', 'Autoprzewijanie uruchomione'),
-    );
+    if (wasRunning) {
+      _showHudMessage(s.t('Autoscroll paused', 'Autoprzewijanie wstrzymane'));
+    } else if (_autoscrollController.isRunning) {
+      _showHudMessage(
+        s.t('Autoscroll started', 'Autoprzewijanie uruchomione'),
+      );
+    }
+  }
+
+  void _showAutoscrollActionHud(AutoscrollPhase prevPhase) {
+    final s = AppStrings.of(context);
+    final nextPhase = _autoscrollController.phase;
+    if (nextPhase == AutoscrollPhase.off) {
+      if (prevPhase != AutoscrollPhase.off) {
+        _showHudMessage(
+          s.t('Autoscroll paused', 'Autoprzewijanie wstrzymane'),
+        );
+      }
+    } else if (prevPhase == AutoscrollPhase.off ||
+        (prevPhase == AutoscrollPhase.waiting &&
+            nextPhase == AutoscrollPhase.scrolling)) {
+      _showHudMessage(
+        s.t('Autoscroll started', 'Autoprzewijanie uruchomione'),
+      );
+    } else if (nextPhase == AutoscrollPhase.scrolling ||
+        nextPhase == AutoscrollPhase.ending) {
+      _showHudMessage(
+        s.t(
+          'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
+          'Prędkość: ${_autoscrollController.speed.toStringAsFixed(2)}',
+        ),
+      );
+    }
+  }
+
+  void _scrollManuallyByLines(double lines) {
+    final lineHeight = _canvasController.lineHeightPx;
+    if (lineHeight <= 0) return;
+    final beforeY = _canvasController.scrollY;
+    _canvasController.scrollByPixels(dy: lineHeight * lines);
+    final actualDy = _canvasController.scrollY - beforeY;
+    if (actualDy.abs() > 0.01) {
+      if (_autoscrollController.isRunning) {
+        _autoscrollController.onManualScroll(actualDy / lineHeight);
+      }
+      _broadcastPresenterScroll();
+    }
   }
 
   void _attachPlatformHardware(AppSettings settings) {
     final bridge = ref.read(platformBridgeProvider);
     _platformBridge = bridge;
-    _syncPlatformHardware(settings, force: true);
+    _syncPlatformHardware(settings);
     _platformEventSub = bridge.events.listen(_handlePlatformEvent);
   }
 
-  void _syncPlatformHardware(AppSettings settings, {bool force = false}) {
+  void _syncPlatformHardware(AppSettings settings) {
     final bridge = _platformBridge;
     if (bridge == null) return;
+    final counts = _leaseCountsFor(bridge);
+
     final wantWake = settings.keepScreenOn;
+    if (wantWake != _heldWakeLock) {
+      _heldWakeLock = wantWake;
+      if (wantWake) {
+        counts.wakeLock++;
+        if (counts.wakeLock == 1) {
+          unawaited(bridge.setWakeLock(true));
+        }
+      } else {
+        counts.wakeLock = math.max(0, counts.wakeLock - 1);
+        if (counts.wakeLock == 0) {
+          unawaited(bridge.setWakeLock(false));
+        }
+      }
+    }
+
     final wantVol = settings.autoscrollSpeedVolumeKeys;
+    if (wantVol != _heldVolumeIntercept) {
+      _heldVolumeIntercept = wantVol;
+      if (wantVol) {
+        counts.volumeIntercept++;
+        if (counts.volumeIntercept == 1) {
+          unawaited(bridge.setVolumeKeyIntercept(true));
+        }
+      } else {
+        counts.volumeIntercept = math.max(0, counts.volumeIntercept - 1);
+        if (counts.volumeIntercept == 0) {
+          unawaited(bridge.setVolumeKeyIntercept(false));
+        }
+      }
+    }
+
     final wantMedia =
         settings.mediaButtonBehaviour != MediaButtonBehaviour.doNothing;
+    if (wantMedia != _heldMediaIntercept) {
+      _heldMediaIntercept = wantMedia;
+      if (wantMedia) {
+        counts.mediaIntercept++;
+        if (counts.mediaIntercept == 1) {
+          unawaited(bridge.setMediaButtonIntercept(true));
+        }
+      } else {
+        counts.mediaIntercept = math.max(0, counts.mediaIntercept - 1);
+        if (counts.mediaIntercept == 0) {
+          unawaited(bridge.setMediaButtonIntercept(false));
+        }
+      }
+    }
+  }
 
-    if (force || wantWake != _appliedKeepScreenOn) {
-      _appliedKeepScreenOn = wantWake;
-      if (wantWake || !force) {
-        unawaited(bridge.setWakeLock(wantWake));
+  void _releasePlatformHardware() {
+    final bridge = _platformBridge;
+    if (bridge == null) return;
+    final counts = _leaseCountsFor(bridge);
+    if (_heldWakeLock) {
+      _heldWakeLock = false;
+      counts.wakeLock = math.max(0, counts.wakeLock - 1);
+      if (counts.wakeLock == 0) {
+        unawaited(bridge.setWakeLock(false));
       }
     }
-    if (force || wantVol != _appliedVolumeIntercept) {
-      _appliedVolumeIntercept = wantVol;
-      if (wantVol || !force) {
-        unawaited(bridge.setVolumeKeyIntercept(wantVol));
+    if (_heldVolumeIntercept) {
+      _heldVolumeIntercept = false;
+      counts.volumeIntercept = math.max(0, counts.volumeIntercept - 1);
+      if (counts.volumeIntercept == 0) {
+        unawaited(bridge.setVolumeKeyIntercept(false));
       }
     }
-    if (force || wantMedia != _appliedMediaIntercept) {
-      _appliedMediaIntercept = wantMedia;
-      if (wantMedia || !force) {
-        unawaited(bridge.setMediaButtonIntercept(wantMedia));
+    if (_heldMediaIntercept) {
+      _heldMediaIntercept = false;
+      counts.mediaIntercept = math.max(0, counts.mediaIntercept - 1);
+      if (counts.mediaIntercept == 0) {
+        unawaited(bridge.setMediaButtonIntercept(false));
       }
     }
   }
 
   void _handlePlatformEvent(PlatformEvent event) {
     if (!mounted) return;
-    final s = AppStrings.of(context);
     final settings = ref.read(libraryControllerProvider).settings;
     switch (event.type) {
       case PlatformEventType.volumeUp:
         if (settings.autoscrollSpeedVolumeKeys) {
-          _autoscrollController.onVolumeUp();
-          _showHudMessage(
-            s.t(
-              'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
-              'Prędkość: ${_autoscrollController.speed.toStringAsFixed(2)}',
-            ),
-          );
+          final prevPhase = _autoscrollController.phase;
+          if (_autoscrollController.onVolumeUp()) {
+            _showAutoscrollActionHud(prevPhase);
+          }
         }
       case PlatformEventType.volumeDown:
         if (settings.autoscrollSpeedVolumeKeys) {
-          _autoscrollController.onVolumeDown();
-          _showHudMessage(
-            s.t(
-              'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
-              'Prędkość: ${_autoscrollController.speed.toStringAsFixed(2)}',
-            ),
-          );
+          final prevPhase = _autoscrollController.phase;
+          if (_autoscrollController.onVolumeDown()) {
+            _showAutoscrollActionHud(prevPhase);
+          }
         }
       case PlatformEventType.mediaPlayPause:
         _handleMediaButtonPress(settings.mediaButtonBehaviour);
@@ -274,6 +431,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             _openPlaylistSongStep(-1);
           } else {
             _canvasController.resetScroll();
+            _broadcastPresenterScroll();
           }
         }
       case PlatformEventType.deepLink:
@@ -291,15 +449,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         if (_autoscrollController.isRunning) {
           _toggleAutoscrollWithHud();
         } else {
-          _canvasController.scrollByPixels(
-            dy: _canvasController.lineHeightPx * 6,
-          );
+          _scrollManuallyByLines(6);
         }
       case MediaButtonBehaviour.scrollDownNextSong:
         if (_canvasController.canScrollDown) {
-          _canvasController.scrollByPixels(
-            dy: _canvasController.lineHeightPx * 6,
-          );
+          _scrollManuallyByLines(6);
         } else {
           _openNextPlaylistSong();
         }
@@ -357,18 +511,25 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   }
 
   Future<void> _loadSongTweaks() async {
-    final userStore = ref.read(userDataStoreProvider);
+    final gen = ++_loadGeneration;
+    final targetRef = _songRef;
+    final tweak = await _userDataStore.getTweak(targetRef);
+    if (!mounted || gen != _loadGeneration) return;
+
     final library = ref.read(libraryControllerProvider);
     final settings = library.settings;
-    final tweak = await userStore.getTweak(_songRef);
-    if (!mounted) return;
-
     var appliedCustomSpeed = false;
+    var restoredTransposition = false;
     if (tweak != null) {
-      if (settings.restoreTransposition && tweak.transposition != 0) {
-        setState(() => _transposition = tweak.transposition);
+      if (!_userEditedTransposition &&
+          settings.restoreTransposition &&
+          tweak.transposition != 0) {
+        final normalized = tweak.transposition.remainder(12);
+        setState(() => _transposition = normalized);
+        restoredTransposition = true;
       }
-      if (settings.autoscrollIndividualSpeed &&
+      if (!_userEditedSpeed &&
+          settings.autoscrollIndividualSpeed &&
           tweak.autoscrollSpeed != null) {
         _autoscrollController.setSpeed(
           tweak.autoscrollSpeed!,
@@ -377,8 +538,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         appliedCustomSpeed = true;
       }
     }
-    if (!appliedCustomSpeed) {
-      final item = library.resolveRef(_songRef);
+    if (!_userEditedSpeed && !appliedCustomSpeed) {
+      final item = library.resolveRef(targetRef);
       final metaSpeed =
           item?.publicSong?.defaultVersion?.scrollSpeed ??
           item?.customSong?.scrollSpeed;
@@ -386,36 +547,65 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         _autoscrollController.setSpeed(metaSpeed, notifyPersistence: false);
       }
     }
-  }
 
-  void _handleAutoscrollSpeedChanged(double speed) {
-    final settings = ref.read(libraryControllerProvider).settings;
-    unawaited(
-      ref
-          .read(libraryControllerProvider.notifier)
-          .updateSettings(settings.copyWith(autoscrollSpeed: speed)),
-    );
-    if (settings.autoscrollIndividualSpeed) {
-      unawaited(_persistSongTweak(autoscrollSpeed: speed));
+    if (restoredTransposition) {
+      final cast = ref.read(castControllerProvider);
+      if (cast.isPresenter) {
+        unawaited(
+          ref
+              .read(castControllerProvider.notifier)
+              .broadcastTransposition(_transposition),
+        );
+      }
+    }
+
+    if (settings.autoscrollAutostart &&
+        !widget.isCastLive &&
+        !_autostartTriggered) {
+      _autostartTriggered = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || gen != _loadGeneration) return;
+        _autoscrollController.start();
+        if (_autoscrollController.isRunning) {
+          final s = AppStrings.of(context);
+          _showHudMessage(
+            s.t('Autoscroll started', 'Autoprzewijanie uruchomione'),
+          );
+        }
+      });
     }
   }
 
+  void _handleAutoscrollSpeedChanged(double speed) {
+    _userEditedSpeed = true;
+    _speedSaver.schedule((ref: _songRef, speed: speed));
+  }
+
   Future<void> _persistSongTweak({
+    SongRef? songRef,
     int? transposition,
     double? autoscrollSpeed,
-  }) async {
-    final userStore = ref.read(userDataStoreProvider);
-    final existing = await userStore.getTweak(_songRef);
-    await userStore.upsertTweak(
-      SongTweak(
-        songRef: _songRef,
-        transposition: transposition ?? existing?.transposition ?? _transposition,
-        autoscrollSpeed: autoscrollSpeed ?? existing?.autoscrollSpeed,
-      ),
-    );
+  }) {
+    final targetRef = songRef ?? _songRef;
+    final fallbackTransposition = _transposition;
+    final next = _tweakWriteQueue.then((_) async {
+      final existing = await _userDataStore.getTweak(targetRef);
+      await _userDataStore.upsertTweak(
+        SongTweak(
+          songRef: targetRef,
+          transposition:
+              transposition ?? existing?.transposition ?? fallbackTransposition,
+          autoscrollSpeed: autoscrollSpeed ?? existing?.autoscrollSpeed,
+        ),
+      );
+      await _libraryController.recordTweakUpdated(targetRef);
+    });
+    _tweakWriteQueue = next.catchError((Object _) {});
+    return next;
   }
 
   void _applyTransposition(int next, {bool showHud = true}) {
+    _userEditedTransposition = true;
     final normalized = next.remainder(12);
     setState(() => _transposition = normalized);
     if (showHud) {
@@ -493,14 +683,50 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         .pickRandomSong(exclude: exclude);
     if (picked == null) return;
     _autoscrollController.stop();
+    unawaited(_platformEventSub?.cancel());
+    _platformEventSub = null;
     unawaited(
       ref.read(libraryControllerProvider.notifier).recordSongOpen(picked.ref),
     );
     context.pushReplacement(songPreviewPath(picked.ref));
   }
 
+  void _adjustAutoscrollFromArrowKey({required bool faster}) {
+    final prevPhase = _autoscrollController.phase;
+    if (faster) {
+      switch (prevPhase) {
+        case AutoscrollPhase.waiting:
+          _autoscrollController.skipInitialPause();
+        case AutoscrollPhase.scrolling:
+        case AutoscrollPhase.ending:
+          _autoscrollController.addSpeed(
+            AutoscrollController.volumeBtnsSpeedStep,
+          );
+        case AutoscrollPhase.nextSongCountdown:
+        case AutoscrollPhase.off:
+          break;
+      }
+    } else {
+      switch (prevPhase) {
+        case AutoscrollPhase.waiting:
+        case AutoscrollPhase.nextSongCountdown:
+          _autoscrollController.stop();
+        case AutoscrollPhase.scrolling:
+        case AutoscrollPhase.ending:
+          _autoscrollController.addSpeed(
+            -AutoscrollController.volumeBtnsSpeedStep,
+          );
+        case AutoscrollPhase.off:
+          break;
+      }
+    }
+    _showAutoscrollActionHud(prevPhase);
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final isKeyDown = event is KeyDownEvent;
+    final isKeyRepeat = event is KeyRepeatEvent;
+    if (!isKeyDown && !isKeyRepeat) return KeyEventResult.ignored;
     final primary = FocusManager.instance.primaryFocus?.context;
     if (primary != null &&
         (primary.widget is EditableText ||
@@ -509,56 +735,37 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     }
     final key = event.logicalKey;
 
-    if (key == LogicalKeyboardKey.space ||
-        key == LogicalKeyboardKey.select ||
-        key == LogicalKeyboardKey.gameButtonA) {
-      _toggleAutoscrollWithHud();
-      return KeyEventResult.handled;
-    }
     if (key == LogicalKeyboardKey.arrowDown) {
       if (_autoscrollController.isRunning) {
-        final s = AppStrings.of(context);
-        _autoscrollController.onVolumeUp();
-        _showHudMessage(
-          s.t(
-            'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
-            'Prędkość: ${_autoscrollController.speed.toStringAsFixed(2)}',
-          ),
-        );
+        _adjustAutoscrollFromArrowKey(faster: true);
       } else {
-        _canvasController.scrollByPixels(
-          dy: _canvasController.lineHeightPx * 3,
-        );
+        _scrollManuallyByLines(3);
       }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
       if (_autoscrollController.isRunning) {
-        final s = AppStrings.of(context);
-        _autoscrollController.onVolumeDown();
-        _showHudMessage(
-          s.t(
-            'Speed: ${_autoscrollController.speed.toStringAsFixed(2)}',
-            'Prędkość: ${_autoscrollController.speed.toStringAsFixed(2)}',
-          ),
-        );
+        _adjustAutoscrollFromArrowKey(faster: false);
       } else {
-        _canvasController.scrollByPixels(
-          dy: -_canvasController.lineHeightPx * 3,
-        );
+        _scrollManuallyByLines(-3);
       }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.pageDown) {
-      _canvasController.scrollByPixels(
-        dy: _canvasController.lineHeightPx * 10,
-      );
+      _scrollManuallyByLines(10);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.pageUp) {
-      _canvasController.scrollByPixels(
-        dy: -_canvasController.lineHeightPx * 10,
-      );
+      _scrollManuallyByLines(-10);
+      return KeyEventResult.handled;
+    }
+
+    if (!isKeyDown) return KeyEventResult.ignored;
+
+    if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.gameButtonA) {
+      _toggleAutoscrollWithHud();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.equal ||
@@ -606,15 +813,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   void dispose() {
     _hudTimer?.cancel();
     unawaited(_platformEventSub?.cancel());
-    final bridge = _platformBridge;
-    if (bridge != null) {
-      unawaited(bridge.setWakeLock(false));
-      unawaited(bridge.setVolumeKeyIntercept(false));
-      unawaited(bridge.setMediaButtonIntercept(false));
-    }
+    _platformEventSub = null;
+    _releasePlatformHardware();
     _autoscrollController.removeListener(_syncEyeFocusToCanvas);
     _canvasController.removeListener(_onCanvasChanged);
     unawaited(_fontSizeSaver.dispose(flushPending: true));
+    unawaited(_speedSaver.dispose(flushPending: true));
     _autoscrollController.dispose();
     _canvasController.dispose();
     _keyboardFocusNode.dispose();
@@ -646,6 +850,35 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final SongListItem? resolvedItem;
     if (widget.isCastLive) {
       final castSong = cast.session?.song;
+      final currentCastSongId = castSong?.id;
+      if (currentCastSongId != _lastCastSongId) {
+        final hadPreviousSong = _lastCastSongId != null;
+        _lastCastSongId = currentCastSongId;
+        final nextTransposition =
+            (cast.isSpectator &&
+                cast.followTransposition &&
+                cast.session?.songTransposition != null)
+            ? cast.session!.songTransposition!.remainder(12)
+            : 0;
+        _lastAppliedCastScrollStart = -1;
+        if (hadPreviousSong ||
+            nextTransposition != _transposition ||
+            _spectatorShowFullLyrics ||
+            _autoscrollController.isRunning) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            _autoscrollController.stop();
+            _canvasController.resetScroll();
+            if (_transposition != nextTransposition ||
+                _spectatorShowFullLyrics) {
+              setState(() {
+                _transposition = nextTransposition;
+                _spectatorShowFullLyrics = false;
+              });
+            }
+          });
+        }
+      }
       resolvedItem = castSong == null
           ? null
           : SongListItem.fromCustom(
@@ -654,16 +887,15 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       // Spectator auto-follows presenter transposition & scroll when enabled.
       if (cast.isSpectator &&
           cast.followTransposition &&
-          cast.session?.songTransposition != null &&
-          cast.session!.songTransposition != _transposition) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            setState(
-              () => _transposition =
-                  cast.session!.songTransposition!.remainder(12),
-            );
-          }
-        });
+          cast.session?.songTransposition != null) {
+        final target = cast.session!.songTransposition!.remainder(12);
+        if (target != _transposition) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _transposition != target) {
+              setState(() => _transposition = target);
+            }
+          });
+        }
       }
       final remoteScroll = cast.session?.scroll;
       if (cast.isSpectator &&
@@ -1234,19 +1466,22 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                 final unique = result.uniqueChordNames.toList(
                                   growable: false,
                                 );
+                                final keyNote = settings.forceSharpNotes
+                                    ? convertToSharp(
+                                        result.detectedKey.baseMajorNote,
+                                        settings.chordsNotation,
+                                      )
+                                    : result.detectedKey.baseMajorNote;
                                 final key = unique.isEmpty
                                     ? null
                                     : ChordNames.formatNoteName(
                                         settings.chordsNotation,
-                                        result.detectedKey.baseMajorNote,
+                                        keyNote,
                                         minor: false,
                                       );
                                 if (!mounted) return;
                                 if (_detectedKeyLabel != key ||
-                                    _uniqueChords.length != unique.length ||
-                                    (_uniqueChords.isNotEmpty &&
-                                        unique.isNotEmpty &&
-                                        _uniqueChords.first != unique.first)) {
+                                    !listEquals(_uniqueChords, unique)) {
                                   setState(() {
                                     _uniqueChords = unique;
                                     _detectedKeyLabel = key;
