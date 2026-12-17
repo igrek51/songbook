@@ -13,6 +13,7 @@ import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/preview/lyrics_canvas.dart';
+import 'package:songbook/features/preview/preview_panels.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
 class _NoopSeedLoader extends CatalogSeedLoader {
@@ -208,9 +209,26 @@ void main() {
       await tester.tap(find.byTooltip('Quick settings'));
       await tester.pumpAndSettle();
       expect(find.text('Quick Settings'), findsOneWidget);
+      expect(find.byType(ChordsDisplayStylePreview), findsOneWidget);
+      expect(
+        tester
+            .widget<ChordsDisplayStylePreview>(
+              find.byType(ChordsDisplayStylePreview),
+            )
+            .rawContent,
+        kExampleSongSnippet,
+      );
 
       await tester.tap(find.widgetWithText(ChoiceChip, 'Inline'));
       await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChordsDisplayStylePreview>(
+              find.byType(ChordsDisplayStylePreview),
+            )
+            .displayStyle,
+        ChordsDisplayStyle.chordsInline,
+      );
       expect(
         (await userStore.getSettings()).chordsDisplayStyle,
         ChordsDisplayStyle.chordsInline,

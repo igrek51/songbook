@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -159,6 +158,7 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   Timer? _debounce;
   SongSearchFilter _filter = const SongSearchFilter();
   bool _initialFocusChecked = false;
+  bool _focusScheduled = false;
 
   @override
   void dispose() {
@@ -169,10 +169,22 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
   }
 
   void _requestSearchFocus() {
+    if (_focusScheduled) return;
+    _focusScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _focusScheduled = false;
       if (!mounted) return;
-      _searchFocusNode.requestFocus();
-      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+      // Never call raw `TextInput.show` directly: on Flutter Web, invoking
+      // `TextInput.show` before `EditableText` sends `TextInput.setClient`
+      // leaves `HybridTextEditing.isEditing` stuck `true` with no active DOM
+      // input element. Always go through FocusNode / EditableTextState.
+      if (_searchFocusNode.hasFocus) {
+        final editable = _searchFocusNode.context
+            ?.findAncestorStateOfType<EditableTextState>();
+        editable?.requestKeyboard();
+      } else {
+        _searchFocusNode.requestFocus();
+      }
     });
   }
 
@@ -398,11 +410,6 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                         ),
                         onTap: () {
                           _searchFocusNode.unfocus();
-                          unawaited(
-                            SystemChannels.textInput.invokeMethod<void>(
-                              'TextInput.hide',
-                            ),
-                          );
                           ref
                               .read(selectedArtistProvider.notifier)
                               .select(group.name);

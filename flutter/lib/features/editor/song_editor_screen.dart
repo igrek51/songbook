@@ -1470,8 +1470,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
               decoration: InputDecoration(
                 hintText: s.t(
-                  'Write lyrics with inline chords, e.g.:\n[G]Every breath you take\n[Em]Every move you make',
-                  'Wpisz tekst z chwytami w nawiasach, np.:\n[G]Every breath you take\n[Em]Every move you make',
+                  'Write lyrics with inline chords, e.g.:\n$kExampleSongSnippet',
+                  'Wpisz tekst z chwytami w nawiasach, np.:\n$kExampleSongSnippet',
                 ),
                 border: InputBorder.none,
               ),

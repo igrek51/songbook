@@ -94,7 +94,7 @@ class SongListTile extends ConsumerWidget {
       leading: leading ??
           Icon(
             item.isCustom ? Icons.edit_note : Icons.music_note_outlined,
-            color: item.isCustom ? colorScheme.tertiary : colorScheme.primary,
+            color: colorScheme.primary,
           ),
       title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: _buildSubtitle(context),
@@ -260,6 +260,41 @@ Future<void> showLanguageFilterSheet(
   );
 }
 
+Future<CustomSong> savePersonalCopyAndNotify(
+  BuildContext context,
+  WidgetRef ref,
+  Song song,
+) async {
+  final copied = await ref
+      .read(libraryControllerProvider.notifier)
+      .copyPublicSongToCustom(song);
+  if (context.mounted) {
+    final s = AppStrings.of(context);
+    final router = GoRouter.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.t(
+            'Saved "${song.title}" to My Songs',
+            'Zapisano "${song.title}" we Własnych',
+          ),
+        ),
+        action: SnackBarAction(
+          label: s.t('Edit', 'Edytuj'),
+          onPressed: () {
+            unawaited(
+              router.push(
+                '${AppRoutes.editor}/${Uri.encodeComponent(copied.id)}',
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+  return copied;
+}
+
 Future<void> showSongContextMenu(
   BuildContext context,
   WidgetRef ref,
@@ -343,22 +378,11 @@ Future<void> showSongContextMenu(
                 ),
                 onTap: () async {
                   Navigator.of(sheetContext).pop();
-                  await ref
-                      .read(libraryControllerProvider.notifier)
-                      .copyPublicSongToCustom(item.publicSong!);
-                  if (context.mounted) {
-                    final ctxStrings = AppStrings.of(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          ctxStrings.t(
-                            'Saved "${item.title}" to My Songs',
-                            'Zapisano "${item.title}" we Własnych',
-                          ),
-                        ),
-                      ),
-                    );
-                  }
+                  await savePersonalCopyAndNotify(
+                    context,
+                    ref,
+                    item.publicSong!,
+                  );
                 },
               ),
             ListTile(

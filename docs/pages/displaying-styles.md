@@ -7,42 +7,42 @@ You can choose how you want to display the chords in settings.
 
 Given the following text file
 ```
-[C]Twinkle, twinkle, [F]little [C]star
-[F]How I [C]wonder [G7]what you [C]are.
+Oh can't you [C]see, you belong to [G]me
+How my poor heart [A]aches, with every step you [D]take
 ```
 
 you can choose how to present the chords on a song preview:
 
 - **Chords inline (among the words)** (as original text, but chords are bold with a color accent)
     ```
-    C Twinkle, twinkle, F little C star
-    F How I C wonder G7 what you C are.
+    Oh can't you C see, you belong to G me
+    How my poor heart A aches, with every step you D take
     ```
 
 - **Chords above the lyrics (on a separate line)**
     ```
-    C                F      C
-    Twinkle, twinkle little star.
-    F     C      G7       C
-    How I wonder what you are.
+                 C                  G
+    Oh can't you see, you belong to me
+                      A                         D
+    How my poor heart aches, with every step you take
     ```
 
 - **Chords aligned to right (at the end of line)**
     ```
-    Twinkle, twinkle, little star         C F C
-    How I wonder what you are.         F C G7 C
+    Oh can't you see, you belong to me                       C G
+    How my poor heart aches, with every step you take        A D
     ```
 
 - **Lyrics alone (chords hidden)**
     ```
-    Twinkle, twinkle, little star
-    How I wonder what you are.
+    Oh can't you see, you belong to me
+    How my poor heart aches, with every step you take
     ```
 
 - **Chords alone (lyrics hidden)**
     ```
-    C F C
-    F C G7 C
+    C G
+    A D
     ```
 
 !!! info "Remember"

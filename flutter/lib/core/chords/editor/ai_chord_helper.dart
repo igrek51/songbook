@@ -41,7 +41,8 @@ abstract final class AiChordHelper {
       ..writeln(
         '1. Put every chord inline in square brackets RIGHT BEFORE the syllable where the chord changes, e.g.:',
       )
-      ..writeln('   [G]Every breath you take, [Em]every move you make')
+      ..writeln("   Oh can't you [C]see, you belong to [G]me")
+      ..writeln('   How my poor heart [A]aches, with every step you [D]take')
       ..writeln(
         '   NEVER put chords on separate lines above the lyrics (they break on narrow screens).',
       )

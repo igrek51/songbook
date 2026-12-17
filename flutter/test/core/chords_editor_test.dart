@@ -306,7 +306,7 @@ void main() {
       );
       expect(prompt, contains('Every Breath You Take'));
       expect(prompt, contains('The Police'));
-      expect(prompt, contains('[G]Every breath you take'));
+      expect(prompt, contains("Oh can't you [C]see, you belong to [G]me"));
 
       final res = AiChordHelper.sanitizeAndValidate(
         '```text\n[G]Every breath you take [Em][C]\n```',

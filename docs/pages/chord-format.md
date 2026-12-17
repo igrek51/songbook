@@ -12,13 +12,14 @@ Only chords get brackets; everything else is plain lyrics.
 ### 1. Mark chords with square brackets
 
 ```
-[C]So, so you think you can [D]tell
+Oh can't you [C]see, you belong to [G]me
 ```
 
 ### 2. Place chords inline with lyrics, right before the word (or syllable) they accent
 
 ```
-Never gonna [G]give you [A]up
+Oh can't you [C]see, you belong to [G]me
+How my poor heart [A]aches, with every step you [D]take
 ```
 
 The chord goes **immediately before** the word where the strum or accent falls.
@@ -30,14 +31,17 @@ This is the only rule that matters. Everything else follows from it.
 If you have a source that looks like this:
 
 ```
-       Am                      F
-When I find myself in times of trouble
+             C                  G
+Oh can't you see, you belong to me
+                  A                         D
+How my poor heart aches, with every step you take
 ```
 
 you must **merge** the chords into the lyrics at their column positions:
 
 ```
-When I [Am]find myself in times of [F]trouble
+Oh can't you [C]see, you belong to [G]me
+How my poor heart [A]aches, with every step you [D]take
 ```
 
 Songbook can render chords above the lyrics at display time -
@@ -105,8 +109,10 @@ to clean up spacing and catch invalid chords.
 If you have a tab written as two rows:
 
 ```
-       Am                      F
-When I find myself in times of trouble
+             C                  G
+Oh can't you see, you belong to me
+                  A                         D
+How my poor heart aches, with every step you take
 ```
 
 Take each chord from the upper line and insert it **at its column position**
@@ -114,11 +120,12 @@ into the text line below. If a chord lands in the middle of a word, split
 that word at the closest syllable boundary:
 
 ```
-When I [Am]find myself in times of [F]trouble
+Oh can't you [C]see, you belong to [G]me
+How my poor heart [A]aches, with every step you [D]take
 ```
 
-(Am aligns with the `f` in "find" -- placed right before the word.
-F aligns with the `t` in "trouble" -- also right before the word.)
+(`C` aligns with the `s` in "see", `G` with the `m` in "me", `A` with the `a` in "aches",
+and `D` with the `t` in "take" -- each placed right before the word.)
 
 ## Valid chords
 
@@ -135,23 +142,8 @@ Valid examples: `C`, `G#`, `A7`, `F#maj7`, `Em`, `Bb`, `C#m`
 ## Example
 
 ```
-[C]Twinkle, twinkle, [F]little [C]star
-[F]How I [C]wonder [G7]what you [C]are.
-
-[C]Up a[F]bove the [C]world so [G7]high
-[C]Like a [F]diamond [G7]in the [C]sky.
-
-[C]Twinkle, twinkle, [F]little [C]star
-[F]How I [C]wonder [G7]what you [C]are.
-```
-
-```
-Never gonna [G]give you [A]up
-Never gonna [G]let you [A]down
-Never gonna [D]run around and [F#]desert [Bm]you
-Never gonna [G]make you [A]cry
-Never gonna [G]say good[A]bye
-Never gonna [G]tell [A]a lie and [F#]hurt [Bm]you
+Oh can't you [C]see, you belong to [G]me
+How my poor heart [A]aches, with every step you [D]take
 ```
 
 ## Comments
@@ -199,42 +191,42 @@ render them in multiple visual styles at display time.
 Given the following source file:
 
 ```
-[C]Twinkle, twinkle, [F]little [C]star
-[F]How I [C]wonder [G7]what you [C]are.
+Oh can't you [C]see, you belong to [G]me
+How my poor heart [A]aches, with every step you [D]take
 ```
 
 You can choose how to present the chords:
 
 - **Chords inline (among the words)** -- chords are bold with a color accent
     ```
-    C Twinkle, twinkle, F little C star
-    F How I C wonder G7 what you C are.
+    Oh can't you C see, you belong to G me
+    How my poor heart A aches, with every step you D take
     ```
 
 - **Chords above the lyrics (on a separate line)**
     ```
-    C                F      C
-    Twinkle, twinkle little star.
-    F     C      G7       C
-    How I wonder what you are.
+                 C                  G
+    Oh can't you see, you belong to me
+                      A                         D
+    How my poor heart aches, with every step you take
     ```
 
 - **Chords aligned to the right (at the end of line)**
     ```
-    Twinkle, twinkle, little star         C F C
-    How I wonder what you are.         F C G7 C
+    Oh can't you see, you belong to me                       C G
+    How my poor heart aches, with every step you take        A D
     ```
 
 - **Lyrics alone (chords hidden)**
     ```
-    Twinkle, twinkle, little star
-    How I wonder what you are.
+    Oh can't you see, you belong to me
+    How my poor heart aches, with every step you take
     ```
 
 - **Chords alone (lyrics hidden)**
     ```
-    C F C
-    F C G7 C
+    C G
+    A D
     ```
 
 See [Displaying Styles](./displaying-styles.md) for more details.

@@ -9,6 +9,13 @@ import '../../l10n/app_strings.dart';
 import '../catalog/library_controller.dart';
 import 'autoscroll_controller.dart';
 import 'chord_diagrams_screen.dart';
+import 'lyrics_canvas.dart';
+
+/// Primary "Every Breath You Take" example snippet used across Settings,
+/// Quick Settings, the Chord Format Guide, and documentation.
+const String kExampleSongSnippet =
+    "Oh can't you [C]see, you belong to [G]me\n"
+    'How my poor heart [A]aches, with every step you [D]take';
 
 String displayStyleLabel(ChordsDisplayStyle style, [AppStrings? strings]) {
   final s = strings ?? const AppStrings(Locale('en'));
@@ -419,6 +426,13 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
               ),
           ],
         ),
+        const SizedBox(height: 10),
+        ChordsDisplayStylePreview(
+          displayStyle: settings.chordsDisplayStyle,
+          targetNotation: settings.chordsNotation,
+          fontFamily: settings.fontFamily,
+          forceSharps: settings.forceSharpNotes,
+        ),
         const SizedBox(height: 16),
         Text(
           s.t('Instrument', 'Instrument'),
@@ -587,6 +601,94 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Live preview box rendering [kExampleSongSnippet] (or custom [rawContent])
+/// with the selected [displayStyle], [targetNotation], and [fontFamily].
+class ChordsDisplayStylePreview extends StatefulWidget {
+  const ChordsDisplayStylePreview({
+    super.key,
+    required this.displayStyle,
+    this.targetNotation = ChordsNotation.english,
+    this.fontFamily = FontFamilyPreference.sans,
+    this.fontSize = 14.5,
+    this.forceSharps = false,
+    this.rawContent = kExampleSongSnippet,
+    this.height = 136,
+    this.interactive = false,
+  });
+
+  final ChordsDisplayStyle displayStyle;
+  final ChordsNotation targetNotation;
+  final FontFamilyPreference fontFamily;
+  final double fontSize;
+  final bool forceSharps;
+  final String rawContent;
+  final double height;
+  final bool interactive;
+
+  @override
+  State<ChordsDisplayStylePreview> createState() =>
+      _ChordsDisplayStylePreviewState();
+}
+
+class _ChordsDisplayStylePreviewState extends State<ChordsDisplayStylePreview> {
+  final LyricsCanvasController _controller = LyricsCanvasController();
+
+  @override
+  void didUpdateWidget(covariant ChordsDisplayStylePreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.displayStyle != widget.displayStyle ||
+        oldWidget.rawContent != widget.rawContent ||
+        oldWidget.fontFamily != widget.fontFamily ||
+        oldWidget.fontSize != widget.fontSize) {
+      _controller.resetScroll();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final canvasBg = isDark
+        ? (theme.scaffoldBackgroundColor == Colors.black
+              ? Colors.black
+              : const Color(0xFF141518))
+        : theme.scaffoldBackgroundColor;
+
+    final canvas = LyricsCanvasWidget(
+      controller: _controller,
+      rawContent: widget.rawContent,
+      sourceNotation: ChordsNotation.english,
+      targetNotation: widget.targetNotation,
+      displayStyle: widget.displayStyle,
+      fontFamily: widget.fontFamily,
+      fontSize: widget.fontSize,
+      transposition: 0,
+      forceSharps: widget.forceSharps,
+      horizontalScroll: false,
+      showEyeFocus: false,
+    );
+
+    return Container(
+      height: widget.height,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: canvasBg,
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: widget.interactive ? canvas : IgnorePointer(child: canvas),
     );
   }
 }

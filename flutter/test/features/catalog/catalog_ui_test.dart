@@ -214,17 +214,27 @@ void main() {
     (tester) async {
       await _pumpCatalogApp(tester, initialLocation: AppRoutes.top);
 
-      // Switch to Search tab -> TextField automatically receives focus.
+      // Record raw TextInput channel messages on the very first switch to Search.
+      tester.testTextInput.log.clear();
+
+      // Switch to Search tab -> TextField automatically receives focus and opens TextInputConnection in valid order.
       await tester.tap(find.text('Search'));
       await tester.pumpAndSettle();
+
+      final methods = tester.testTextInput.log.map((c) => c.method).toList();
+      final setClientIdx = methods.indexOf('TextInput.setClient');
+      final showIdx = methods.indexOf('TextInput.show');
+      expect(setClientIdx, greaterThanOrEqualTo(0));
+      expect(showIdx, greaterThan(setClientIdx));
 
       final searchField = tester.widget<TextField>(find.byType(TextField));
       expect(searchField.focusNode?.hasFocus, isTrue);
 
-      // Type artist query -> lists matching Artist row with people icon and count.
-      await tester.enterText(find.byType(TextField), 'Pink');
+      // Typing immediately into the active TextInput connection (without tapping TextField) works on first open!
+      tester.testTextInput.enterText('Pink');
       await tester.pump(const Duration(milliseconds: 250));
       await tester.pumpAndSettle();
+      expect(searchField.controller?.text, 'Pink');
 
       expect(find.text('1 artist · 1 song'), findsOneWidget);
       final searchList = find.byKey(const PageStorageKey<String>('tab_search_list'));
@@ -296,6 +306,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add to favourites'));
     await tester.pumpAndSettle();
+
+    // Save a personal copy -> SnackBar offers an Edit action that opens the editor directly.
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save a personal copy'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved "Wish You Were Here" to My Songs'), findsOneWidget);
+    expect(find.widgetWithText(SnackBarAction, 'Edit'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(SnackBarAction, 'Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Song'), findsOneWidget);
+    expect(find.text('Wish You Were Here'), findsOneWidget);
 
     final userStore = DriftUserDataStore(db);
     expect((await userStore.getFavourites()).single.songId, 'uuid-wish');

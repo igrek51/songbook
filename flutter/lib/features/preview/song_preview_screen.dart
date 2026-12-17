@@ -987,30 +987,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                           } else if (choice == 'copy' &&
                                               item.publicSong != null) {
                                             unawaited(
-                                              ref
-                                                  .read(
-                                                    libraryControllerProvider
-                                                        .notifier,
-                                                  )
-                                                  .copyPublicSongToCustom(
-                                                    item.publicSong!,
-                                                  )
-                                                  .then((_) {
-                                                    if (context.mounted) {
-                                                      ScaffoldMessenger.of(
-                                                        context,
-                                                      ).showSnackBar(
-                                                        SnackBar(
-                                                          content: Text(
-                                                            s.t(
-                                                              'Saved "${item.title}" to My Songs',
-                                                              'Zapisano "${item.title}" w Własnych',
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      );
-                                                    }
-                                                  }),
+                                              savePersonalCopyAndNotify(
+                                                context,
+                                                ref,
+                                                item.publicSong!,
+                                              ),
                                             );
                                           } else {
                                             final parsed =

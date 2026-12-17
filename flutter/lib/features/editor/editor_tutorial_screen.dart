@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/enums.dart';
 import '../../l10n/app_strings.dart';
-import '../preview/lyrics_canvas.dart';
+import '../preview/preview_panels.dart';
 
 /// Interactive chord formatting guide using "Every Breath You Take" to explain
 /// why inline `[chord]` placement works across all screen sizes and display styles.
@@ -14,31 +14,21 @@ class EditorTutorialScreen extends StatefulWidget {
 }
 
 class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
-  final LyricsCanvasController _previewController = LyricsCanvasController();
   ChordsDisplayStyle _previewStyle = ChordsDisplayStyle.chordsAbove;
 
   static const String _goodExample =
-      '[G]Every breath you take\n'
-      '[Em]Every move you make\n'
-      'Every [C]bond you break, every [D]step you take\n'
-      'I\'ll be [Em]watching you\n'
+      '$kExampleSongSnippet\n'
       '\n'
       '{section:tab}\n'
-      'e|---3---3---0---0---|\n'
-      'B|---0---0---0---0---|\n'
+      'e|---0---0---3---3---|\n'
+      'B|---1---1---0---0---|\n'
       '{/section}';
 
   static const String _badExample =
-      'G                  Em\n'
-      'Every breath you take, every move you make\n'
-      '      C                 D\n'
-      'Every bond you break, every step you take';
-
-  @override
-  void dispose() {
-    _previewController.dispose();
-    super.dispose();
-  }
+      '             C                  G\n'
+      "Oh can't you see, you belong to me\n"
+      '                  A                         D\n'
+      'How my poor heart aches, with every step you take';
 
   @override
   Widget build(BuildContext context) {
@@ -175,51 +165,23 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
+            runSpacing: 6,
             children: [
-              ChoiceChip(
-                label: Text(s.t('Chords above', 'Chwyty nad tekstem')),
-                selected: _previewStyle == ChordsDisplayStyle.chordsAbove,
-                onSelected: (_) => setState(
-                  () => _previewStyle = ChordsDisplayStyle.chordsAbove,
+              for (final style in ChordsDisplayStyle.values)
+                ChoiceChip(
+                  label: Text(displayStyleLabel(style, s)),
+                  selected: _previewStyle == style,
+                  onSelected: (_) => setState(() => _previewStyle = style),
                 ),
-              ),
-              ChoiceChip(
-                label: Text(s.t('Inline', 'W tekście')),
-                selected: _previewStyle == ChordsDisplayStyle.chordsInline,
-                onSelected: (_) => setState(
-                  () => _previewStyle = ChordsDisplayStyle.chordsInline,
-                ),
-              ),
-              ChoiceChip(
-                label: Text(s.t('Aligned right', 'Po prawej')),
-                selected: _previewStyle == ChordsDisplayStyle.chordsAlignedRight,
-                onSelected: (_) => setState(
-                  () => _previewStyle = ChordsDisplayStyle.chordsAlignedRight,
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 8),
-          Container(
-            height: 240,
-            decoration: BoxDecoration(
-              border: Border.all(color: colorScheme.outlineVariant),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: LyricsCanvasWidget(
-              controller: _previewController,
-              rawContent: _goodExample,
-              sourceNotation: ChordsNotation.english,
-              targetNotation: ChordsNotation.english,
-              displayStyle: _previewStyle,
-              fontFamily: FontFamilyPreference.sans,
-              fontSize: 17,
-              transposition: 0,
-              forceSharps: false,
-              horizontalScroll: false,
-              showEyeFocus: false,
-            ),
+          ChordsDisplayStylePreview(
+            displayStyle: _previewStyle,
+            rawContent: _goodExample,
+            fontSize: 16,
+            height: 220,
+            interactive: true,
           ),
           const SizedBox(height: 16),
           Text(
@@ -229,8 +191,8 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
           const SizedBox(height: 6),
           _RuleBullet(
             text: s.t(
-              'Place [G] directly before the word or syllable: "Every [C]bond you break".',
-              'Wstawiaj [G] bezpośrednio przed słowem lub sylabą: "Every [C]bond you break".',
+              'Place [C] directly before the word or syllable: "Oh can\'t you [C]see, you belong to [G]me".',
+              'Wstawiaj [C] bezpośrednio przed słowem lub sylabą: "Oh can\'t you [C]see, you belong to [G]me".',
             ),
           ),
           _RuleBullet(

@@ -1491,7 +1491,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                   )
                                 : Icon(
                                     Icons.edit_note,
-                                    color: colorScheme.tertiary,
+                                    color: colorScheme.primary,
                                   ),
                             title: Text(
                               song.title,

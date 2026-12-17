@@ -543,6 +543,15 @@ class _DisplaySettingsBody extends ConsumerWidget {
             },
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: ChordsDisplayStylePreview(
+            displayStyle: settings.chordsDisplayStyle,
+            targetNotation: settings.chordsNotation,
+            fontFamily: settings.fontFamily,
+            forceSharps: settings.forceSharpNotes,
+          ),
+        ),
         SwitchListTile(
           title: Text(s.horizontalScrollLabel),
           subtitle: Text(s.horizontalScrollSubtitle),

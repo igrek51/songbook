@@ -205,11 +205,10 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     if (index == 2 && alreadyOnTab) {
       ref.read(selectedArtistProvider.notifier).clear();
     }
-    if (index == 1) {
+    if (index == 1 && alreadyOnTab) {
       ref.read(searchFocusRequestProvider.notifier).requestFocus();
-    } else {
+    } else if (index != 1) {
       FocusManager.instance.primaryFocus?.unfocus();
-      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
     }
   }
 

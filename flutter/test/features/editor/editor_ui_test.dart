@@ -97,7 +97,7 @@ void main() {
         find.byWidgetPredicate(
           (w) =>
               w is TextField &&
-              (w.decoration?.hintText?.contains('Every breath') ?? false),
+              (w.decoration?.hintText?.contains("Oh can't you [C]see") ?? false),
         ),
         'G        Em\nEvery breath you take',
       );
@@ -146,7 +146,7 @@ void main() {
         find.byWidgetPredicate(
           (w) =>
               w is TextField &&
-              (w.decoration?.hintText?.contains('Every breath') ?? false),
+              (w.decoration?.hintText?.contains("Oh can't you [C]see") ?? false),
         ),
         '[G]Updated lyrics version two',
       );

@@ -19,6 +19,7 @@ import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/migration/legacy_backup_codec.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/core/storage/user_data_store.dart';
+import 'package:songbook/features/preview/preview_panels.dart';
 import 'package:songbook/features/settings/backup_service.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
@@ -309,6 +310,28 @@ void main() {
       expect(find.text('Import legacy Android v1 backup (.bak)'), findsOneWidget);
       // Unconfigured build omits Google Drive section cleanly.
       expect(find.text('Sign in with Google'), findsNothing);
+
+      // Go back and drill into Display & Reading to verify live chords style preview.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Display & Reading'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byType(ChordsDisplayStylePreview),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ChordsDisplayStylePreview), findsOneWidget);
+      expect(
+        tester
+            .widget<ChordsDisplayStylePreview>(
+              find.byType(ChordsDisplayStylePreview),
+            )
+            .rawContent,
+        kExampleSongSnippet,
+      );
     });
   });
 }
