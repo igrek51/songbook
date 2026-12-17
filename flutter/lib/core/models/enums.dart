@@ -1,9 +1,9 @@
 enum ChordsNotation {
+  english(3, 'ENGLISH'),
   german(1, 'GERMAN'),
   germanIs(2, 'GERMAN_IS'),
-  english(3, 'ENGLISH'),
-  solfege(4, 'SOLFEGE'),
   dutch(5, 'DUTCH'),
+  solfege(4, 'SOLFEGE'),
   japanese(6, 'JAPANESE');
 
   const ChordsNotation(this.id, this.legacyName);

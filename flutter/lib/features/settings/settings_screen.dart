@@ -141,9 +141,9 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   _SearchableSettingEntry(
     title: 'Chord notation',
     titlePl: 'Notacja chwytów',
-    subtitle: 'English (B), German (H), Solfege, Dutch, Japanese',
-    subtitlePl: 'Angielska (B), niemiecka (H), solfeż, holenderska, japońska',
-    keywords: 'notation german english solfege h b notacja niemiecka angielska',
+    subtitle: 'English (B, F#), German (H, F#), German (H, Fis), Dutch (B, Fis), Solfege, Japanese',
+    subtitlePl: 'Angielska (B, F#), niemiecka (H, F#), niemiecka (H, Fis), holenderska (B, Fis), solmizacyjna, japońska',
+    keywords: 'notation german english dutch solfege japanese h b fis notacja niemiecka angielska holenderska',
     category: _SettingsCategory.chords,
   ),
   _SearchableSettingEntry(

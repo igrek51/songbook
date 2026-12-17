@@ -32,12 +32,12 @@ In **Settings**, choose one of the options how to present the chords:
 
 In **Settings**, you can also pick your favourite [**Chord Notation**](./chord-notations.md):
 
-- **English**: `Am Bb B C C# Dm Eb`,
-- **German (#/b)**: `a B H C C# d Eb`,
-- **German (is/es)**: `a B H C Cis d Es`,
-- **Dutch**: `Am Bes B C Cis Dm Es`,
-- **Japanese**: `Im Hen-ro Ro Ha Ei-ha Nim Hen-ho`,
-- **Solfege**: `Lam Sib Si Do Do# Rem Mib`
+- **English (B, F#)**: `Am Bb B C C# Dm Eb`,
+- **German (H, F#)**: `a B H C C# d Eb`,
+- **German (H, Fis)**: `a B H C Cis d Es`,
+- **Dutch (B, Fis)**: `Am Bes B C Cis Dm Es`,
+- **Solfege (Do-Re)**: `Lam Sib Si Do Do# Rem Mib`,
+- **Japanese**: `Im Hen-ro Ro Ha Ei-ha Nim Hen-ho`
 
 Default **chord notation** had already been set automatically depending on your **system language**
 (due to some chord notations are used in particular countries).

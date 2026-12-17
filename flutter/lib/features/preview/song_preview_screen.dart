@@ -1401,7 +1401,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           label: Text(
             _transposition > 0 ? '+$_transposition' : '$_transposition',
           ),
-          child: const Icon(Icons.tune),
+          child: const Icon(Icons.exposure),
         ),
         onPressed: () => _triggerAction(action, item),
       );
@@ -1450,10 +1450,10 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   IconData _actionIcon(PreviewTopBarAction action, bool isFav) {
     return switch (action) {
-      PreviewTopBarAction.transpose => Icons.tune,
+      PreviewTopBarAction.transpose => Icons.exposure,
       PreviewTopBarAction.autoscroll => Icons.speed_outlined,
       PreviewTopBarAction.chordDiagrams => Icons.grid_on,
-      PreviewTopBarAction.quickSettings => Icons.display_settings_outlined,
+      PreviewTopBarAction.quickSettings => Icons.tune,
       PreviewTopBarAction.favourite => isFav ? Icons.star : Icons.star_outline,
       PreviewTopBarAction.randomSong => Icons.shuffle,
       PreviewTopBarAction.cast => Icons.cast_outlined,

@@ -34,10 +34,10 @@ String displayStyleLabel(ChordsDisplayStyle style, [AppStrings? strings]) {
 String chordsNotationLabel(ChordsNotation notation, [AppStrings? strings]) {
   final s = strings ?? const AppStrings(Locale('en'));
   return switch (notation) {
-    ChordsNotation.english => s.t('English (B)', 'Angielska (B)'),
-    ChordsNotation.german => s.t('German (H)', 'Niemiecka (H)'),
-    ChordsNotation.germanIs => s.t('German (-is)', 'Niemiecka (-is)'),
-    ChordsNotation.dutch => s.t('Dutch', 'Holenderska'),
+    ChordsNotation.english => s.t('English (B, F#)', 'Angielska (B, F#)'),
+    ChordsNotation.german => s.t('German (H, F#)', 'Niemiecka (H, F#)'),
+    ChordsNotation.germanIs => s.t('German (H, Fis)', 'Niemiecka (H, Fis)'),
+    ChordsNotation.dutch => s.t('Dutch (B, Fis)', 'Holenderska (B, Fis)'),
     ChordsNotation.solfege => s.t('Solfege (Do-Re)', 'Solmizacyjna (Do-Re)'),
     ChordsNotation.japanese => s.t('Japanese', 'Japońska'),
   };
@@ -101,7 +101,7 @@ class TransposeDockedPanel extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.tune, size: 18, color: colorScheme.primary),
+                  Icon(Icons.exposure, size: 18, color: colorScheme.primary),
                   const SizedBox(width: 8),
                   Text(
                     s.t('Transpose', 'Transpozycja'),

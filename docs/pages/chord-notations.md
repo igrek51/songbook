@@ -4,7 +4,7 @@
 
 *Songbook* supports several chord notations:
 
--   **English** - 
+-   **English (B, F#)** - 
     used in most countries.
 
     Names for the 12 notes:
@@ -13,7 +13,7 @@
 
     Minor chords are denoted by appending `m` to the main note name (eg. `Em`).
 
--   **German (#/b)** - 
+-   **German (H, F#)** - 
     used in Austria, Czech Republic, Germany, Denmark, Estonia, Finland, Hungary, Norway, Poland, Serbia, Slovakia, Slovenia, Sweden.
 
     Names for the 12 notes:
@@ -22,8 +22,8 @@
 
     Minor chords are denoted by lowercase note name (eg. `e` is *E minor*).
 
--   **German (is/es)** -
-    alternative **German** notation.
+-   **German (H, Fis)** -
+    alternative **German** notation with `-is`/`-es` accidentals.
 
     Names for the 12 notes:
 
@@ -31,12 +31,21 @@
 
     Minor chords are denoted by lowercase note name.
 
--   **Dutch** -
+-   **Dutch (B, Fis)** -
     used in Netherlands, Indonesia.
 
     Names for the 12 notes:
 
     `A`, `Ais` or **`Bes`**, **`B`**, `C`, `Cis` or `Des`, `D`, `Dis` or `Es`, `E`, `F`, `Fis` or `Ges`, `G`, `Gis` or `As`
+
+    Minor chords are denoted by appending `m` to the main note name.
+
+-   **Solfege (Do-Re)** - 
+    used in Italy, France, Spain, Romania, Russia, Latin America, Greece, Israel, Turkey, Latvia.
+
+    Names for the 12 notes:
+    
+    `La`, `La#` or `Sib`, `Si`, `Do`, `Do#` or `Reb`, `Re`, `Re#` or `Mib`, `Mi`, `Fa`, `Fa#` or `Solb`, `Sol`, `Sol#` or `Lab`
 
     Minor chords are denoted by appending `m` to the main note name.
 
@@ -46,15 +55,6 @@
     Names for the 12 notes:
 
     `I`, `Ei-i` or `Hen-ro`, `Ro`, `Ha`, `Ei-ha` or `Hen-ni`, `Ni`, `Ei-ni` or `Hen-ho`, `Ho`, `He`, `Ei-he` or `Hen-to`, `To`, `Ei-to` or `Hen-i`
-
-    Minor chords are denoted by appending `m` to the main note name.
-
--   **Solfege** - 
-    used in Italy, France, Spain, Romania, Russia, Latin America, Greece, Israel, Turkey, Latvia.
-
-    Names for the 12 notes:
-    
-    `La`, `La#` or `Sib`, `Si`, `Do`, `Do#` or `Reb`, `Re`, `Re#` or `Mib`, `Mi`, `Fa`, `Fa#` or `Solb`, `Sol`, `Sol#` or `Lab`
 
     Minor chords are denoted by appending `m` to the main note name.
 

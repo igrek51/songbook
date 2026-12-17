@@ -290,11 +290,13 @@ void main() {
       expect(artistText.overflow, isNull);
       expect(artistText.maxLines, isNull);
 
-      // Toolbar sits strictly below title and artist; icons match v1 (grid_on + speed_outlined).
+      // Toolbar sits strictly below title and artist; icons match expected Material icons.
       final transposeBtn = find.byTooltip('Transpose');
       expect(transposeBtn, findsOneWidget);
       expect(find.byIcon(Icons.menu), findsOneWidget);
       expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+      expect(find.byIcon(Icons.exposure), findsOneWidget);
+      expect(find.byIcon(Icons.tune), findsOneWidget);
       expect(find.byIcon(Icons.grid_on), findsOneWidget);
       expect(find.byIcon(Icons.speed_outlined), findsOneWidget);
       expect(

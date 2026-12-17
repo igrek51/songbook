@@ -18,18 +18,6 @@ import '../settings/backup_service.dart';
 import 'cross_track_service.dart';
 import 'gemini_api_client.dart';
 
-String _localizedNotationLabel(AppStrings s, ChordsNotation notation) {
-  final pl = switch (notation) {
-    ChordsNotation.english => 'Angielska (B)',
-    ChordsNotation.german => 'Niemiecka (H)',
-    ChordsNotation.germanIs => 'Niemiecka (-is)',
-    ChordsNotation.dutch => 'Holenderska',
-    ChordsNotation.solfege => 'Solmizacyjna (Do-Re)',
-    ChordsNotation.japanese => 'Japońska',
-  };
-  return s.t(chordsNotationLabel(notation), pl);
-}
-
 String _plChords(int count) {
   final mod10 = count % 10;
   final mod100 = count % 100;
@@ -834,7 +822,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 },
               ),
               _ToolTile(
-                icon: Icons.tune,
+                icon: Icons.exposure,
                 title: s.t(
                   'Transpose chords permanently (+1 / -1)',
                   'Transponuj chwyty na stałe (+1 / -1)',
@@ -991,7 +979,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
           for (final n in ChordsNotation.values)
             SimpleDialogOption(
               onPressed: () => Navigator.of(dialogContext).pop(n),
-              child: Text(_localizedNotationLabel(s, n)),
+              child: Text(chordsNotationLabel(n, s)),
             ),
         ],
       ),
@@ -1198,7 +1186,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               runSpacing: 8,
               children: [
                 SizedBox(
-                  width: 170,
+                  width: 196,
                   child: DropdownButtonFormField<ChordsNotation>(
                     initialValue: _notation,
                     isExpanded: true,
@@ -1211,7 +1199,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                       for (final n in ChordsNotation.values)
                         DropdownMenuItem(
                           value: n,
-                          child: Text(_localizedNotationLabel(s, n)),
+                          child: Text(chordsNotationLabel(n, s)),
                         ),
                     ],
                     onChanged: (v) {

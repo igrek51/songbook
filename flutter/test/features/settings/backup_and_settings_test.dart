@@ -332,6 +332,27 @@ void main() {
             .rawContent,
         kExampleSongSnippet,
       );
+
+      // Verify chord notation ordering (English first) and Option 1 labels.
+      expect(ChordsNotation.values, const [
+        ChordsNotation.english,
+        ChordsNotation.german,
+        ChordsNotation.germanIs,
+        ChordsNotation.dutch,
+        ChordsNotation.solfege,
+        ChordsNotation.japanese,
+      ]);
+      expect(
+        ChordsNotation.values.map((n) => chordsNotationLabel(n)).toList(),
+        const [
+          'English (B, F#)',
+          'German (H, F#)',
+          'German (H, Fis)',
+          'Dutch (B, Fis)',
+          'Solfege (Do-Re)',
+          'Japanese',
+        ],
+      );
     });
   });
 }
