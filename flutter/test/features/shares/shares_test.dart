@@ -701,10 +701,10 @@ void main() {
     expect(find.text('Second Track'), findsOneWidget);
     expect(find.text('Campfire Set · 2 / 2'), findsOneWidget);
 
-    // Transposition was reset to 0 on track switch.
+    // Transposition was reset to 0 on track switch (shown in header pill + center button).
     await tester.tap(find.byTooltip('Transpose'));
     await tester.pumpAndSettle();
-    expect(find.text('0'), findsOneWidget);
+    expect(find.text('0'), findsNWidgets(2));
 
     // Go back to Track 1 via Previous button.
     await tester.tap(find.byTooltip('Close transpose panel'));

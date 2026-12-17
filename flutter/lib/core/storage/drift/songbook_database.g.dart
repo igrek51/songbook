@@ -2449,6 +2449,15 @@ class $SongTweaksTableTable extends SongTweaksTable
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _capoMeta = const VerificationMeta('capo');
+  @override
+  late final GeneratedColumn<int> capo = GeneratedColumn<int>(
+    'capo',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _autoscrollSpeedMeta = const VerificationMeta(
     'autoscrollSpeed',
   );
@@ -2467,6 +2476,7 @@ class $SongTweaksTableTable extends SongTweaksTable
     isCustom,
     legacyPublicId,
     transposition,
+    capo,
     autoscrollSpeed,
   ];
   @override
@@ -2523,6 +2533,12 @@ class $SongTweaksTableTable extends SongTweaksTable
         ),
       );
     }
+    if (data.containsKey('capo')) {
+      context.handle(
+        _capoMeta,
+        capo.isAcceptableOrUnknown(data['capo']!, _capoMeta),
+      );
+    }
     if (data.containsKey('autoscroll_speed')) {
       context.handle(
         _autoscrollSpeedMeta,
@@ -2561,6 +2577,10 @@ class $SongTweaksTableTable extends SongTweaksTable
         DriftSqlType.int,
         data['${effectivePrefix}transposition'],
       )!,
+      capo: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}capo'],
+      ),
       autoscrollSpeed: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}autoscroll_speed'],
@@ -2581,6 +2601,7 @@ class SongTweaksTableData extends DataClass
   final bool isCustom;
   final int? legacyPublicId;
   final int transposition;
+  final int? capo;
   final double? autoscrollSpeed;
   const SongTweaksTableData({
     required this.storageKey,
@@ -2588,6 +2609,7 @@ class SongTweaksTableData extends DataClass
     required this.isCustom,
     this.legacyPublicId,
     required this.transposition,
+    this.capo,
     this.autoscrollSpeed,
   });
   @override
@@ -2600,6 +2622,9 @@ class SongTweaksTableData extends DataClass
       map['legacy_public_id'] = Variable<int>(legacyPublicId);
     }
     map['transposition'] = Variable<int>(transposition);
+    if (!nullToAbsent || capo != null) {
+      map['capo'] = Variable<int>(capo);
+    }
     if (!nullToAbsent || autoscrollSpeed != null) {
       map['autoscroll_speed'] = Variable<double>(autoscrollSpeed);
     }
@@ -2615,6 +2640,7 @@ class SongTweaksTableData extends DataClass
           ? const Value.absent()
           : Value(legacyPublicId),
       transposition: Value(transposition),
+      capo: capo == null && nullToAbsent ? const Value.absent() : Value(capo),
       autoscrollSpeed: autoscrollSpeed == null && nullToAbsent
           ? const Value.absent()
           : Value(autoscrollSpeed),
@@ -2632,6 +2658,7 @@ class SongTweaksTableData extends DataClass
       isCustom: serializer.fromJson<bool>(json['isCustom']),
       legacyPublicId: serializer.fromJson<int?>(json['legacyPublicId']),
       transposition: serializer.fromJson<int>(json['transposition']),
+      capo: serializer.fromJson<int?>(json['capo']),
       autoscrollSpeed: serializer.fromJson<double?>(json['autoscrollSpeed']),
     );
   }
@@ -2644,6 +2671,7 @@ class SongTweaksTableData extends DataClass
       'isCustom': serializer.toJson<bool>(isCustom),
       'legacyPublicId': serializer.toJson<int?>(legacyPublicId),
       'transposition': serializer.toJson<int>(transposition),
+      'capo': serializer.toJson<int?>(capo),
       'autoscrollSpeed': serializer.toJson<double?>(autoscrollSpeed),
     };
   }
@@ -2654,6 +2682,7 @@ class SongTweaksTableData extends DataClass
     bool? isCustom,
     Value<int?> legacyPublicId = const Value.absent(),
     int? transposition,
+    Value<int?> capo = const Value.absent(),
     Value<double?> autoscrollSpeed = const Value.absent(),
   }) => SongTweaksTableData(
     storageKey: storageKey ?? this.storageKey,
@@ -2663,6 +2692,7 @@ class SongTweaksTableData extends DataClass
         ? legacyPublicId.value
         : this.legacyPublicId,
     transposition: transposition ?? this.transposition,
+    capo: capo.present ? capo.value : this.capo,
     autoscrollSpeed: autoscrollSpeed.present
         ? autoscrollSpeed.value
         : this.autoscrollSpeed,
@@ -2680,6 +2710,7 @@ class SongTweaksTableData extends DataClass
       transposition: data.transposition.present
           ? data.transposition.value
           : this.transposition,
+      capo: data.capo.present ? data.capo.value : this.capo,
       autoscrollSpeed: data.autoscrollSpeed.present
           ? data.autoscrollSpeed.value
           : this.autoscrollSpeed,
@@ -2694,6 +2725,7 @@ class SongTweaksTableData extends DataClass
           ..write('isCustom: $isCustom, ')
           ..write('legacyPublicId: $legacyPublicId, ')
           ..write('transposition: $transposition, ')
+          ..write('capo: $capo, ')
           ..write('autoscrollSpeed: $autoscrollSpeed')
           ..write(')'))
         .toString();
@@ -2706,6 +2738,7 @@ class SongTweaksTableData extends DataClass
     isCustom,
     legacyPublicId,
     transposition,
+    capo,
     autoscrollSpeed,
   );
   @override
@@ -2717,6 +2750,7 @@ class SongTweaksTableData extends DataClass
           other.isCustom == this.isCustom &&
           other.legacyPublicId == this.legacyPublicId &&
           other.transposition == this.transposition &&
+          other.capo == this.capo &&
           other.autoscrollSpeed == this.autoscrollSpeed);
 }
 
@@ -2726,6 +2760,7 @@ class SongTweaksTableCompanion extends UpdateCompanion<SongTweaksTableData> {
   final Value<bool> isCustom;
   final Value<int?> legacyPublicId;
   final Value<int> transposition;
+  final Value<int?> capo;
   final Value<double?> autoscrollSpeed;
   final Value<int> rowid;
   const SongTweaksTableCompanion({
@@ -2734,6 +2769,7 @@ class SongTweaksTableCompanion extends UpdateCompanion<SongTweaksTableData> {
     this.isCustom = const Value.absent(),
     this.legacyPublicId = const Value.absent(),
     this.transposition = const Value.absent(),
+    this.capo = const Value.absent(),
     this.autoscrollSpeed = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -2743,6 +2779,7 @@ class SongTweaksTableCompanion extends UpdateCompanion<SongTweaksTableData> {
     required bool isCustom,
     this.legacyPublicId = const Value.absent(),
     this.transposition = const Value.absent(),
+    this.capo = const Value.absent(),
     this.autoscrollSpeed = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : storageKey = Value(storageKey),
@@ -2754,6 +2791,7 @@ class SongTweaksTableCompanion extends UpdateCompanion<SongTweaksTableData> {
     Expression<bool>? isCustom,
     Expression<int>? legacyPublicId,
     Expression<int>? transposition,
+    Expression<int>? capo,
     Expression<double>? autoscrollSpeed,
     Expression<int>? rowid,
   }) {
@@ -2763,6 +2801,7 @@ class SongTweaksTableCompanion extends UpdateCompanion<SongTweaksTableData> {
       if (isCustom != null) 'is_custom': isCustom,
       if (legacyPublicId != null) 'legacy_public_id': legacyPublicId,
       if (transposition != null) 'transposition': transposition,
+      if (capo != null) 'capo': capo,
       if (autoscrollSpeed != null) 'autoscroll_speed': autoscrollSpeed,
       if (rowid != null) 'rowid': rowid,
     });
@@ -2774,6 +2813,7 @@ class SongTweaksTableCompanion extends UpdateCompanion<SongTweaksTableData> {
     Value<bool>? isCustom,
     Value<int?>? legacyPublicId,
     Value<int>? transposition,
+    Value<int?>? capo,
     Value<double?>? autoscrollSpeed,
     Value<int>? rowid,
   }) {
@@ -2783,6 +2823,7 @@ class SongTweaksTableCompanion extends UpdateCompanion<SongTweaksTableData> {
       isCustom: isCustom ?? this.isCustom,
       legacyPublicId: legacyPublicId ?? this.legacyPublicId,
       transposition: transposition ?? this.transposition,
+      capo: capo ?? this.capo,
       autoscrollSpeed: autoscrollSpeed ?? this.autoscrollSpeed,
       rowid: rowid ?? this.rowid,
     );
@@ -2806,6 +2847,9 @@ class SongTweaksTableCompanion extends UpdateCompanion<SongTweaksTableData> {
     if (transposition.present) {
       map['transposition'] = Variable<int>(transposition.value);
     }
+    if (capo.present) {
+      map['capo'] = Variable<int>(capo.value);
+    }
     if (autoscrollSpeed.present) {
       map['autoscroll_speed'] = Variable<double>(autoscrollSpeed.value);
     }
@@ -2823,6 +2867,7 @@ class SongTweaksTableCompanion extends UpdateCompanion<SongTweaksTableData> {
           ..write('isCustom: $isCustom, ')
           ..write('legacyPublicId: $legacyPublicId, ')
           ..write('transposition: $transposition, ')
+          ..write('capo: $capo, ')
           ..write('autoscrollSpeed: $autoscrollSpeed, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -4478,6 +4523,7 @@ typedef $$SongTweaksTableTableCreateCompanionBuilder =
       required bool isCustom,
       Value<int?> legacyPublicId,
       Value<int> transposition,
+      Value<int?> capo,
       Value<double?> autoscrollSpeed,
       Value<int> rowid,
     });
@@ -4488,6 +4534,7 @@ typedef $$SongTweaksTableTableUpdateCompanionBuilder =
       Value<bool> isCustom,
       Value<int?> legacyPublicId,
       Value<int> transposition,
+      Value<int?> capo,
       Value<double?> autoscrollSpeed,
       Value<int> rowid,
     });
@@ -4523,6 +4570,11 @@ class $$SongTweaksTableTableFilterComposer
 
   ColumnFilters<int> get transposition => $composableBuilder(
     column: $table.transposition,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get capo => $composableBuilder(
+    column: $table.capo,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4566,6 +4618,11 @@ class $$SongTweaksTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get capo => $composableBuilder(
+    column: $table.capo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<double> get autoscrollSpeed => $composableBuilder(
     column: $table.autoscrollSpeed,
     builder: (column) => ColumnOrderings(column),
@@ -4601,6 +4658,9 @@ class $$SongTweaksTableTableAnnotationComposer
     column: $table.transposition,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get capo =>
+      $composableBuilder(column: $table.capo, builder: (column) => column);
 
   GeneratedColumn<double> get autoscrollSpeed => $composableBuilder(
     column: $table.autoscrollSpeed,
@@ -4650,6 +4710,7 @@ class $$SongTweaksTableTableTableManager
                 Value<bool> isCustom = const Value.absent(),
                 Value<int?> legacyPublicId = const Value.absent(),
                 Value<int> transposition = const Value.absent(),
+                Value<int?> capo = const Value.absent(),
                 Value<double?> autoscrollSpeed = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SongTweaksTableCompanion(
@@ -4658,6 +4719,7 @@ class $$SongTweaksTableTableTableManager
                 isCustom: isCustom,
                 legacyPublicId: legacyPublicId,
                 transposition: transposition,
+                capo: capo,
                 autoscrollSpeed: autoscrollSpeed,
                 rowid: rowid,
               ),
@@ -4668,6 +4730,7 @@ class $$SongTweaksTableTableTableManager
                 required bool isCustom,
                 Value<int?> legacyPublicId = const Value.absent(),
                 Value<int> transposition = const Value.absent(),
+                Value<int?> capo = const Value.absent(),
                 Value<double?> autoscrollSpeed = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SongTweaksTableCompanion.insert(
@@ -4676,6 +4739,7 @@ class $$SongTweaksTableTableTableManager
                 isCustom: isCustom,
                 legacyPublicId: legacyPublicId,
                 transposition: transposition,
+                capo: capo,
                 autoscrollSpeed: autoscrollSpeed,
                 rowid: rowid,
               ),

@@ -37,7 +37,6 @@ void main() {
           versionNumber: 1,
           isDefault: true,
           language: 'en',
-          key: 'G',
           content: '[G]Lyrics',
         ),
       ],
@@ -200,6 +199,7 @@ void main() {
           SongTweak(
             songRef: SongRef(songId: 'p1', isCustom: false),
             transposition: 2,
+            capo: 3,
             autoscrollSpeed: 0.3,
           ),
         ],
@@ -215,6 +215,78 @@ void main() {
       expect(exported.history, snapshot.history);
       expect(exported.tweaks, snapshot.tweaks);
       expect(exported.settings, snapshot.settings);
+    });
+
+    test('SongTweak with capo round-trips and deletes cleanly on default or deleteTweak', () async {
+      const ref1 = SongRef(songId: 'pub-capo', isCustom: false);
+      const ref2 = SongRef(songId: 'cust-capo', isCustom: true);
+
+      // Capo-only tweak persists.
+      await userStore.upsertTweak(const SongTweak(songRef: ref1, capo: 4));
+      final loaded1 = await userStore.getTweak(ref1);
+      expect(loaded1, const SongTweak(songRef: ref1, capo: 4));
+
+      // Upserting default tweak (transposition 0, capo 0/null, speed null) deletes the row.
+      await userStore.upsertTweak(const SongTweak(songRef: ref1, capo: 0));
+      expect(await userStore.getTweak(ref1), isNull);
+
+      // Explicit deleteTweak removes row.
+      await userStore.upsertTweak(
+        const SongTweak(
+          songRef: ref2,
+          transposition: -2,
+          capo: 2,
+          autoscrollSpeed: 0.22,
+        ),
+      );
+      expect((await userStore.getTweak(ref2))?.capo, 2);
+      await userStore.deleteTweak(ref2);
+      expect(await userStore.getTweak(ref2), isNull);
+    });
+
+    test('Drift v1 -> v2 migration adds capo column without losing existing tweaks', () async {
+      final migratedDb = SongbookDatabase(
+        NativeDatabase.memory(
+          setup: (rawDb) {
+            rawDb.execute('''
+              CREATE TABLE song_tweaks_table (
+                storage_key TEXT NOT NULL PRIMARY KEY,
+                song_id TEXT NOT NULL,
+                is_custom INTEGER NOT NULL,
+                legacy_public_id INTEGER NULL,
+                transposition INTEGER NOT NULL DEFAULT 0,
+                autoscroll_speed REAL NULL
+              );
+            ''');
+            rawDb.execute('''
+              INSERT INTO song_tweaks_table
+                (storage_key, song_id, is_custom, legacy_public_id, transposition, autoscroll_speed)
+              VALUES ('public:song-v1', 'song-v1', 0, 42, -3, 0.25);
+            ''');
+            rawDb.execute('PRAGMA user_version = 1;');
+          },
+        ),
+      );
+      addTearDown(migratedDb.close);
+
+      final migratedStore = DriftUserDataStore(migratedDb);
+      const existingRef = SongRef(
+        songId: 'song-v1',
+        isCustom: false,
+        legacyPublicId: 42,
+      );
+      final beforeCapo = await migratedStore.getTweak(existingRef);
+      expect(beforeCapo, isNotNull);
+      expect(beforeCapo!.transposition, -3);
+      expect(beforeCapo.autoscrollSpeed, 0.25);
+      expect(beforeCapo.capo, isNull);
+
+      // Newly added capo column accepts updates cleanly.
+      await migratedStore.upsertTweak(beforeCapo.copyWith(capo: 5));
+      final afterCapo = await migratedStore.getTweak(existingRef);
+      expect(afterCapo!.transposition, -3);
+      expect(afterCapo.autoscrollSpeed, 0.25);
+      expect(afterCapo.capo, 5);
     });
   });
 }

@@ -223,18 +223,17 @@ void main() {
 
       // Metadata summary bar opens modal bottom sheet with inline + New folder.
       expect(
-        find.text('Add key, tempo, strumming, folder...'),
+        find.text('Add tempo, metre, strumming, folder...'),
         findsOneWidget,
       );
-      await tester.tap(find.text('Add key, tempo, strumming, folder...'));
+      await tester.tap(find.text('Add tempo, metre, strumming, folder...'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.widgetWithText(TextField, 'Key'), 'Am');
       await tester.enterText(
         find.widgetWithText(TextField, 'Tempo (BPM)'),
         '120',
       );
-      await tester.enterText(find.widgetWithText(TextField, 'Capo'), '2');
+      await tester.enterText(find.widgetWithText(TextField, 'Metre'), '4/4');
 
       // Create a new folder inline from the Folder dropdown.
       await tester.tap(find.text('Unfiled'));
@@ -252,7 +251,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('Key: Am · 120 BPM · Capo 2 · Folder: Acoustic'),
+        find.text('120 BPM · 4/4 · Folder: Acoustic'),
         findsOneWidget,
       );
 

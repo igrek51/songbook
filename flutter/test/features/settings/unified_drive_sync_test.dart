@@ -458,5 +458,58 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test(
+      'mergeSnapshots preserves capo in LWW tweak merges, honors reset tombstones, and digest changes with capo',
+      () {
+        const refA = SongRef(songId: 'song-a', isCustom: false);
+        const refB = SongRef(songId: 'song-b', isCustom: false);
+
+        final baseSnap = UserDataSnapshot(
+          tweaks: const [SongTweak(songRef: refA, transposition: -2, capo: 2)],
+        );
+        final capoChangedSnap = UserDataSnapshot(
+          tweaks: const [SongTweak(songRef: refA, transposition: -2, capo: 4)],
+        );
+        expect(
+          PortableBackupService.computeSyncContentDigest(baseSnap),
+          isNot(
+            PortableBackupService.computeSyncContentDigest(capoChangedSnap),
+          ),
+        );
+
+        final local = UserDataSnapshot(
+          tweaks: const [
+            SongTweak(songRef: refA, transposition: -2, capo: 2),
+            SongTweak(songRef: refB, capo: 3),
+          ],
+          crossTrackSyncState: CrossTrackSyncState(
+            tweakUpdatedAtMs: const {
+              'public:song-a': 1700000001000,
+              'public:song-b': 1700000001000,
+            },
+          ),
+        );
+        final remote = UserDataSnapshot(
+          tweaks: const [
+            // Newer remote capo update wins for song-a.
+            SongTweak(songRef: refA, transposition: -2, capo: 5),
+            // song-b omitted because remote reset preferences to default at newer ts.
+          ],
+          crossTrackSyncState: CrossTrackSyncState(
+            tweakUpdatedAtMs: const {
+              'public:song-a': 1700000005000,
+              'public:song-b': 1700000005000,
+            },
+          ),
+        );
+
+        final merged = PortableBackupService.mergeSnapshots(local, remote);
+        expect(merged.tweaks, hasLength(1));
+        expect(merged.tweaks.single.songRef, refA);
+        expect(merged.tweaks.single.transposition, -2);
+        expect(merged.tweaks.single.capo, 5);
+      },
+    );
   });
 }

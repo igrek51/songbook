@@ -290,7 +290,6 @@ void main() {
         artist: 'The Police',
         folder: 'Classics',
         chordsNotation: ChordsNotation.english,
-        key: 'G',
         language: 'en',
         content:
             '[G]Every breath you take\n'
@@ -301,7 +300,6 @@ void main() {
           'tempo_bpm': 117,
           'metre': '4/4',
           'strumming_pattern': 'D - DU - UDU',
-          'capo': 1,
           'comment': 'Palm muted',
         },
       );
@@ -311,18 +309,28 @@ void main() {
       expect(exported, contains('{tempo_bpm: 117}'));
       expect(exported, contains('{strumming_pattern: D - DU - UDU}'));
       expect(exported, contains('{folder: Classics}'));
+      expect(exported, isNot(contains('{key:')));
+      expect(exported, isNot(contains('{capo:')));
 
       final reimported = SongTextCodec.importSongText(exported, id: 'c-2');
       expect(reimported.title, song.title);
       expect(reimported.artist, song.artist);
       expect(reimported.folder, 'Classics');
-      expect(reimported.key, 'G');
       expect(reimported.tempoBpm, 117);
       expect(reimported.metre, '4/4');
       expect(reimported.strummingPattern, 'D - DU - UDU');
       expect(reimported.language, 'en');
-      expect(reimported.metadata['capo'], 1);
+      expect(reimported.metadata.containsKey('capo'), isFalse);
       expect(reimported.content, song.content);
+
+      // Legacy {key:...} and {capo:...} directives are silently ignored on import.
+      final withLegacyDirectives = SongTextCodec.importSongText(
+        '{title: Legacy Song}\n{key: Am}\n{capo: 3}\n\n[Am]Hello world\n',
+        id: 'c-legacy',
+      );
+      expect(withLegacyDirectives.title, 'Legacy Song');
+      expect(withLegacyDirectives.metadata.containsKey('capo'), isFalse);
+      expect(withLegacyDirectives.content, '[Am]Hello world');
 
       final bulkJson = SongTextCodec.exportBulkJson([song]);
       final parsedBulk = SongTextCodec.importBulkJson(bulkJson);
@@ -372,7 +380,6 @@ void main() {
       expect(reimported.artist, 'Artist Line2');
       expect(reimported.folder, 'MyFolder Name');
       expect(reimported.comment, 'Line1 Line2End');
-      expect(reimported.key, isNull);
       expect(reimported.content, '[C]Lyrics body');
     });
 

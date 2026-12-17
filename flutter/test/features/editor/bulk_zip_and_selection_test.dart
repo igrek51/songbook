@@ -97,14 +97,12 @@ void main() {
             title: 'Wish You Were Here',
             content: '[Em7]So, so you think you can [G]tell',
             chordsNotation: ChordsNotation.english,
-            key: 'G',
             language: 'en',
             folder: 'Campfire',
             metadata: const {
               'tempo_bpm': 62,
               'metre': '4/4',
               'strumming_pattern': 'D-DU-UDU',
-              'capo': 2,
               'comment': 'Acoustic intro',
               'author': 'Waters/Gilmour',
             },
@@ -157,13 +155,12 @@ void main() {
         final first = imported[0];
         expect(first.artist, 'Pink Floyd');
         expect(first.title, 'Wish You Were Here');
-        expect(first.key, 'G');
         expect(first.language, 'en');
         expect(first.folder, 'Campfire');
         expect(first.tempoBpm, 62);
         expect(first.metre, '4/4');
         expect(first.strummingPattern, 'D-DU-UDU');
-        expect(first.metadata['capo'], 2);
+        expect(first.metadata.containsKey('capo'), isFalse);
         expect(first.comment, 'Acoustic intro');
         expect(first.author, 'Waters/Gilmour');
         expect(first.content, '[Em7]So, so you think you can [G]tell');

@@ -55,7 +55,6 @@ void main() {
               versionNumber: 1,
               isDefault: true,
               language: 'en',
-              key: 'G',
               content:
                   '[Em]So, so you think you can [G]tell\n'
                   '[Am]Heaven from [G]hell, blue skies from [D]pain\n'

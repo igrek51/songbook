@@ -57,13 +57,11 @@ Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
             versionNumber: 1,
             isDefault: true,
             language: 'en',
-            key: 'G',
             content: '[Em]So, so you think you can [G]tell',
             metadata: const {
               'chords_notation': 3,
               'tabs': 'e|--3--3--|',
               'tempo_bpm': 62,
-              'capo': 2,
             },
           ),
         ],
@@ -86,7 +84,6 @@ Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
             versionNumber: 1,
             isDefault: true,
             language: 'pl',
-            key: 'C',
             content: '[C]W naszym mieście [G]żył marynarz',
             metadata: const {'chords_notation': 3},
           ),
@@ -107,7 +104,6 @@ Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
             versionNumber: 1,
             isDefault: true,
             language: 'de',
-            key: 'Am',
             content: '[Am]Lied text',
             metadata: const {'chords_notation': 3},
           ),
@@ -162,11 +158,11 @@ void main() {
 
       expect(find.text('Wish You Were Here'), findsOneWidget);
       expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
-      // Inline metadata badges on song rows (no language or Key badges).
+      // Inline metadata badges on song rows (no language, Key, or Capo badges).
       expect(find.text('Key G'), findsNothing);
+      expect(find.text('Capo 2'), findsNothing);
       expect(find.textContaining('· EN'), findsNothing);
       expect(find.text('62 BPM'), findsOneWidget);
-      expect(find.text('Capo 2'), findsOneWidget);
       expect(find.text('TAB'), findsOneWidget);
 
       // Open language filter sheet from top-bar button.
@@ -365,7 +361,7 @@ void main() {
   });
 
   testWidgets(
-    'Search language chip overrides excludedLanguages, Lyrics chip updates hint, and Key sheet filters with clear',
+    'Search language chip overrides excludedLanguages and Lyrics chip updates hint (no Key filter chip)',
     (tester) async {
       final (db, _) = await _pumpCatalogApp(
         tester,
@@ -393,24 +389,7 @@ void main() {
       await tester.tap(find.widgetWithText(ChoiceChip, 'DE'));
       await tester.pumpAndSettle();
       expect(find.text('Anonymous Folk'), findsOneWidget);
-
-      // Clear language chip and filter by Key using bottom sheet + 1-tap InputChip clear.
-      await tester.tap(find.widgetWithText(ChoiceChip, 'DE'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.widgetWithText(InputChip, 'Key'),
-        120,
-        scrollable: chipScrollable,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(InputChip, 'Key'));
-      await tester.pumpAndSettle();
-      expect(find.text('Filter by key'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'G'));
-      await tester.pumpAndSettle();
-      expect(find.text('Key: G'), findsOneWidget);
-      expect(find.text('Wish You Were Here'), findsOneWidget);
-      expect(find.text('Żółta Łódź Podwodna'), findsNothing);
+      expect(find.widgetWithText(InputChip, 'Key'), findsNothing);
     },
   );
 
@@ -501,7 +480,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(await DriftUserDataStore(db).getHistory(), isEmpty);
 
-      // Verify showSongDetailsDialog contract with custom song & activeVersion.
+      // Verify showSongDetailsDialog contract with detectedKey & userPreferences.
       final customSong = CustomSong(
         id: 'c-meta',
         title: 'Custom Acoustic',
@@ -510,18 +489,28 @@ void main() {
         metadata: const {
           'metre': '4/4',
           'strumming_pattern': 'D DU UDU',
-          'capo': 3,
         },
       );
       final ctx = tester.element(find.byType(Scaffold).first);
       final detailsFuture = showSongDetailsDialog(
         ctx,
         SongListItem.fromCustom(customSong),
+        detectedKey: 'G',
+        userPreferences: const SongTweak(
+          songRef: SongRef(songId: 'c-meta', isCustom: true),
+          transposition: -2,
+          capo: 3,
+          autoscrollSpeed: 0.25,
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.text('4/4'), findsOneWidget);
       expect(find.text('D DU UDU'), findsOneWidget);
+      expect(find.text('Detected key'), findsOneWidget);
+      expect(find.text('G'), findsOneWidget);
+      expect(find.text('-2'), findsOneWidget);
       expect(find.text('Fret 3'), findsOneWidget);
+      expect(find.text('0.25 /s'), findsOneWidget);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
       await detailsFuture;

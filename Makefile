@@ -7,8 +7,13 @@
 FLUTTER_DIR := flutter
 FLUTTER := flutter
 
-ANDROID_HOME := /opt/android-sdk
-JAVA_HOME := /usr/lib/jvm/java-21-openjdk-amd64
+ANDROID_HOME ?= /opt/android-sdk
+export ANDROID_HOME
+export ANDROID_SDK_ROOT ?= $(ANDROID_HOME)
+ifneq ($(wildcard /opt/flutter/bin/flutter),)
+export PATH := /opt/flutter/bin:$(PATH)
+endif
+JAVA_HOME ?= /usr/lib/jvm/java-21-openjdk-amd64
 GRADLE := JAVA_HOME=$(JAVA_HOME) ./gradlew
 ADB := $(ANDROID_HOME)/platform-tools/adb
 

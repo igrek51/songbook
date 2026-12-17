@@ -62,8 +62,8 @@ String previewActionLabel(PreviewTopBarAction action, [AppStrings? strings]) {
   };
 }
 
-/// Docked non-blocking Transpose panel pinned at the bottom of Song Preview
-/// so lyrics remain visible and scrollable above it.
+/// Docked non-blocking Transpose & Capo panel pinned at the bottom of Song
+/// Preview so lyrics remain visible and scrollable above it.
 class TransposeDockedPanel extends StatelessWidget {
   const TransposeDockedPanel({
     super.key,
@@ -73,6 +73,7 @@ class TransposeDockedPanel extends StatelessWidget {
     required this.onClose,
     this.detectedKeyLabel,
     this.capo,
+    this.onCapoChanged,
   });
 
   final int transposition;
@@ -81,6 +82,7 @@ class TransposeDockedPanel extends StatelessWidget {
   final VoidCallback onClose;
   final String? detectedKeyLabel;
   final int? capo;
+  final ValueChanged<int>? onCapoChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +92,7 @@ class TransposeDockedPanel extends StatelessWidget {
     final offsetLabel = transposition == 0
         ? '0'
         : (transposition > 0 ? '+$transposition' : '$transposition');
+    final activeCapo = (capo ?? 0).clamp(0, 12);
 
     return Material(
       color: colorScheme.surfaceContainerHigh,
@@ -103,14 +106,43 @@ class TransposeDockedPanel extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.exposure, size: 18, color: colorScheme.primary),
+                  Icon(Icons.iso, size: 18, color: colorScheme.primary),
                   const SizedBox(width: 8),
-                  Text(
-                    s.t('Transpose', 'Transpozycja'),
-                    style: theme.textTheme.titleSmall,
+                  Expanded(
+                    child: Text(
+                      onCapoChanged != null
+                          ? s.t('Transpose & Capo', 'Transpozycja i kapodaster')
+                          : s.t('Transpose', 'Transpozycja'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall,
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  if (detectedKeyLabel != null && detectedKeyLabel!.isNotEmpty)
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: transposition != 0
+                          ? colorScheme.primaryContainer
+                          : colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      offsetLabel,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: transposition != 0
+                            ? colorScheme.onPrimaryContainer
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  if (detectedKeyLabel != null &&
+                      detectedKeyLabel!.isNotEmpty) ...[
+                    const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -130,7 +162,8 @@ class TransposeDockedPanel extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (capo != null && capo! > 0) ...[
+                  ],
+                  if (onCapoChanged == null && activeCapo > 0) ...[
                     const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -142,14 +175,14 @@ class TransposeDockedPanel extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
-                        s.t('Capo $capo', 'Kapo $capo'),
+                        s.t('Capo $activeCapo', 'Kapo $activeCapo'),
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: colorScheme.onTertiaryContainer,
                         ),
                       ),
                     ),
                   ],
-                  const Spacer(),
+                  const SizedBox(width: 2),
                   IconButton(
                     tooltip: s.t(
                       'Close transpose panel',
@@ -170,8 +203,8 @@ class TransposeDockedPanel extends StatelessWidget {
                         'Transpose down 5 semitones',
                         'Transponuj w dół o 5 półtonów',
                       ),
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
+                      child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                         ),
                         onPressed: () => onTransposeDelta(-5),
@@ -198,40 +231,18 @@ class TransposeDockedPanel extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Tooltip(
-                      message: transposition == 0
-                          ? s.t('Original pitch', 'Oryginalna tonacja')
-                          : s.t(
-                              'Reset transposition to 0',
-                              'Resetuj transpozycję do 0',
-                            ),
-                      child: TextButton(
-                        style: TextButton.styleFrom(
+                      message: s.t(
+                        'Reset transposition to 0',
+                        'Resetuj transpozycję do 0',
+                      ),
+                      child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                         ),
-                        onPressed: transposition == 0 ? null : onReset,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                offsetLabel,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              if (transposition != 0) ...[
-                                const SizedBox(width: 2),
-                                Icon(
-                                  Icons.refresh,
-                                  size: 14,
-                                  color: colorScheme.primary,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                        onPressed: () {
+                          if (transposition != 0) onReset();
+                        },
+                        child: const Text('0'),
                       ),
                     ),
                   ),
@@ -258,8 +269,8 @@ class TransposeDockedPanel extends StatelessWidget {
                         'Transpose up 5 semitones',
                         'Transponuj w górę o 5 półtonów',
                       ),
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
+                      child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                         ),
                         onPressed: () => onTransposeDelta(5),
@@ -269,32 +280,95 @@ class TransposeDockedPanel extends StatelessWidget {
                   ),
                 ],
               ),
-              if (transposition < 0)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.music_note_outlined,
-                        size: 14,
-                        color: colorScheme.onSurfaceVariant,
+              if (onCapoChanged != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.straighten_outlined,
+                      size: 16,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      s.t('Capo', 'Kapodaster'),
+                      style: theme.textTheme.labelLarge,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.t(
+                          'Reminder only (chords unchanged)',
+                          'Tylko przypomnienie (akordy bez zmian)',
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          s.t(
-                            'Capo ${-transposition} = original pitch',
-                            'Kapodaster ${-transposition} = oryginalna tonacja',
+                    ),
+                    IconButton(
+                      tooltip: s.t(
+                        'Decrease capo fret',
+                        'Zmniejsz próg kapodastra',
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.remove_circle_outline, size: 20),
+                      onPressed: activeCapo > 0
+                          ? () => onCapoChanged!(activeCapo - 1)
+                          : null,
+                    ),
+                    Tooltip(
+                      message: activeCapo > 0
+                          ? s.t('Clear capo', 'Wyłącz kapodaster')
+                          : s.t('No capo', 'Bez kapodastra'),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: activeCapo > 0 ? () => onCapoChanged!(0) : null,
+                        child: Container(
+                          constraints: const BoxConstraints(minWidth: 58),
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
                           ),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
+                          decoration: BoxDecoration(
+                            color: activeCapo > 0
+                                ? colorScheme.tertiaryContainer
+                                : colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            activeCapo > 0
+                                ? s.t('Fret $activeCapo', 'Próg $activeCapo')
+                                : s.t('Off', 'Brak'),
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: activeCapo > 0
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color: activeCapo > 0
+                                  ? colorScheme.onTertiaryContainer
+                                  : colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    IconButton(
+                      tooltip: s.t(
+                        'Increase capo fret',
+                        'Zwiększ próg kapodastra',
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.add_circle_outline, size: 20),
+                      onPressed: activeCapo < 12
+                          ? () => onCapoChanged!(activeCapo + 1)
+                          : null,
+                    ),
+                  ],
                 ),
+              ],
             ],
           ),
         ),
@@ -520,6 +594,7 @@ Future<void> showPreviewQuickSettingsSheet(
   WidgetRef ref, {
   VoidCallback? onToggleFullscreen,
   bool isFullscreen = false,
+  VoidCallback? onOpenSongPreferences,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -536,6 +611,7 @@ Future<void> showPreviewQuickSettingsSheet(
             scrollController: scrollController,
             onToggleFullscreen: onToggleFullscreen,
             isFullscreen: isFullscreen,
+            onOpenSongPreferences: onOpenSongPreferences,
           );
         },
       );
@@ -548,11 +624,13 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
     required this.scrollController,
     this.onToggleFullscreen,
     this.isFullscreen = false,
+    this.onOpenSongPreferences,
   });
 
   final ScrollController scrollController;
   final VoidCallback? onToggleFullscreen;
   final bool isFullscreen;
+  final VoidCallback? onOpenSongPreferences;
 
   static const int _maxPinnedShortcuts = 6;
 
@@ -603,6 +681,22 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
               ),
           ],
         ),
+        if (onOpenSongPreferences != null) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.of(context).pop();
+              onOpenSongPreferences!();
+            },
+            icon: const Icon(Icons.display_settings_outlined, size: 18),
+            label: Text(
+              s.t(
+                'Song preferences (Transpose, Capo, Speed)',
+                'Preferencje piosenki (Transpozycja, Kapo, Prędkość)',
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         Text(
           s.t('Chords display', 'Wyświetlanie chwytów'),
@@ -925,4 +1019,358 @@ class _ChordsDisplayStylePreviewState extends State<ChordsDisplayStylePreview> {
       child: widget.interactive ? canvas : IgnorePointer(child: canvas),
     );
   }
+}
+
+/// Modal bottom sheet consolidating per-song user preferences:
+/// preferred transposition semitones, capo fret reminder (0..12), and
+/// individual autoscroll speed.
+Future<void> showSongPreferencesSheet(
+  BuildContext context, {
+  required String songTitle,
+  required int Function() getTransposition,
+  required int Function() getCapo,
+  required String? Function() getDetectedKeyLabel,
+  required AutoscrollController autoscrollController,
+  required double defaultAutoscrollSpeed,
+  required bool Function() hasCustomSpeed,
+  required ValueChanged<int> onTranspositionChanged,
+  required ValueChanged<int> onCapoChanged,
+  required ValueChanged<double> onSpeedChanged,
+  required VoidCallback onResetSpeed,
+  required VoidCallback onResetAll,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) {
+      return StatefulBuilder(
+        builder: (context, setModalState) {
+          return AnimatedBuilder(
+            animation: autoscrollController,
+            builder: (context, _) {
+              final s = AppStrings.of(context);
+              final theme = Theme.of(context);
+              final colorScheme = theme.colorScheme;
+              final transposition = getTransposition();
+              final capo = getCapo().clamp(0, 12);
+              final detectedKey = getDetectedKeyLabel();
+              final speed = autoscrollController.speed;
+              final customSpeed = hasCustomSpeed();
+              final hasAnyPref = transposition != 0 || capo > 0 || customSpeed;
+              final offsetLabel = transposition == 0
+                  ? '0'
+                  : (transposition > 0 ? '+$transposition' : '$transposition');
+
+              return SafeArea(
+                top: false,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        s.t('Song Preferences', 'Preferencje piosenki'),
+                        style: theme.textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        songTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // 1. Transposition (with live auto-detected key)
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.iso,
+                            size: 18,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            s.t('Transposition', 'Transpozycja'),
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          const Spacer(),
+                          if (detectedKey != null && detectedKey.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colorScheme.secondaryContainer,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                s.t(
+                                  'Key: $detectedKey',
+                                  'Tonacja: $detectedKey',
+                                ),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.onSecondaryContainer,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                onTranspositionChanged(transposition - 1);
+                                setModalState(() {});
+                              },
+                              child: const Text('-1'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextButton(
+                              onPressed: transposition == 0
+                                  ? null
+                                  : () {
+                                      onTranspositionChanged(0);
+                                      setModalState(() {});
+                                    },
+                              child: Text(
+                                offsetLabel,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                onTranspositionChanged(transposition + 1);
+                                setModalState(() {});
+                              },
+                              child: const Text('+1'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+
+                      // 2. Capo fret position (independent reminder)
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.straighten_outlined,
+                            size: 18,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            s.t('Capo position', 'Pozycja kapodastra'),
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            tooltip: s.t(
+                              'Decrease capo fret',
+                              'Zmniejsz próg kapodastra',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.remove_circle_outline,
+                              size: 20,
+                            ),
+                            onPressed: capo > 0
+                                ? () {
+                                    onCapoChanged(capo - 1);
+                                    setModalState(() {});
+                                  }
+                                : null,
+                          ),
+                          Text(
+                            capo > 0
+                                ? s.t('Fret $capo', 'Próg $capo')
+                                : s.t('Off', 'Brak'),
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: s.t(
+                              'Increase capo fret',
+                              'Zwiększ próg kapodastra',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.add_circle_outline,
+                              size: 20,
+                            ),
+                            onPressed: capo < 12
+                                ? () {
+                                    onCapoChanged(capo + 1);
+                                    setModalState(() {});
+                                  }
+                                : null,
+                          ),
+                        ],
+                      ),
+                      Text(
+                        s.t(
+                          'Independent fret reminder badge. Does not shift displayed chords.',
+                          'Niezależne przypomnienie progu. Nie zmienia wyświetlanych akordów.',
+                        ),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final fret in const [0, 1, 2, 3, 4, 5, 7])
+                            ChoiceChip(
+                              label: Text(
+                                fret == 0 ? s.t('Off', 'Brak') : '$fret',
+                              ),
+                              selected: capo == fret,
+                              onSelected: (_) {
+                                onCapoChanged(fret);
+                                setModalState(() {});
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+
+                      // 3. Individual autoscroll speed
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.speed_outlined,
+                            size: 18,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            s.t('Autoscroll speed', 'Prędkość autoprzewijania'),
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${speed.toStringAsFixed(2)} /s',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: customSpeed
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurfaceVariant,
+                              fontWeight: customSpeed
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                          if (customSpeed)
+                            IconButton(
+                              tooltip: s.t(
+                                'Reset to default speed (${defaultAutoscrollSpeed.toStringAsFixed(2)})',
+                                'Przywróć domyślną prędkość (${defaultAutoscrollSpeed.toStringAsFixed(2)})',
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.refresh, size: 18),
+                              onPressed: () {
+                                onResetSpeed();
+                                setModalState(() {});
+                              },
+                            ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: s.t('Slower', 'Wolniej'),
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.remove_circle_outline,
+                              size: 20,
+                            ),
+                            onPressed:
+                                speed > AutoscrollController.minSpeed + 1e-4
+                                ? () {
+                                    final next = (speed - 0.02).clamp(
+                                      AutoscrollController.minSpeed,
+                                      AutoscrollController.maxSpeed,
+                                    );
+                                    onSpeedChanged(next);
+                                    setModalState(() {});
+                                  }
+                                : null,
+                          ),
+                          Expanded(
+                            child: Slider(
+                              value: speed.clamp(
+                                AutoscrollController.minSpeed,
+                                AutoscrollController.maxSpeed,
+                              ),
+                              min: AutoscrollController.minSpeed,
+                              max: AutoscrollController.maxSpeed,
+                              onChanged: (v) {
+                                onSpeedChanged(v);
+                                setModalState(() {});
+                              },
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: s.t('Faster', 'Szybciej'),
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.add_circle_outline,
+                              size: 20,
+                            ),
+                            onPressed:
+                                speed < AutoscrollController.maxSpeed - 1e-4
+                                ? () {
+                                    final next = (speed + 0.02).clamp(
+                                      AutoscrollController.minSpeed,
+                                      AutoscrollController.maxSpeed,
+                                    );
+                                    onSpeedChanged(next);
+                                    setModalState(() {});
+                                  }
+                                : null,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: hasAnyPref
+                            ? () {
+                                onResetAll();
+                                setModalState(() {});
+                              }
+                            : null,
+                        icon: const Icon(Icons.restore, size: 18),
+                        label: Text(
+                          s.t(
+                            'Reset all preferences for this song',
+                            'Resetuj wszystkie preferencje tej piosenki',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+    },
+  );
 }

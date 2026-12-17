@@ -137,7 +137,6 @@ Future<SongbookDatabase> _pumpPreviewApp(
             versionNumber: 1,
             isDefault: true,
             language: 'en',
-            key: 'G',
             content:
                 '[Em]So, so you think you can [G]tell\n'
                 '[Am]Heaven from [G]hell\n'
@@ -159,7 +158,6 @@ Future<SongbookDatabase> _pumpPreviewApp(
             versionNumber: 2,
             isDefault: false,
             language: 'en',
-            key: 'A',
             content: '[F#m]Alternative arrangement in [A]major',
             metadata: const {'chords_notation': 3},
           ),
@@ -262,14 +260,20 @@ void main() {
       expect(find.text('110 BPM · 4/4'), findsOneWidget);
       expect(find.byTooltip('Play strumming'), findsOneWidget);
 
-      // Open docked Transpose panel and transpose +1
+      // Open docked Transpose & Capo panel and transpose +1
       await tester.tap(find.byTooltip('Transpose'));
       await tester.pumpAndSettle();
-      expect(find.text('Transpose'), findsOneWidget);
+      expect(find.text('Transpose & Capo'), findsOneWidget);
 
       await tester.tap(find.text('+1'));
       await tester.pumpAndSettle();
+      // Current offset (+1) displayed above the buttons, center button stays "0".
       expect(find.text('+1'), findsWidgets);
+      expect(find.widgetWithText(FilledButton, '0'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '-5'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '-1'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '+1'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '+5'), findsOneWidget);
 
       // Persisted tweak in Drift
       final userStore = DriftUserDataStore(db);
@@ -277,6 +281,17 @@ void main() {
         const SongRef(songId: 'uuid-wish', isCustom: false),
       );
       expect(tweak?.transposition, 1);
+
+      // Tapping center "0" button resets transposition back to 0.
+      await tester.tap(find.widgetWithText(FilledButton, '0'));
+      await tester.pumpAndSettle();
+      expect(find.text('+1'), findsOneWidget);
+      expect(
+        await userStore.getTweak(
+          const SongRef(songId: 'uuid-wish', isCustom: false),
+        ),
+        isNull,
+      );
 
       // Open docked Autoscroll panel
       await tester.tap(find.byTooltip('Autoscroll'));
@@ -383,7 +398,7 @@ void main() {
       expect(transposeBtn, findsOneWidget);
       expect(find.byIcon(Icons.menu), findsOneWidget);
       expect(find.byIcon(Icons.arrow_back), findsOneWidget);
-      expect(find.byIcon(Icons.exposure), findsOneWidget);
+      expect(find.byIcon(Icons.iso), findsOneWidget);
       expect(find.byIcon(Icons.tune), findsOneWidget);
       expect(find.byIcon(Icons.grid_on), findsOneWidget);
       expect(find.byIcon(Icons.speed_outlined), findsOneWidget);
@@ -405,27 +420,28 @@ void main() {
       // Transpose -5 stays signed (-5, not +7), then -5 -> -10, then -5 -> -3 (v1 compatible).
       await tester.tap(find.byTooltip('Transpose'));
       await tester.pumpAndSettle();
-      final minus5Btn = find.widgetWithText(OutlinedButton, '-5');
+      final minus5Btn = find.widgetWithText(FilledButton, '-5');
       await tester.tap(minus5Btn);
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextButton, '-5'), findsOneWidget);
+      expect(find.text('-5'), findsWidgets);
       expect(find.text('+7'), findsNothing);
+      expect(find.widgetWithText(FilledButton, '0'), findsOneWidget);
 
       await tester.tap(minus5Btn);
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextButton, '-10'), findsOneWidget);
+      expect(find.text('-10'), findsWidgets);
 
       await tester.tap(minus5Btn);
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextButton, '-3'), findsOneWidget);
+      expect(find.text('-3'), findsWidgets);
 
-      await tester.tap(find.widgetWithText(TextButton, '-3'));
+      await tester.tap(find.widgetWithText(FilledButton, '0'));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextButton, '0'), findsOneWidget);
+      expect(find.text('0'), findsNWidgets(2));
 
-      await tester.tap(find.widgetWithText(OutlinedButton, '+5'));
+      await tester.tap(find.widgetWithText(FilledButton, '+5'));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextButton, '+5'), findsOneWidget);
+      expect(find.text('+5'), findsWidgets);
 
       await tester.tap(find.byTooltip('Close transpose panel'));
       await tester.pumpAndSettle();
@@ -784,20 +800,61 @@ void main() {
   });
 
   testWidgets(
-    'Song Preview shows Capo pill, capo transpose hint, keeps More options when collapsed, supports fullscreen overlay & autoscroll fine controls',
+    'Song Preview auto-applies saved per-song preferences with 1-tap Reset, edits Capo & Song Preferences sheet, keeps More options when collapsed, and supports fullscreen & autoscroll fine controls',
     (tester) async {
-      await _pumpPreviewApp(
+      final db = await _pumpPreviewApp(
         tester,
         initialLocation: '/song/public/uuid-wish',
+        seedUserData: (userStore) async {
+          await userStore.saveSettings(
+            AppSettings(
+              restoreTransposition: true,
+              autoscrollIndividualSpeed: true,
+            ),
+          );
+          await userStore.upsertTweak(
+            const SongTweak(
+              songRef: SongRef(songId: 'uuid-wish', isCustom: false),
+              transposition: 2,
+              capo: 2,
+              autoscrollSpeed: 0.35,
+            ),
+          );
+        },
       );
 
-      // Capo 2 badge visible in header.
+      // Saved per-song Capo 2 badge visible in header and applied-preferences banner shown!
       expect(find.text('Capo 2'), findsOneWidget);
+      expect(find.textContaining('Preferences: +2'), findsOneWidget);
+      expect(find.text('Reset'), findsOneWidget);
 
       // Collapse toolbar -> More options stays reachable in Row 1!
       await tester.tap(find.byTooltip('Collapse toolbar'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('More options'), findsOneWidget);
+
+      // Open Song Preferences sheet from More options and verify Capo & Transposition controls.
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Song preferences'));
+      await tester.pumpAndSettle();
+      expect(find.text('Song Preferences'), findsOneWidget);
+      expect(find.text('Fret 2'), findsOneWidget);
+      // Bump capo to Fret 3 inside sheet and verify persistence (without shifting chords).
+      await tester.tap(find.byTooltip('Increase capo fret'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fret 3'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Song Preferences'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Capo 3'), findsOneWidget);
+
+      final userStore = DriftUserDataStore(db);
+      final updatedTweak = await userStore.getTweak(
+        const SongRef(songId: 'uuid-wish', isCustom: false),
+      );
+      expect(updatedTweak?.transposition, 2);
+      expect(updatedTweak?.capo, 3);
+      expect(updatedTweak?.autoscrollSpeed, closeTo(0.35, 1e-6));
 
       // Enter fullscreen from More options -> both Autoscroll pill and Exit fullscreen shown.
       await tester.tap(find.byTooltip('More options'));
@@ -813,15 +870,13 @@ void main() {
       await tester.tap(find.byTooltip('Expand toolbar'));
       await tester.pumpAndSettle();
 
-      // Open Transpose panel: Capo pill visible, transposing down shows capo hint
-      // and suppresses redundant HUD toast.
+      // Open Transpose & Capo panel: Fret 3 shown, transposing suppresses redundant HUD toast.
       await tester.tap(find.byTooltip('Transpose'));
       await tester.pumpAndSettle();
-      expect(find.text('Capo 2'), findsNWidgets(2));
+      expect(find.text('Fret 3'), findsOneWidget);
       await tester.tap(find.text('-1'));
       await tester.pumpAndSettle();
-      expect(find.text('Capo 1 = original pitch'), findsOneWidget);
-      expect(find.text('Transpose: -1'), findsNothing);
+      expect(find.text('Transpose: +1'), findsNothing);
 
       // Open Autoscroll panel: fine-step buttons & updated wording present.
       await tester.tap(find.byTooltip('Autoscroll'));
@@ -830,10 +885,28 @@ void main() {
       expect(find.byTooltip('Slower (-0.02)'), findsOneWidget);
       expect(find.byTooltip('Faster (+0.02)'), findsOneWidget);
 
-      // Speed fine-step +0.02 increments displayed speed.
+      // Speed fine-step +0.02 increments displayed speed from saved 0.35 -> 0.37.
       await tester.tap(find.byTooltip('Faster (+0.02)'));
       await tester.pump();
-      expect(find.text('0.22 /s'), findsOneWidget);
+      expect(find.text('0.37 /s'), findsOneWidget);
+
+      // Reset all preferences from Song Preferences sheet clears Drift row & Capo badge.
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Song preferences'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset all preferences for this song'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.text('Song Preferences'))).pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Capo 3'), findsNothing);
+      expect(
+        await userStore.getTweak(
+          const SongRef(songId: 'uuid-wish', isCustom: false),
+        ),
+        isNull,
+      );
     },
   );
 

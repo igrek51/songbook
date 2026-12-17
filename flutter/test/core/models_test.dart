@@ -98,5 +98,37 @@ void main() {
       const customRef = SongRef(songId: 'abc123', isCustom: true);
       expect(customRef.needsLegacyRemap, isFalse);
     });
+
+    test('SongTweak supports capo, isDefault, copyWith(clearCapo), and JSON round-trip', () {
+      const ref = SongRef(songId: 'song-1', isCustom: false);
+      const empty = SongTweak(songRef: ref);
+      expect(empty.isDefault, isTrue);
+      expect(empty.toJson().containsKey('capo'), isFalse);
+
+      const zeroCapo = SongTweak(songRef: ref, capo: 0);
+      expect(zeroCapo.isDefault, isTrue);
+      expect(zeroCapo.toJson().containsKey('capo'), isFalse);
+
+      const withCapo = SongTweak(
+        songRef: ref,
+        transposition: -2,
+        capo: 3,
+        autoscrollSpeed: 0.25,
+      );
+      expect(withCapo.isDefault, isFalse);
+      final json = withCapo.toJson();
+      expect(json['capo'], 3);
+      expect(SongTweak.fromJson(json), withCapo);
+
+      final cleared = withCapo.copyWith(clearCapo: true);
+      expect(cleared.capo, isNull);
+      expect(cleared.transposition, -2);
+      expect(cleared.autoscrollSpeed, 0.25);
+
+      // Capo-only tweak is non-default.
+      const capoOnly = SongTweak(songRef: ref, capo: 4);
+      expect(capoOnly.isDefault, isFalse);
+      expect(SongTweak.fromJson(capoOnly.toJson()), capoOnly);
+    });
   });
 }

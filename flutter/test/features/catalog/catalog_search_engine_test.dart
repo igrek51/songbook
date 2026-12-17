@@ -9,7 +9,6 @@ void main() {
     required String title,
     List<String> artists = const [],
     String? language,
-    String? key,
     String content = '[C]Lyrics',
     String? tabs,
     String? strumming,
@@ -35,7 +34,6 @@ void main() {
           versionNumber: 1,
           isDefault: true,
           language: language,
-          key: key,
           content: content,
           metadata: {
             'tabs': ?tabs,
@@ -64,7 +62,6 @@ void main() {
           title: 'Żółta Łódź Podwodna',
           artists: const ['The Beatles', 'Mój Zespół'],
           language: 'pl',
-          key: 'G',
           content: '[G]W naszym mieście [D]żył marynarz',
           strumming: 'D DU UDU',
           tags: const ['campfire'],
@@ -78,7 +75,6 @@ void main() {
           title: 'Wish You Were Here',
           artists: const ['Pink Floyd'],
           language: 'en',
-          key: 'G',
           content: '[Em]So, so you think you can [G]tell',
           tabs: 'e|--3--3--|',
           tags: const ['rock'],
@@ -92,7 +88,6 @@ void main() {
           title: 'Traditional Shanty',
           artists: const [],
           language: 'en',
-          key: 'Am',
           content: '[Am]Way hay and up she rises',
           rank: 3.0,
           updatedAt: DateTime.utc(2026, 1, 1),
@@ -122,7 +117,7 @@ void main() {
       expect(artistMatches.map((e) => e.ref.songId), ['2']);
     });
 
-    test('filters by tabs, strumming, key, tag, and dynamic language exclusions', () {
+    test('filters by tabs, strumming, tag, and dynamic language exclusions', () {
       expect(
         CatalogSearchEngine.search(
           items,
@@ -140,9 +135,9 @@ void main() {
       expect(
         CatalogSearchEngine.search(
           items,
-          const SongSearchFilter(key: 'Am'),
+          const SongSearchFilter(tag: 'rock'),
         ).map((e) => e.ref.songId),
-        ['3'],
+        ['2'],
       );
       expect(
         CatalogSearchEngine.sortTopSongs(items, excludedLanguages: {'en'})
