@@ -139,9 +139,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   StreamSubscription<PlatformEvent>? _platformEventSub;
   PlatformBridge? _platformBridge;
   Timer? _hudTimer;
+  Timer? _appliedPrefsTimer;
   Future<void> _tweakWriteQueue = Future<void>.value();
 
   int _transposition = 0;
+  int _capo = 0;
+  double? _savedCustomSpeed;
   int _selectedVersionIndex = 0;
   bool _isFullscreen = false;
   bool _toolbarExpanded = true;
@@ -155,8 +158,10 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   bool _spectatorShowFullLyrics = false;
   bool _spectatorScrollPaused = false;
   String? _hudMessage;
+  String? _appliedPrefsBanner;
   bool _autostartTriggered = false;
   bool _userEditedTransposition = false;
+  bool _userEditedCapo = false;
   bool _userEditedSpeed = false;
   int _loadGeneration = 0;
   double? _liveFontSize;
@@ -240,7 +245,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       unawaited(_speedSaver.flush());
       _autoscrollController.stop();
       _canvasController.resetScroll();
+      _appliedPrefsTimer?.cancel();
+      _appliedPrefsBanner = null;
       _transposition = 0;
+      _capo = 0;
+      _savedCustomSpeed = null;
       _selectedVersionIndex = 0;
       _uniqueChords = const [];
       _detectedKeyLabel = null;
@@ -252,6 +261,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       _spectatorScrollPaused = false;
       _autostartTriggered = false;
       _userEditedTransposition = false;
+      _userEditedCapo = false;
       _userEditedSpeed = false;
       _loadGeneration++;
       _activePanel = widget.isCastLive ? _DockedPanel.cast : _DockedPanel.none;
@@ -713,6 +723,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   Future<void> _loadSongTweaks() async {
     final gen = ++_loadGeneration;
     final targetRef = _songRef;
+    await _libraryController.initialized;
+    if (!mounted || gen != _loadGeneration) return;
     final tweak = await _userDataStore.getTweak(targetRef);
     if (!mounted || gen != _loadGeneration) return;
 
@@ -720,23 +732,54 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final settings = library.settings;
     var appliedCustomSpeed = false;
     var restoredTransposition = false;
+    var restoredCapo = false;
+    int? nextTransposition;
+    int? nextCapo;
+    double? nextCustomSpeed;
     if (tweak != null) {
       if (!_userEditedTransposition &&
           settings.restoreTransposition &&
           tweak.transposition != 0) {
-        final normalized = tweak.transposition.remainder(12);
-        setState(() => _transposition = normalized);
+        nextTransposition = tweak.transposition.remainder(12);
         restoredTransposition = true;
       }
-      if (!_userEditedSpeed &&
-          settings.autoscrollIndividualSpeed &&
-          tweak.autoscrollSpeed != null) {
+      if (!_userEditedCapo && tweak.capo != null && tweak.capo! > 0) {
+        nextCapo = tweak.capo!.clamp(0, 12);
+        restoredCapo = true;
+      }
+      if (!_userEditedSpeed && tweak.autoscrollSpeed != null) {
         _autoscrollController.setSpeed(
           tweak.autoscrollSpeed!,
           notifyPersistence: false,
         );
+        nextCustomSpeed = tweak.autoscrollSpeed;
         appliedCustomSpeed = true;
       }
+    }
+    if (restoredTransposition || restoredCapo || appliedCustomSpeed) {
+      final s = AppStrings.of(context);
+      final parts = <String>[
+        if (restoredTransposition && nextTransposition != null)
+          nextTransposition > 0 ? '+$nextTransposition' : '$nextTransposition',
+        if (restoredCapo && nextCapo != null)
+          s.t('Capo $nextCapo', 'Kapo $nextCapo'),
+        if (appliedCustomSpeed && nextCustomSpeed != null)
+          '${nextCustomSpeed.toStringAsFixed(2)} /s',
+      ];
+      final summary = s.t(
+        'Preferences: ${parts.join(' · ')}',
+        'Preferencje: ${parts.join(' · ')}',
+      );
+      _appliedPrefsTimer?.cancel();
+      setState(() {
+        if (nextTransposition != null) _transposition = nextTransposition;
+        if (nextCapo != null) _capo = nextCapo;
+        if (nextCustomSpeed != null) _savedCustomSpeed = nextCustomSpeed;
+        _appliedPrefsBanner = summary;
+      });
+      _appliedPrefsTimer = Timer(const Duration(seconds: 6), () {
+        if (mounted) setState(() => _appliedPrefsBanner = null);
+      });
     }
     if (!_userEditedSpeed && !appliedCustomSpeed) {
       final item = library.resolveRef(targetRef);
@@ -778,24 +821,41 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   void _handleAutoscrollSpeedChanged(double speed) {
     _userEditedSpeed = true;
+    final settings = ref.read(libraryControllerProvider).settings;
+    if (settings.autoscrollIndividualSpeed && mounted) {
+      setState(() => _savedCustomSpeed = speed);
+    }
     _speedSaver.schedule((ref: _songRef, speed: speed));
   }
 
   Future<void> _persistSongTweak({
     SongRef? songRef,
     int? transposition,
+    int? capo,
+    bool clearCapo = false,
     double? autoscrollSpeed,
+    bool clearAutoscrollSpeed = false,
   }) {
     final targetRef = songRef ?? _songRef;
     final fallbackTransposition = _transposition;
+    final fallbackCapo = _capo > 0 ? _capo : null;
     final next = _tweakWriteQueue.then((_) async {
       final existing = await _userDataStore.getTweak(targetRef);
+      final resolvedCapo = clearCapo
+          ? null
+          : (capo ?? existing?.capo ?? fallbackCapo);
+      final normalizedCapo = (resolvedCapo != null && resolvedCapo > 0)
+          ? resolvedCapo.clamp(1, 12)
+          : null;
       await _userDataStore.upsertTweak(
         SongTweak(
           songRef: targetRef,
           transposition:
               transposition ?? existing?.transposition ?? fallbackTransposition,
-          autoscrollSpeed: autoscrollSpeed ?? existing?.autoscrollSpeed,
+          capo: normalizedCapo,
+          autoscrollSpeed: clearAutoscrollSpeed
+              ? null
+              : (autoscrollSpeed ?? existing?.autoscrollSpeed),
         ),
       );
       await _libraryController.recordTweakUpdated(targetRef);
@@ -804,10 +864,135 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     return next;
   }
 
+  SongTweak? _currentSongTweak() {
+    if (widget.isCastLive) return null;
+    final tweak = SongTweak(
+      songRef: _songRef,
+      transposition: _transposition,
+      capo: _capo > 0 ? _capo : null,
+      autoscrollSpeed: _savedCustomSpeed,
+    );
+    return tweak.isDefault ? null : tweak;
+  }
+
+  void _applyCapo(int next, {bool showHud = true}) {
+    _userEditedCapo = true;
+    _appliedPrefsTimer?.cancel();
+    final clamped = next.clamp(0, 12);
+    setState(() {
+      _capo = clamped;
+      _appliedPrefsBanner = null;
+    });
+    if (showHud) {
+      final s = AppStrings.of(context);
+      _showHudMessage(
+        clamped > 0
+            ? s.t('Capo: Fret $clamped', 'Kapodaster: próg $clamped')
+            : s.t('Capo: Off', 'Kapodaster: brak'),
+      );
+    }
+    if (!widget.isCastLive) {
+      unawaited(
+        _persistSongTweak(
+          capo: clamped > 0 ? clamped : null,
+          clearCapo: clamped == 0,
+        ),
+      );
+    }
+  }
+
+  void _resetCustomSpeed() {
+    _userEditedSpeed = true;
+    final defaultSpeed = ref
+        .read(libraryControllerProvider)
+        .settings
+        .autoscrollSpeed;
+    _autoscrollController.setSpeed(defaultSpeed, notifyPersistence: false);
+    setState(() => _savedCustomSpeed = null);
+    if (!widget.isCastLive) {
+      unawaited(_persistSongTweak(clearAutoscrollSpeed: true));
+    }
+  }
+
+  void _resetSongPreferences() {
+    _appliedPrefsTimer?.cancel();
+    _userEditedTransposition = true;
+    _userEditedCapo = true;
+    _userEditedSpeed = true;
+    final defaultSpeed = ref
+        .read(libraryControllerProvider)
+        .settings
+        .autoscrollSpeed;
+    _autoscrollController.setSpeed(defaultSpeed, notifyPersistence: false);
+    setState(() {
+      _transposition = 0;
+      _capo = 0;
+      _savedCustomSpeed = null;
+      _appliedPrefsBanner = null;
+    });
+    if (!widget.isCastLive) {
+      final targetRef = _songRef;
+      final next = _tweakWriteQueue.then((_) async {
+        await _userDataStore.deleteTweak(targetRef);
+        await _libraryController.recordTweakUpdated(targetRef);
+      });
+      _tweakWriteQueue = next.catchError((Object _) {});
+      unawaited(next);
+    }
+    final cast = ref.read(castControllerProvider);
+    if (cast.isPresenter) {
+      unawaited(
+        ref.read(castControllerProvider.notifier).broadcastTransposition(0),
+      );
+    }
+    if (mounted) {
+      final s = AppStrings.of(context);
+      _showHudMessage(
+        s.t('Song preferences reset', 'Zresetowano preferencje piosenki'),
+      );
+    }
+  }
+
+  void _openSongPreferencesSheet(SongListItem item) {
+    final defaultSpeed = ref
+        .read(libraryControllerProvider)
+        .settings
+        .autoscrollSpeed;
+    unawaited(
+      showSongPreferencesSheet(
+        context,
+        songTitle: item.title,
+        getTransposition: () => _transposition,
+        getCapo: () => _capo,
+        getDetectedKeyLabel: () => _detectedKeyLabel,
+        autoscrollController: _autoscrollController,
+        defaultAutoscrollSpeed: defaultSpeed,
+        hasCustomSpeed: () => _savedCustomSpeed != null,
+        onTranspositionChanged: (next) =>
+            _applyTransposition(next, showHud: false),
+        onCapoChanged: (next) => _applyCapo(next, showHud: false),
+        onSpeedChanged: (next) {
+          _userEditedSpeed = true;
+          _autoscrollController.setSpeed(next, notifyPersistence: false);
+          setState(() => _savedCustomSpeed = next);
+          if (!widget.isCastLive) {
+            unawaited(_persistSongTweak(autoscrollSpeed: next));
+          }
+        },
+        onResetSpeed: _resetCustomSpeed,
+        onResetAll: _resetSongPreferences,
+      ),
+    );
+  }
+
   void _applyTransposition(int next, {bool showHud = true}) {
     _userEditedTransposition = true;
+    _appliedPrefsTimer?.cancel();
     final normalized = next.remainder(12);
-    setState(() => _transposition = normalized);
+    setState(() {
+      _transposition = normalized;
+      _appliedPrefsBanner = null;
+    });
     if (showHud) {
       final s = AppStrings.of(context);
       final label = normalized == 0
@@ -864,6 +1049,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             ref,
             onToggleFullscreen: () => _setFullscreen(!_isFullscreen),
             isFullscreen: _isFullscreen,
+            onOpenSongPreferences: widget.isCastLive
+                ? null
+                : () => _openSongPreferencesSheet(item),
           ),
         );
       case PreviewTopBarAction.favourite:
@@ -1046,6 +1234,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     }
     _hudTimer?.cancel();
+    _appliedPrefsTimer?.cancel();
     unawaited(_platformEventSub?.cancel());
     _platformEventSub = null;
     _releasePlatformHardware();
@@ -1219,8 +1408,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         version?.strummingPattern ?? item.customSong?.strummingPattern;
     final tempoBpm = version?.tempoBpm ?? item.customSong?.tempoBpm;
     final metre = version?.metre ?? item.customSong?.metre;
-    final songCapo =
-        version?.capo ?? (item.customSong?.metadata['capo'] as num?)?.toInt();
+    final int? songCapo = (!widget.isCastLive && _capo > 0) ? _capo : null;
     final strummingPattern =
         (strummingRaw != null && strummingRaw.trim().isNotEmpty)
         ? StrummingPattern.parse(
@@ -1383,29 +1571,35 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                             padding: const EdgeInsets.only(
                                               top: 3,
                                             ),
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 7,
-                                                    vertical: 1.5,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.18,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              onTap: () => _togglePanel(
+                                                _DockedPanel.transpose,
                                               ),
-                                              child: Text(
-                                                s.t(
-                                                  'Capo $songCapo',
-                                                  'Kapo $songCapo',
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 1.5,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.18),
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
                                                 ),
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                  height: 1.15,
+                                                child: Text(
+                                                  s.t(
+                                                    'Capo $songCapo',
+                                                    'Kapo $songCapo',
+                                                  ),
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    height: 1.15,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1445,12 +1639,17 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                     onSelected: (choice) {
                                       if (choice == 'fullscreen') {
                                         _setFullscreen(true);
+                                      } else if (choice == 'prefs') {
+                                        _openSongPreferencesSheet(item);
                                       } else if (choice == 'info') {
                                         unawaited(
                                           showSongDetailsDialog(
                                             context,
                                             item,
                                             activeVersion: version,
+                                            detectedKey: _detectedKeyLabel,
+                                            userPreferences:
+                                                _currentSongTweak(),
                                           ),
                                         );
                                       } else if (choice == 'playlist') {
@@ -1587,6 +1786,23 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                               s.t(
                                                 'Save a personal copy',
                                                 'Zapisz własną kopię',
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (!widget.isCastLive)
+                                        PopupMenuItem<String>(
+                                          value: 'prefs',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: const Icon(
+                                              Icons.display_settings_outlined,
+                                            ),
+                                            title: Text(
+                                              s.t(
+                                                'Song preferences',
+                                                'Preferencje piosenki',
                                               ),
                                             ),
                                           ),
@@ -1825,6 +2041,89 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                             },
                           ),
                         ),
+                      if (_appliedPrefsBanner != null && !_isFullscreen)
+                        Positioned(
+                          top: 10,
+                          left: 16,
+                          right: 16,
+                          child: Center(
+                            child: Material(
+                              color: colorScheme.secondaryContainer.withValues(
+                                alpha: 0.95,
+                              ),
+                              borderRadius: BorderRadius.circular(20),
+                              elevation: 3,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  4,
+                                  4,
+                                  4,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.display_settings_outlined,
+                                      size: 15,
+                                      color: colorScheme.onSecondaryContainer,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        _appliedPrefsBanner!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelMedium
+                                            ?.copyWith(
+                                              color: colorScheme
+                                                  .onSecondaryContainer,
+                                            ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                        minimumSize: const Size(0, 28),
+                                      ),
+                                      onPressed: _resetSongPreferences,
+                                      child: Text(
+                                        s.t('Reset', 'Resetuj'),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: s.t('Dismiss', 'Zamknij'),
+                                      visualDensity: VisualDensity.compact,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 28,
+                                        minHeight: 28,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      icon: Icon(
+                                        Icons.close,
+                                        size: 16,
+                                        color:
+                                            colorScheme.onSecondaryContainer,
+                                      ),
+                                      onPressed: () {
+                                        _appliedPrefsTimer?.cancel();
+                                        setState(
+                                          () => _appliedPrefsBanner = null,
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (_hudMessage != null)
                         Positioned(
                           left: 24,
@@ -1865,6 +2164,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     transposition: _transposition,
                     detectedKeyLabel: _detectedKeyLabel,
                     capo: songCapo,
+                    onCapoChanged: widget.isCastLive
+                        ? null
+                        : (c) => _applyCapo(c, showHud: false),
                     onTransposeDelta: (d) =>
                         _applyTransposition(_transposition + d, showHud: false),
                     onReset: () => _applyTransposition(0, showHud: false),
@@ -1996,7 +2298,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           label: Text(
             _transposition > 0 ? '+$_transposition' : '$_transposition',
           ),
-          child: const Icon(Icons.exposure),
+          child: const Icon(Icons.iso),
         ),
         onPressed: () => _triggerAction(action, item),
       );
@@ -2048,7 +2350,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   IconData _actionIcon(PreviewTopBarAction action, bool isFav) {
     return switch (action) {
-      PreviewTopBarAction.transpose => Icons.exposure,
+      PreviewTopBarAction.transpose => Icons.iso,
       PreviewTopBarAction.autoscroll => Icons.speed_outlined,
       PreviewTopBarAction.chordDiagrams => Icons.grid_on,
       PreviewTopBarAction.quickSettings => Icons.tune,
@@ -2228,7 +2530,6 @@ class _VersionSwitcherBar extends StatelessWidget {
             final v = versions[index];
             final parts = <String>[
               'v${v.versionNumber}',
-              if (v.key != null && v.key!.isNotEmpty) v.key!,
               if (v.language != null && v.language!.isNotEmpty)
                 v.language!.toUpperCase(),
               if (v.tabs != null && v.tabs!.isNotEmpty) 'TAB',

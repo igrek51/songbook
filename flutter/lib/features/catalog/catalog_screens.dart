@@ -251,7 +251,6 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
     final languages = CatalogSearchEngine.extractAvailableLanguages(
       library.allItems,
     );
-    final keys = CatalogSearchEngine.extractAvailableKeys(library.allItems);
     final tags = CatalogSearchEngine.extractAvailableTags(library.allItems);
     final lyricsSearchEnabled = library.settings.songLyricsSearch;
     final effectiveFilter = _filter.copyWith(
@@ -368,25 +367,6 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                           ? _filter.copyWith(language: lang)
                           : _filter.copyWith(clearLanguage: true),
                     ),
-                  ),
-                ),
-              if (keys.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: InputChip(
-                    avatar: const Icon(Icons.music_note, size: 16),
-                    label: Text(
-                      _filter.key == null
-                          ? s.t('Key', 'Tonacja')
-                          : s.t('Key: ${_filter.key}', 'Tonacja: ${_filter.key}'),
-                    ),
-                    selected: _filter.key != null,
-                    onPressed: () => unawaited(_pickKey(keys)),
-                    onDeleted: _filter.key != null
-                        ? () => setState(
-                            () => _filter = _filter.copyWith(clearKey: true),
-                          )
-                        : null,
                   ),
                 ),
               if (tags.isNotEmpty)
@@ -516,67 +496,6 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
         ),
       ],
     );
-  }
-
-  Future<void> _pickKey(List<String> keys) async {
-    final chosen = await showModalBottomSheet<String?>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        final s = AppStrings.of(sheetContext);
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        s.t('Filter by key', 'Filtruj według tonacji'),
-                        style: Theme.of(sheetContext).textTheme.titleMedium,
-                      ),
-                    ),
-                    if (_filter.key != null)
-                      TextButton(
-                        onPressed: () => Navigator.of(sheetContext).pop(''),
-                        child: Text(s.t('Any key', 'Dowolna')),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ChoiceChip(
-                      label: Text(s.t('Any key', 'Dowolna')),
-                      selected: _filter.key == null,
-                      onSelected: (_) => Navigator.of(sheetContext).pop(''),
-                    ),
-                    for (final k in keys)
-                      ChoiceChip(
-                        label: Text(k),
-                        selected: _filter.key == k,
-                        onSelected: (_) => Navigator.of(sheetContext).pop(k),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (chosen == null || !mounted) return;
-    setState(() {
-      _filter = chosen.isEmpty
-          ? _filter.copyWith(clearKey: true)
-          : _filter.copyWith(key: chosen);
-    });
   }
 
   Future<void> _pickTag(List<String> tags) async {

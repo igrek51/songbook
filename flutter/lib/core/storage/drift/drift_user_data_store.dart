@@ -243,6 +243,7 @@ class DriftUserDataStore implements UserDataStore {
             legacyPublicId: row.legacyPublicId,
           ),
           transposition: row.transposition,
+          capo: (row.capo != null && row.capo! > 0) ? row.capo : null,
           autoscrollSpeed: row.autoscrollSpeed,
         ),
     ];
@@ -261,18 +262,19 @@ class DriftUserDataStore implements UserDataStore {
         legacyPublicId: row.legacyPublicId,
       ),
       transposition: row.transposition,
+      capo: (row.capo != null && row.capo! > 0) ? row.capo : null,
       autoscrollSpeed: row.autoscrollSpeed,
     );
   }
 
   @override
   Future<void> upsertTweak(SongTweak tweak) async {
-    if (tweak.transposition == 0 && tweak.autoscrollSpeed == null) {
-      await (_db.delete(
-        _db.songTweaksTable,
-      )..where((t) => t.storageKey.equals(tweak.songRef.storageKey))).go();
+    if (tweak.isDefault) {
+      await deleteTweak(tweak.songRef);
       return;
     }
+    final normalizedCapo =
+        (tweak.capo != null && tweak.capo! > 0) ? tweak.capo : null;
     await _db
         .into(_db.songTweaksTable)
         .insertOnConflictUpdate(
@@ -282,9 +284,17 @@ class DriftUserDataStore implements UserDataStore {
             isCustom: tweak.songRef.isCustom,
             legacyPublicId: Value(tweak.songRef.legacyPublicId),
             transposition: Value(tweak.transposition),
+            capo: Value(normalizedCapo),
             autoscrollSpeed: Value(tweak.autoscrollSpeed),
           ),
         );
+  }
+
+  @override
+  Future<void> deleteTweak(SongRef ref) async {
+    await (_db.delete(
+      _db.songTweaksTable,
+    )..where((t) => t.storageKey.equals(ref.storageKey))).go();
   }
 
   @override
@@ -479,19 +489,27 @@ class DriftUserDataStore implements UserDataStore {
       }
 
       if (snapshot.tweaks.isNotEmpty) {
-        await _db.batch((batch) {
-          batch.insertAllOnConflictUpdate(_db.songTweaksTable, [
-            for (final tweak in snapshot.tweaks)
-              SongTweaksTableCompanion.insert(
-                storageKey: tweak.songRef.storageKey,
-                songId: tweak.songRef.songId,
-                isCustom: tweak.songRef.isCustom,
-                legacyPublicId: Value(tweak.songRef.legacyPublicId),
-                transposition: Value(tweak.transposition),
-                autoscrollSpeed: Value(tweak.autoscrollSpeed),
-              ),
-          ]);
-        });
+        final nonDefaultTweaks = snapshot.tweaks
+            .where((t) => !t.isDefault)
+            .toList(growable: false);
+        if (nonDefaultTweaks.isNotEmpty) {
+          await _db.batch((batch) {
+            batch.insertAllOnConflictUpdate(_db.songTweaksTable, [
+              for (final tweak in nonDefaultTweaks)
+                SongTweaksTableCompanion.insert(
+                  storageKey: tweak.songRef.storageKey,
+                  songId: tweak.songRef.songId,
+                  isCustom: tweak.songRef.isCustom,
+                  legacyPublicId: Value(tweak.songRef.legacyPublicId),
+                  transposition: Value(tweak.transposition),
+                  capo: Value(
+                    (tweak.capo != null && tweak.capo! > 0) ? tweak.capo : null,
+                  ),
+                  autoscrollSpeed: Value(tweak.autoscrollSpeed),
+                ),
+            ]);
+          });
+        }
       }
 
       if (replace) {
@@ -633,6 +651,11 @@ class DriftUserDataStore implements UserDataStore {
                 isCustom: item.tweak.songRef.isCustom,
                 legacyPublicId: Value(item.tweak.songRef.legacyPublicId),
                 transposition: Value(item.tweak.transposition),
+                capo: Value(
+                  (item.tweak.capo != null && item.tweak.capo! > 0)
+                      ? item.tweak.capo
+                      : null,
+                ),
                 autoscrollSpeed: Value(item.tweak.autoscrollSpeed),
               ),
           ]);

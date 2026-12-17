@@ -205,7 +205,6 @@ class SongProposal {
     required this.content,
     required this.status,
     this.language,
-    this.key,
     Map<String, Object?> metadata = const {},
     this.originalSongId,
     this.approvedSongId,
@@ -221,7 +220,6 @@ class SongProposal {
   final String content;
   final String status;
   final String? language;
-  final String? key;
   final Map<String, Object?> metadata;
   final String? originalSongId;
   final String? approvedSongId;
@@ -242,7 +240,6 @@ class SongProposal {
       content: (json['content'] as String?) ?? '',
       status: (json['status'] as String?) ?? 'proposed',
       language: json['language'] as String?,
-      key: json['key'] as String?,
       metadata: _asMap(json['metadata']),
       originalSongId: json['original_song_id'] as String?,
       approvedSongId: json['approved_song_id'] as String?,

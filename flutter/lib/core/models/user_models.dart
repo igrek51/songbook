@@ -131,7 +131,6 @@ class CustomSong {
     this.updateTimeMs = 0,
     this.chordsNotation,
     this.language,
-    this.key,
     Map<String, Object?> metadata = const {},
     this.originalSongId,
     this.originalSongLegacyId,
@@ -149,7 +148,6 @@ class CustomSong {
   final int updateTimeMs;
   final ChordsNotation? chordsNotation;
   final String? language;
-  final String? key;
   final Map<String, Object?> metadata;
   final String? originalSongId;
   final int? originalSongLegacyId;
@@ -179,7 +177,6 @@ class CustomSong {
     int? updateTimeMs,
     ChordsNotation? chordsNotation,
     String? language,
-    String? key,
     Map<String, Object?>? metadata,
     String? originalSongId,
     int? originalSongLegacyId,
@@ -196,7 +193,6 @@ class CustomSong {
       updateTimeMs: updateTimeMs ?? this.updateTimeMs,
       chordsNotation: chordsNotation ?? this.chordsNotation,
       language: language ?? this.language,
-      key: key ?? this.key,
       metadata: metadata ?? this.metadata,
       originalSongId: originalSongId ?? this.originalSongId,
       originalSongLegacyId: originalSongLegacyId ?? this.originalSongLegacyId,
@@ -219,7 +215,6 @@ class CustomSong {
         (json['chords_notation_id'] as num?)?.toInt(),
       ),
       language: json['language'] as String?,
-      key: json['key'] as String?,
       metadata: _asMetadataMap(json['metadata']),
       originalSongId: json['original_song_id'] as String?,
       originalSongLegacyId: (json['original_song_legacy_id'] as num?)?.toInt(),
@@ -244,7 +239,6 @@ class CustomSong {
     'update_time_ms': updateTimeMs,
     'chords_notation_id': chordsNotation?.id,
     'language': language,
-    'key': key,
     'metadata': metadata,
     'original_song_id': originalSongId,
     'original_song_legacy_id': originalSongLegacyId,
@@ -265,7 +259,6 @@ class CustomSong {
           updateTimeMs == other.updateTimeMs &&
           chordsNotation == other.chordsNotation &&
           language == other.language &&
-          key == other.key &&
           mapEquals(metadata, other.metadata) &&
           originalSongId == other.originalSongId &&
           originalSongLegacyId == other.originalSongLegacyId &&
@@ -283,7 +276,6 @@ class CustomSong {
     updateTimeMs,
     chordsNotation,
     language,
-    key,
     originalSongId,
     originalSongLegacyId,
   );
@@ -504,22 +496,30 @@ class SongTweak {
   const SongTweak({
     required this.songRef,
     this.transposition = 0,
+    this.capo,
     this.autoscrollSpeed,
   });
 
   final SongRef songRef;
   final int transposition;
+  final int? capo;
   final double? autoscrollSpeed;
+
+  bool get isDefault =>
+      transposition == 0 && (capo == null || capo == 0) && autoscrollSpeed == null;
 
   SongTweak copyWith({
     SongRef? songRef,
     int? transposition,
+    int? capo,
+    bool clearCapo = false,
     double? autoscrollSpeed,
     bool clearAutoscrollSpeed = false,
   }) {
     return SongTweak(
       songRef: songRef ?? this.songRef,
       transposition: transposition ?? this.transposition,
+      capo: clearCapo ? null : (capo ?? this.capo),
       autoscrollSpeed: clearAutoscrollSpeed
           ? null
           : (autoscrollSpeed ?? this.autoscrollSpeed),
@@ -528,11 +528,13 @@ class SongTweak {
 
   factory SongTweak.fromJson(Map<String, Object?> json) {
     final refMap = json['song_ref'];
+    final rawCapo = (json['capo'] as num?)?.toInt();
     return SongTweak(
       songRef: refMap is Map
           ? SongRef.fromJson(refMap.map((k, v) => MapEntry(k.toString(), v)))
           : const SongRef(songId: '', isCustom: false),
       transposition: (json['transposition'] as num?)?.toInt() ?? 0,
+      capo: (rawCapo != null && rawCapo > 0) ? rawCapo.clamp(1, 12) : null,
       autoscrollSpeed: (json['autoscroll_speed'] as num?)?.toDouble(),
     );
   }
@@ -540,6 +542,7 @@ class SongTweak {
   Map<String, Object?> toJson() => {
     'song_ref': songRef.toJson(),
     'transposition': transposition,
+    if (capo != null && capo! > 0) 'capo': capo,
     if (autoscrollSpeed != null) 'autoscroll_speed': autoscrollSpeed,
   };
 
@@ -549,8 +552,10 @@ class SongTweak {
       other is SongTweak &&
           songRef == other.songRef &&
           transposition == other.transposition &&
+          capo == other.capo &&
           autoscrollSpeed == other.autoscrollSpeed;
 
   @override
-  int get hashCode => Object.hash(songRef, transposition, autoscrollSpeed);
+  int get hashCode =>
+      Object.hash(songRef, transposition, capo, autoscrollSpeed);
 }

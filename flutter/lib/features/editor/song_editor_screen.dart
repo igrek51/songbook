@@ -331,12 +331,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _artistController = TextEditingController();
   final TextEditingController _lyricsController = TextEditingController();
-  final TextEditingController _keyController = TextEditingController();
   final TextEditingController _tempoController = TextEditingController();
   final TextEditingController _metreController = TextEditingController();
   final TextEditingController _strummingController = TextEditingController();
   final TextEditingController _languageController = TextEditingController();
-  final TextEditingController _capoController = TextEditingController();
   final TextEditingController _commentController = TextEditingController();
 
   final EditorUndoHistory _undoHistory = EditorUndoHistory();
@@ -365,12 +363,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     'title': _titleController.text,
     'artist': _artistController.text,
     'lyrics': _lyricsController.text,
-    'key': _keyController.text,
     'tempo': _tempoController.text,
     'metre': _metreController.text,
     'strumming': _strummingController.text,
     'language': _languageController.text,
-    'capo': _capoController.text,
     'comment': _commentController.text,
     'folder': _folder ?? '',
     'notation': _notation.name,
@@ -391,12 +387,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _lyricsController.addListener(_onLyricsChanged);
     _titleController.addListener(_markDirty);
     _artistController.addListener(_markDirty);
-    _keyController.addListener(_markDirty);
     _tempoController.addListener(_markDirty);
     _metreController.addListener(_markDirty);
     _strummingController.addListener(_markDirty);
     _languageController.addListener(_markDirty);
-    _capoController.addListener(_markDirty);
     _commentController.addListener(_markDirty);
   }
 
@@ -419,13 +413,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _lyricsController.text = song.content;
     _notation = song.chordsNotation ?? fallbackNotation;
     _folder = song.folder;
-    _keyController.text = song.key ?? '';
     _tempoController.text = song.tempoBpm?.toString() ?? '';
     _metreController.text = song.metre ?? '';
     _strummingController.text = song.strummingPattern ?? '';
     _languageController.text = song.language ?? '';
-    final capo = (song.metadata['capo'] as num?)?.toInt();
-    _capoController.text = capo != null && capo > 0 ? '$capo' : '';
     _commentController.text = song.comment ?? '';
     _suppressTypingUndo = false;
     _undoHistory.clear();
@@ -897,12 +888,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     } else {
       metadata.remove('strumming_pattern');
     }
-    final capo = int.tryParse(_capoController.text.trim());
-    if (capo != null && capo > 0) {
-      metadata['capo'] = capo;
-    } else {
-      metadata.remove('capo');
-    }
+    metadata.remove('capo');
     final comment = _commentController.text.trim();
     if (comment.isNotEmpty) {
       metadata['comment'] = comment;
@@ -912,7 +898,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
     final title = _titleController.text.trim();
     final artist = _artistController.text.trim();
-    final key = _keyController.text.trim();
     final language = _languageController.text.trim().toLowerCase();
 
     return CustomSong(
@@ -928,7 +913,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       updateTimeMs: DateTime.now().millisecondsSinceEpoch,
       chordsNotation: _notation,
       language: language.isEmpty ? null : language,
-      key: key.isEmpty ? null : key,
       metadata: metadata,
       originalSongId: _editingSong?.originalSongId,
       originalSongLegacyId: _editingSong?.originalSongLegacyId,
@@ -1231,7 +1215,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 },
               ),
               _ToolTile(
-                icon: Icons.exposure,
+                icon: Icons.iso,
                 title: s.t(
                   'Transpose chords permanently (+1 / -1)',
                   'Transponuj chwyty na stałe (+1 / -1)',
@@ -1411,10 +1395,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   List<String> _metadataSummaryParts(AppStrings s, LibraryState library) {
     final parts = <String>[];
-    final key = _keyController.text.trim();
-    if (key.isNotEmpty) {
-      parts.add(s.t('Key: $key', 'Tonacja: $key'));
-    }
     final tempo = _tempoController.text.trim();
     if (tempo.isNotEmpty) {
       parts.add('$tempo BPM');
@@ -1422,10 +1402,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     final metre = _metreController.text.trim();
     if (metre.isNotEmpty) {
       parts.add(metre);
-    }
-    final capo = _capoController.text.trim();
-    if (capo.isNotEmpty) {
-      parts.add(s.t('Capo $capo', 'Kapo $capo'));
     }
     final strum = _strummingController.text.trim();
     if (strum.isNotEmpty) {
@@ -1489,18 +1465,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                       children: [
                         Expanded(
                           child: TextField(
-                            controller: _keyController,
-                            decoration: InputDecoration(
-                              labelText: s.t('Key', 'Tonacja'),
-                              hintText: 'Am',
-                              border: const OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
                             controller: _tempoController,
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
@@ -1518,23 +1482,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                             decoration: InputDecoration(
                               labelText: s.t('Metre', 'Metrum'),
                               hintText: '4/4',
-                              border: const OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _capoController,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              labelText: s.t('Capo', 'Kapodaster'),
-                              hintText: '0',
                               border: const OutlineInputBorder(),
                               isDense: true,
                             ),
@@ -1731,24 +1678,20 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _lyricsController.removeListener(_onLyricsChanged);
     _titleController.removeListener(_markDirty);
     _artistController.removeListener(_markDirty);
-    _keyController.removeListener(_markDirty);
     _tempoController.removeListener(_markDirty);
     _metreController.removeListener(_markDirty);
     _strummingController.removeListener(_markDirty);
     _languageController.removeListener(_markDirty);
-    _capoController.removeListener(_markDirty);
     _commentController.removeListener(_markDirty);
     _titleController.dispose();
     _artistController.dispose();
     _artistFocusNode.dispose();
     _lyricsFocusNode.dispose();
     _lyricsController.dispose();
-    _keyController.dispose();
     _tempoController.dispose();
     _metreController.dispose();
     _strummingController.dispose();
     _languageController.dispose();
-    _capoController.dispose();
     _commentController.dispose();
     _previewController.dispose();
     super.dispose();
@@ -1920,8 +1863,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                     metadataParts.isNotEmpty
                         ? metadataParts.join(' · ')
                         : s.t(
-                            'Add key, tempo, strumming, folder...',
-                            'Dodaj tonację, tempo, bicie, folder...',
+                            'Add tempo, metre, strumming, folder...',
+                            'Dodaj tempo, metrum, bicie, folder...',
                           ),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: metadataParts.isNotEmpty

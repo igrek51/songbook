@@ -66,7 +66,6 @@ class AdminProposal {
     required this.source,
     this.artist,
     this.language,
-    this.key,
     Map<String, Object?> metadata = const {},
     this.submittedBy,
     this.submittedAt,
@@ -80,7 +79,6 @@ class AdminProposal {
   final String? artist;
   final String content;
   final String? language;
-  final String? key;
   final Map<String, Object?> metadata;
   final String status;
   final String source;
@@ -100,7 +98,6 @@ class AdminProposal {
       artist: json['artist'] as String?,
       content: (json['content'] as String?) ?? '',
       language: json['language'] as String?,
-      key: json['key'] as String?,
       metadata: meta is Map
           ? meta.map((k, v) => MapEntry(k.toString(), v))
           : const {},
@@ -258,7 +255,6 @@ class AdminService {
     String? title,
     String? artist,
     String? language,
-    String? key,
     Map<String, Object?>? metadata,
   }) {
     return _runAdmin(() async {
@@ -268,7 +264,6 @@ class AdminService {
           'title': ?title,
           'artist': ?artist,
           'language': ?language,
-          'key': ?key,
           'metadata': ?metadata,
         },
       );

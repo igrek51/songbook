@@ -47,7 +47,6 @@ class SharedSongData {
     required this.content,
     this.chordsNotation = ChordsNotation.english,
     this.language,
-    this.key,
     this.metadata = const {},
     this.shortId,
     this.expiresAt,
@@ -59,7 +58,6 @@ class SharedSongData {
   final String content;
   final ChordsNotation chordsNotation;
   final String? language;
-  final String? key;
   final Map<String, Object?> metadata;
   final String? shortId;
   final DateTime? expiresAt;
@@ -81,7 +79,6 @@ class SharedSongData {
       updateTimeMs: ts,
       chordsNotation: chordsNotation,
       language: language,
-      key: key,
       metadata: metadata,
       originalSongId: catalogSongId,
     );
@@ -139,7 +136,6 @@ class SharedSongData {
           '',
       chordsNotation: ChordsNotation.fromId(notationId) ?? ChordsNotation.english,
       language: primaryVer?['language'] as String?,
-      key: primaryVer?['key'] as String?,
       metadata: mergedMeta,
       shortId: shortId,
       expiresAt: expiresAt,
@@ -303,7 +299,6 @@ class ShareService {
           {
             'version_number': song.versionNumber,
             if (song.language != null) 'language': song.language,
-            if (song.key != null) 'key': song.key,
             'content': song.content,
             'metadata': {
               'chords_notation':
@@ -312,7 +307,6 @@ class ShareService {
               if (song.metre != null) 'metre': song.metre,
               if (song.strummingPattern != null)
                 'strumming_pattern': song.strummingPattern,
-              if (song.metadata['capo'] != null) 'capo': song.metadata['capo'],
             },
           },
         ],
@@ -343,7 +337,6 @@ class ShareService {
             {
               'version_number': ver.versionNumber,
               if (ver.language != null) 'language': ver.language,
-              if (ver.key != null) 'key': ver.key,
               'content': ver.content,
               'metadata': ver.metadata,
             },

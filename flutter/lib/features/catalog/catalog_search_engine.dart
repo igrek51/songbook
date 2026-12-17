@@ -13,14 +13,11 @@ class SongListItem {
     required this.artistDisplay,
     required this.artistNames,
     required this.languages,
-    required this.keys,
     required this.tags,
     required this.hasTabs,
     required this.hasStrumming,
     required this.searchableLyrics,
-    this.primaryKey,
     this.tempoBpm,
-    this.capo,
     this.rank,
     this.updatedAtMs = 0,
     this.publicSong,
@@ -29,7 +26,6 @@ class SongListItem {
 
   factory SongListItem.fromPublic(Song song) {
     final langs = <String>{};
-    final keys = <String>{};
     var hasTabs = false;
     var hasStrumming = false;
     final lyricsBuf = StringBuffer();
@@ -38,9 +34,6 @@ class SongListItem {
     for (final v in song.versions) {
       if (v.language != null && v.language!.trim().isNotEmpty) {
         langs.add(v.language!.trim().toLowerCase());
-      }
-      if (v.key != null && v.key!.trim().isNotEmpty) {
-        keys.add(v.key!.trim());
       }
       if ((v.tabs != null && v.tabs!.trim().isNotEmpty) ||
           v.content.contains('{section:tab}') ||
@@ -58,10 +51,6 @@ class SongListItem {
       }
     }
 
-    final primaryKey = defaultVer?.key?.trim().isNotEmpty == true
-        ? defaultVer!.key!.trim()
-        : (keys.isNotEmpty ? keys.first : null);
-
     return SongListItem._(
       ref: SongRef(
         songId: song.id,
@@ -72,14 +61,11 @@ class SongListItem {
       artistDisplay: song.artistsDisplay,
       artistNames: [for (final a in song.artists) a.name],
       languages: langs.toList(growable: false),
-      keys: keys.toList(growable: false),
       tags: song.tags,
       hasTabs: hasTabs,
       hasStrumming: hasStrumming,
       searchableLyrics: lyricsBuf.toString(),
-      primaryKey: primaryKey,
       tempoBpm: defaultVer?.tempoBpm,
-      capo: defaultVer?.capo,
       rank: song.rank,
       updatedAtMs: song.updatedAt?.millisecondsSinceEpoch ?? 0,
       publicSong: song,
@@ -88,7 +74,6 @@ class SongListItem {
 
   factory SongListItem.fromCustom(CustomSong song) {
     final lang = song.language?.trim().toLowerCase();
-    final key = song.key?.trim();
     final hasTabs =
         song.content.contains('{section:tab}') ||
         song.content.contains('{start_of_tab}') ||
@@ -104,14 +89,11 @@ class SongListItem {
           ? [song.artist!.trim()]
           : const [],
       languages: lang != null && lang.isNotEmpty ? [lang] : const [],
-      keys: key != null && key.isNotEmpty ? [key] : const [],
       tags: const [],
       hasTabs: hasTabs,
       hasStrumming: hasStrumming,
       searchableLyrics: song.content,
-      primaryKey: key != null && key.isNotEmpty ? key : null,
       tempoBpm: song.tempoBpm,
-      capo: (song.metadata['capo'] as num?)?.toInt(),
       rank: null,
       updatedAtMs: song.updateTimeMs,
       customSong: song,
@@ -123,14 +105,11 @@ class SongListItem {
   final String artistDisplay;
   final List<String> artistNames;
   final List<String> languages;
-  final List<String> keys;
   final List<String> tags;
   final bool hasTabs;
   final bool hasStrumming;
   final String searchableLyrics;
-  final String? primaryKey;
   final int? tempoBpm;
-  final int? capo;
   final double? rank;
   final int updatedAtMs;
   final Song? publicSong;
@@ -152,7 +131,6 @@ class SongSearchFilter {
   const SongSearchFilter({
     this.query = '',
     this.language,
-    this.key,
     this.tag,
     this.hasTabsOnly = false,
     this.hasStrummingOnly = false,
@@ -161,7 +139,6 @@ class SongSearchFilter {
 
   final String query;
   final String? language;
-  final String? key;
   final String? tag;
   final bool hasTabsOnly;
   final bool hasStrummingOnly;
@@ -169,7 +146,6 @@ class SongSearchFilter {
 
   bool get hasActiveFilters =>
       language != null ||
-      key != null ||
       tag != null ||
       hasTabsOnly ||
       hasStrummingOnly;
@@ -178,8 +154,6 @@ class SongSearchFilter {
     String? query,
     String? language,
     bool clearLanguage = false,
-    String? key,
-    bool clearKey = false,
     String? tag,
     bool clearTag = false,
     bool? hasTabsOnly,
@@ -189,7 +163,6 @@ class SongSearchFilter {
     return SongSearchFilter(
       query: query ?? this.query,
       language: clearLanguage ? null : (language ?? this.language),
-      key: clearKey ? null : (key ?? this.key),
       tag: clearTag ? null : (tag ?? this.tag),
       hasTabsOnly: hasTabsOnly ?? this.hasTabsOnly,
       hasStrummingOnly: hasStrummingOnly ?? this.hasStrummingOnly,
@@ -229,15 +202,6 @@ abstract final class CatalogSearchEngine {
         return a.key.compareTo(b.key);
       });
     return sorted.map((e) => e.key).toList(growable: false);
-  }
-
-  static List<String> extractAvailableKeys(List<SongListItem> items) {
-    final set = <String>{};
-    for (final item in items) {
-      set.addAll(item.keys);
-    }
-    final list = set.toList()..sort();
-    return list;
   }
 
   static List<String> extractAvailableTags(List<SongListItem> items) {
@@ -345,7 +309,6 @@ abstract final class CatalogSearchEngine {
         continue;
       }
 
-      if (filter.key != null && !item.keys.contains(filter.key)) continue;
       if (filter.tag != null && !item.tags.contains(filter.tag)) continue;
       if (filter.hasTabsOnly && !item.hasTabs) continue;
       if (filter.hasStrummingOnly && !item.hasStrumming) continue;
@@ -398,7 +361,6 @@ abstract final class CatalogSearchEngine {
       } else if (!item.matchesLanguageExclusions(excludedLanguages)) {
         continue;
       }
-      if (filter.key != null && !item.keys.contains(filter.key)) continue;
       if (filter.tag != null && !item.tags.contains(filter.tag)) continue;
       if (filter.hasTabsOnly && !item.hasTabs) continue;
       if (filter.hasStrummingOnly && !item.hasStrumming) continue;

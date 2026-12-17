@@ -604,7 +604,6 @@ class LibraryController extends Notifier<LibraryState> {
       updateTimeMs: nowMs,
       chordsNotation: ver?.chordsNotation ?? state.settings.chordsNotation,
       language: ver?.language,
-      key: ver?.key,
       metadata: {
         ...song.metadata,
         if (ver != null) ...ver.metadata,

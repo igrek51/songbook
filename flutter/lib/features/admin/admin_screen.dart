@@ -693,7 +693,6 @@ class _AdminProposalReviewSheetState
   late final TextEditingController _titleCtrl;
   late final TextEditingController _artistCtrl;
   late final TextEditingController _langCtrl;
-  late final TextEditingController _keyCtrl;
   bool _busy = false;
   String? _error;
 
@@ -703,7 +702,6 @@ class _AdminProposalReviewSheetState
     _titleCtrl = TextEditingController(text: widget.proposal.title);
     _artistCtrl = TextEditingController(text: widget.proposal.artist ?? '');
     _langCtrl = TextEditingController(text: widget.proposal.language ?? '');
-    _keyCtrl = TextEditingController(text: widget.proposal.key ?? '');
   }
 
   @override
@@ -711,7 +709,6 @@ class _AdminProposalReviewSheetState
     _titleCtrl.dispose();
     _artistCtrl.dispose();
     _langCtrl.dispose();
-    _keyCtrl.dispose();
     super.dispose();
   }
 
@@ -785,18 +782,6 @@ class _AdminProposalReviewSheetState
                     enabled: !_busy,
                     decoration: InputDecoration(
                       labelText: s.t('Lang', 'Język'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _keyCtrl,
-                    enabled: !_busy,
-                    decoration: InputDecoration(
-                      labelText: s.t('Key', 'Tonacja'),
                       border: const OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -896,9 +881,6 @@ class _AdminProposalReviewSheetState
                                 language: _langCtrl.text.trim().isEmpty
                                     ? null
                                     : _langCtrl.text.trim().toLowerCase(),
-                                key: _keyCtrl.text.trim().isEmpty
-                                    ? null
-                                    : _keyCtrl.text.trim(),
                               ),
                         ),
                   icon: const Icon(Icons.check),
@@ -914,7 +896,7 @@ class _AdminProposalReviewSheetState
 }
 
 /// Launches the full Admin Catalog Song editor dialog (title, rank, language,
-/// key, lyrics/chords content, and song deletion). Returns `true` if mutated.
+/// lyrics/chords content, and song deletion). Returns `true` if mutated.
 Future<bool?> showAdminEditSongDialog(BuildContext context, Song song) async {
   final outcome = await showDialog<String>(
     context: context,
@@ -937,7 +919,6 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _rankCtrl;
   late final TextEditingController _langCtrl;
-  late final TextEditingController _keyCtrl;
   late final TextEditingController _contentCtrl;
   bool _saving = false;
   String? _error;
@@ -949,7 +930,6 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
     _titleCtrl = TextEditingController(text: widget.song.title);
     _rankCtrl = TextEditingController(text: widget.song.rank?.toString() ?? '');
     _langCtrl = TextEditingController(text: ver?.language ?? '');
-    _keyCtrl = TextEditingController(text: ver?.key ?? '');
     _contentCtrl = TextEditingController(text: ver?.content ?? '');
   }
 
@@ -958,7 +938,6 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
     _titleCtrl.dispose();
     _rankCtrl.dispose();
     _langCtrl.dispose();
-    _keyCtrl.dispose();
     _contentCtrl.dispose();
     super.dispose();
   }
@@ -994,13 +973,11 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
       final ver = widget.song.defaultVersion;
       final editedContent = _contentCtrl.text;
       final editedLang = _langCtrl.text.trim().toLowerCase();
-      final editedKey = _keyCtrl.text.trim();
 
       List<Map<String, Object?>>? versionsPayload;
       if (ver != null &&
           (editedContent != ver.content ||
-              editedLang != (ver.language ?? '') ||
-              editedKey != (ver.key ?? ''))) {
+              editedLang != (ver.language ?? ''))) {
         versionsPayload = [
           for (final v in widget.song.versions)
             if (v.id == ver.id)
@@ -1010,7 +987,6 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
                 'is_default': v.isDefault,
                 'content': editedContent,
                 if (editedLang.isNotEmpty) 'language': editedLang,
-                if (editedKey.isNotEmpty) 'key': editedKey,
                 if (v.chordsNotation != null)
                   'chords_notation_id': v.chordsNotation!.id,
                 'metadata': v.metadata,
@@ -1022,7 +998,6 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
                 'is_default': v.isDefault,
                 'content': v.content,
                 if (v.language != null) 'language': v.language,
-                if (v.key != null) 'key': v.key,
                 if (v.chordsNotation != null)
                   'chords_notation_id': v.chordsNotation!.id,
                 'metadata': v.metadata,
@@ -1140,18 +1115,6 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
                       decoration: InputDecoration(
                         labelText: s.t('Language', 'Język'),
                         hintText: s.t('en', 'pl'),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _keyCtrl,
-                      enabled: !_saving,
-                      decoration: InputDecoration(
-                        labelText: s.t('Key', 'Tonacja'),
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),

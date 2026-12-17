@@ -79,6 +79,7 @@ class SongTweaksTable extends Table {
   BoolColumn get isCustom => boolean()();
   IntColumn get legacyPublicId => integer().nullable()();
   IntColumn get transposition => integer().withDefault(const Constant(0))();
+  IntColumn get capo => integer().nullable()();
   RealColumn get autoscrollSpeed => real().nullable()();
 
   @override
@@ -110,7 +111,7 @@ class SongbookDatabase extends _$SongbookDatabase {
     : super(executor ?? _openDefaultConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -128,6 +129,11 @@ class SongbookDatabase extends _$SongbookDatabase {
         'CREATE INDEX IF NOT EXISTS idx_history_timestamp '
         'ON history_table(timestamp_ms DESC)',
       );
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(songTweaksTable, songTweaksTable.capo);
+      }
     },
   );
 

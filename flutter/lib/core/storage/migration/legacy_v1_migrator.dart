@@ -274,7 +274,6 @@ class LegacyV1Migrator {
             updateTimeMs: (map['updateTime'] as num?)?.toInt() ?? 0,
             chordsNotation: notation,
             language: map['language'] as String?,
-            key: map['preferredKey'] as String?,
             metadata: metadata,
             originalSongId: origUuid,
             originalSongLegacyId: origLegacyId,

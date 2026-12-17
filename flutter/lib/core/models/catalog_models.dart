@@ -66,7 +66,6 @@ class SongVersion {
     this.legacyId,
     this.isDefault = false,
     this.language,
-    this.key,
     Map<String, Object?> metadata = const {},
     this.createdAt,
     this.updatedAt,
@@ -78,7 +77,6 @@ class SongVersion {
   final int versionNumber;
   final bool isDefault;
   final String? language;
-  final String? key;
   final String content;
   final Map<String, Object?> metadata;
   final DateTime? createdAt;
@@ -97,7 +95,6 @@ class SongVersion {
   String? get metre => metadata['metre'] as String?;
   double? get scrollSpeed => (metadata['scroll_speed'] as num?)?.toDouble();
   double? get initialDelay => (metadata['initial_delay'] as num?)?.toDouble();
-  int? get capo => (metadata['capo'] as num?)?.toInt();
   String? get difficulty => metadata['difficulty'] as String?;
   String? get tuning => metadata['tuning'] as String?;
 
@@ -116,7 +113,6 @@ class SongVersion {
           (json['is_default'] as bool?) ??
           (defaultVersionId != null && defaultVersionId == id),
       language: json['language'] as String?,
-      key: json['key'] as String?,
       content: (json['content'] as String?) ?? '',
       metadata: _asMetadataMap(json['metadata']),
       createdAt: _parseDateTime(json['created_at']),
@@ -131,7 +127,6 @@ class SongVersion {
     'version_number': versionNumber,
     'is_default': isDefault,
     'language': language,
-    'key': key,
     'content': content,
     'metadata': metadata,
     'created_at': createdAt?.toUtc().toIso8601String(),
@@ -148,7 +143,6 @@ class SongVersion {
           versionNumber == other.versionNumber &&
           isDefault == other.isDefault &&
           language == other.language &&
-          key == other.key &&
           content == other.content &&
           mapEquals(metadata, other.metadata) &&
           createdAt == other.createdAt &&
@@ -162,7 +156,6 @@ class SongVersion {
     versionNumber,
     isDefault,
     language,
-    key,
     content,
     createdAt,
     updatedAt,

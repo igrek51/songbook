@@ -83,7 +83,6 @@ class CastSong {
   int? get tempoBpm => (metadata['tempo_bpm'] as num?)?.toInt();
   String? get metre => metadata['metre'] as String?;
   String? get tabs => metadata['tabs'] as String?;
-  String? get key => metadata['key'] as String?;
   String? get language => metadata['language'] as String?;
 
   CustomSong toCustomSong({required String newId, int? nowMs}) {
@@ -97,7 +96,6 @@ class CastSong {
       updateTimeMs: ts,
       chordsNotation: chordsNotation,
       language: language,
-      key: key,
       metadata: metadata,
     );
   }

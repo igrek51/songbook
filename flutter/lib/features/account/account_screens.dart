@@ -217,16 +217,6 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                           ),
                           visualDensity: VisualDensity.compact,
                         ),
-                      if (proposal.key != null && proposal.key!.isNotEmpty)
-                        Chip(
-                          label: Text(
-                            s.t(
-                              'Key: ${proposal.key}',
-                              'Tonacja: ${proposal.key}',
-                            ),
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
                       if (proposal.createdAt != null)
                         Chip(
                           label: Text(formatShortDateTime(proposal.createdAt)),
@@ -1330,7 +1320,6 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _artistCtrl;
   late final TextEditingController _languageCtrl;
-  late final TextEditingController _keyCtrl;
   late final TextEditingController _noteCtrl;
 
   bool _submitting = false;
@@ -1348,7 +1337,6 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
           ? s.language!.trim().toLowerCase()
           : detectSongLanguage(s.title, s.content),
     );
-    _keyCtrl = TextEditingController(text: s.key ?? '');
     _noteCtrl = TextEditingController();
 
     final settings = ref.read(libraryControllerProvider).settings;
@@ -1365,7 +1353,6 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
     _titleCtrl.dispose();
     _artistCtrl.dispose();
     _languageCtrl.dispose();
-    _keyCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
   }
@@ -1411,7 +1398,6 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
             language: _languageCtrl.text.trim().isEmpty
                 ? null
                 : _languageCtrl.text.trim().toLowerCase(),
-            key: _keyCtrl.text.trim().isEmpty ? null : _keyCtrl.text.trim(),
             metadata: metadata.isEmpty ? null : metadata,
             originalSongId: widget.song.originalSongId,
             appVersion: '2.0.0',
@@ -1536,33 +1522,15 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _languageCtrl,
-                      enabled: !_submitting,
-                      decoration: InputDecoration(
-                        labelText: s.t('Language (auto)', 'Język (auto)'),
-                        hintText: s.t('en, pl, de...', 'pl, en, de...'),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _keyCtrl,
-                      enabled: !_submitting,
-                      decoration: InputDecoration(
-                        labelText: s.t('Key (optional)', 'Tonacja (opcjonalnie)'),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
+              TextField(
+                controller: _languageCtrl,
+                enabled: !_submitting,
+                decoration: InputDecoration(
+                  labelText: s.t('Language (auto)', 'Język (auto)'),
+                  hintText: s.t('en, pl, de...', 'pl, en, de...'),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 8),
               TextField(

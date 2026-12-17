@@ -516,7 +516,7 @@ class PortableBackupService {
       } else {
         winner = localT ?? remoteT;
       }
-      if (winner != null) {
+      if (winner != null && !winner.isDefault) {
         tweaksByKey[key] = winner;
       }
     }
@@ -604,7 +604,6 @@ class PortableBackupService {
             'folder': s.folder,
             'update_time_ms': s.updateTimeMs,
             'notation': s.chordsNotation?.id,
-            'key': s.key,
             'lang': s.language,
             'meta': s.metadata,
           },

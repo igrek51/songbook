@@ -121,6 +121,7 @@ abstract interface class UserDataStore {
   Future<List<SongTweak>> getAllTweaks();
   Future<SongTweak?> getTweak(SongRef ref);
   Future<void> upsertTweak(SongTweak tweak);
+  Future<void> deleteTweak(SongRef ref);
 
   Future<AppSettings> getSettings();
   Future<void> saveSettings(AppSettings settings);

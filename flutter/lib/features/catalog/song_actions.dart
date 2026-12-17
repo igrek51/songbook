@@ -237,8 +237,6 @@ class SongListTile extends ConsumerWidget {
     final artistText = item.artistDisplay;
     final badges = <String>[
       if (item.tempoBpm != null && item.tempoBpm! > 0) '${item.tempoBpm} BPM',
-      if (item.capo != null && item.capo! > 0)
-        s.t('Capo ${item.capo}', 'Kapo ${item.capo}'),
       if (item.hasTabs) 'TAB',
       if (item.isCustom) s.t('My song', 'Własna'),
     ];
@@ -736,12 +734,13 @@ Future<void> showSongDetailsDialog(
   BuildContext context,
   SongListItem item, {
   SongVersion? activeVersion,
+  String? detectedKey,
+  SongTweak? userPreferences,
 }) async {
   final s = AppStrings.of(context);
   final song = item.publicSong;
   final custom = item.customSong;
   final ver = activeVersion ?? song?.defaultVersion;
-  final customCapo = (custom?.metadata['capo'] as num?)?.toInt();
 
   final rows = <(String, String)>[
     (s.t('Title', 'Tytuł'), item.title),
@@ -765,10 +764,8 @@ Future<void> showSongDetailsDialog(
       ),
     if (item.languages.isNotEmpty)
       (s.t('Languages', 'Języki'), item.languages.join(', ').toUpperCase()),
-    if (ver?.key != null && ver!.key!.isNotEmpty)
-      (s.t('Key', 'Tonacja'), ver.key!),
-    if (custom?.key != null && custom!.key!.isNotEmpty)
-      (s.t('Key', 'Tonacja'), custom.key!),
+    if (detectedKey != null && detectedKey.trim().isNotEmpty)
+      (s.t('Detected key', 'Wykryta tonacja'), detectedKey.trim()),
     if (ver?.tempoBpm != null)
       (s.t('Tempo', 'Tempo'), '${ver!.tempoBpm} BPM'),
     if (custom?.tempoBpm != null)
@@ -781,16 +778,25 @@ Future<void> showSongDetailsDialog(
       (s.t('Strumming', 'Bicie'), ver.strummingPattern!),
     if (custom?.strummingPattern != null && custom!.strummingPattern!.isNotEmpty)
       (s.t('Strumming', 'Bicie'), custom.strummingPattern!),
-    if (ver?.capo != null && ver!.capo! > 0)
-      (
-        s.t('Capo', 'Kapodaster'),
-        s.t('Fret ${ver.capo}', 'Próg ${ver.capo}'),
-      ),
-    if (customCapo != null && customCapo > 0)
-      (
-        s.t('Capo', 'Kapodaster'),
-        s.t('Fret $customCapo', 'Próg $customCapo'),
-      ),
+    if (userPreferences != null && !userPreferences.isDefault) ...[
+      if (userPreferences.transposition != 0)
+        (
+          s.t('Transposition', 'Transpozycja'),
+          userPreferences.transposition > 0
+              ? '+${userPreferences.transposition}'
+              : '${userPreferences.transposition}',
+        ),
+      if (userPreferences.capo != null && userPreferences.capo! > 0)
+        (
+          s.t('Capo', 'Kapodaster'),
+          s.t('Fret ${userPreferences.capo}', 'Próg ${userPreferences.capo}'),
+        ),
+      if (userPreferences.autoscrollSpeed != null)
+        (
+          s.t('Autoscroll speed', 'Prędkość przewijania'),
+          '${userPreferences.autoscrollSpeed!.toStringAsFixed(2)} /s',
+        ),
+    ],
     if (song?.author != null && song!.author!.isNotEmpty)
       (s.t('Author', 'Autor'), song.author!),
     if (custom?.author != null && custom!.author!.isNotEmpty)

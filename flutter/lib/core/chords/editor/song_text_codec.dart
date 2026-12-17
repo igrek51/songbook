@@ -8,8 +8,8 @@ import '../../models/user_models.dart';
 
 /// Extended `.txt` / `.cho` / `.chordpro` codec supporting Songbook v2
 /// structured metadata headers (`{title}`, `{artist}`, `{chords_notation}`,
-/// `{key}`, `{tempo_bpm}`, `{metre}`, `{strumming_pattern}`, `{language}`,
-/// `{capo}`, `{folder}`, `{comment}`) plus bulk `customsongs.json` codec.
+/// `{tempo_bpm}`, `{metre}`, `{strumming_pattern}`, `{language}`,
+/// `{folder}`, `{comment}`) plus bulk `customsongs.json` codec.
 abstract final class SongTextCodec {
   static final RegExp _directiveRegex = RegExp(
     r'^\s*\{([a-zA-Z0-9_-]+)\s*:\s*(.*?)\s*\}\s*$',
@@ -37,10 +37,6 @@ abstract final class SongTextCodec {
     if (song.chordsNotation != null) {
       buf.writeln('{chords_notation: ${song.chordsNotation!.legacyName}}');
     }
-    final key = _sanitizeDirectiveValue(song.key ?? '');
-    if (key.isNotEmpty) {
-      buf.writeln('{key: $key}');
-    }
     if (song.tempoBpm != null && song.tempoBpm! > 0) {
       buf.writeln('{tempo_bpm: ${song.tempoBpm}}');
     }
@@ -55,10 +51,6 @@ abstract final class SongTextCodec {
     final language = _sanitizeDirectiveValue(song.language ?? '');
     if (language.isNotEmpty) {
       buf.writeln('{language: $language}');
-    }
-    final capo = (song.metadata['capo'] as num?)?.toInt();
-    if (capo != null && capo > 0) {
-      buf.writeln('{capo: $capo}');
     }
     final folder = _sanitizeDirectiveValue(song.folder ?? '');
     if (folder.isNotEmpty) {
@@ -95,7 +87,6 @@ abstract final class SongTextCodec {
     String? title;
     String? artist;
     ChordsNotation? notation;
-    String? key;
     String? language;
     String? folder;
     final metadata = <String, Object?>{};
@@ -123,8 +114,9 @@ abstract final class SongTextCodec {
               notation =
                   ChordsNotation.fromLegacyName(value) ??
                   ChordsNotation.fromId(int.tryParse(value));
-            case 'key':
-              key = value;
+            case 'key' || 'capo':
+              // Silently ignore legacy key/capo directives.
+              break;
             case 'tempo_bpm' || 'tempo':
               final bpm = int.tryParse(value);
               if (bpm != null && bpm > 0) metadata['tempo_bpm'] = bpm;
@@ -134,9 +126,6 @@ abstract final class SongTextCodec {
               if (value.isNotEmpty) metadata['strumming_pattern'] = value;
             case 'language' || 'lang':
               language = value.toLowerCase();
-            case 'capo':
-              final capo = int.tryParse(value);
-              if (capo != null && capo > 0) metadata['capo'] = capo;
             case 'folder' || 'category':
               if (value.isNotEmpty) folder = value;
             case 'comment' || 'c':
@@ -170,7 +159,6 @@ abstract final class SongTextCodec {
       updateTimeMs: ts,
       chordsNotation: notation ?? ChordsNotation.english,
       language: language,
-      key: key,
       metadata: metadata,
     );
   }

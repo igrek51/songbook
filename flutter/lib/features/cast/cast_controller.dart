@@ -381,10 +381,8 @@ class CastController extends Notifier<CastUiState> {
       if (ver != null) ...ver.metadata,
       if (item.customSong != null) ...item.customSong!.metadata,
       if (ver?.language != null) 'language': ver!.language,
-      if (ver?.key != null) 'key': ver!.key,
       if (item.customSong?.language != null)
         'language': item.customSong!.language,
-      if (item.customSong?.key != null) 'key': item.customSong!.key,
     };
 
     try {
