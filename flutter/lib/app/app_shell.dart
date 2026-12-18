@@ -662,20 +662,20 @@ class SongbookDrawer extends ConsumerWidget {
 
     Widget buildSectionHeader(String title) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
         child: Text(
           title,
           style: Theme.of(context).textTheme.labelMedium?.copyWith(
             color: colorScheme.primary,
             fontWeight: FontWeight.w600,
-            fontSize: 13,
+            fontSize: 12.5,
           ),
         ),
       );
     }
 
     final itemTextStyle = Theme.of(context).textTheme.bodyLarge?.copyWith(
-      fontSize: 16,
+      fontSize: 15,
     );
 
     Widget buildTabTile(int index) {
@@ -684,15 +684,17 @@ class SongbookDrawer extends ConsumerWidget {
           ? currentTabIndex == index
           : location == tab.route;
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0.5),
         child: ListTile(
-          dense: false,
-          visualDensity: VisualDensity.standard,
+          dense: true,
+          visualDensity: const VisualDensity(vertical: -2),
+          minTileHeight: 42,
+          minVerticalPadding: 2,
           contentPadding: const EdgeInsets.symmetric(horizontal: 14),
           shape: const StadiumBorder(),
           selectedTileColor: colorScheme.secondaryContainer,
           selectedColor: colorScheme.onSecondaryContainer,
-          leading: Icon(selected ? tab.selectedIcon : tab.icon, size: 24),
+          leading: Icon(selected ? tab.selectedIcon : tab.icon, size: 22),
           title: Text(primaryTabLabel(index), style: itemTextStyle),
           selected: selected,
           onTap: () {
@@ -714,10 +716,12 @@ class SongbookDrawer extends ConsumerWidget {
     }) {
       final selected = location == entry.route;
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0.5),
         child: ListTile(
-          dense: false,
-          visualDensity: VisualDensity.standard,
+          dense: true,
+          visualDensity: const VisualDensity(vertical: -2),
+          minTileHeight: 42,
+          minVerticalPadding: 2,
           contentPadding: const EdgeInsets.symmetric(horizontal: 14),
           shape: const StadiumBorder(),
           selectedTileColor: colorScheme.secondaryContainer,
@@ -725,9 +729,9 @@ class SongbookDrawer extends ConsumerWidget {
           leading: badgeCount > 0
               ? Badge(
                   label: Text('$badgeCount'),
-                  child: Icon(entry.icon, size: 24),
+                  child: Icon(entry.icon, size: 22),
                 )
-              : Icon(entry.icon, size: 24),
+              : Icon(entry.icon, size: 22),
           title: Text(
             drawerLabel(entry.route, entry.label),
             style: itemTextStyle,
@@ -830,13 +834,15 @@ class SongbookDrawer extends ConsumerWidget {
           buildTabTile(1), // Search
           for (final entry in _browseSecondaryEntries) buildTile(entry), // Latest, Artists
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0.5),
             child: ListTile(
-              dense: false,
-              visualDensity: VisualDensity.standard,
+              dense: true,
+              visualDensity: const VisualDensity(vertical: -2),
+              minTileHeight: 42,
+              minVerticalPadding: 2,
               contentPadding: const EdgeInsets.symmetric(horizontal: 14),
               shape: const StadiumBorder(),
-              leading: const Icon(Icons.shuffle, size: 24),
+              leading: const Icon(Icons.shuffle, size: 22),
               title: Text(s.drawerRandom, style: itemTextStyle),
               onTap: () {
                 final hostContext = Scaffold.maybeOf(context)?.context ?? context;
