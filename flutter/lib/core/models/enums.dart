@@ -200,7 +200,8 @@ enum PreviewTopBarAction {
   autoscroll('autoscroll'),
   cast('cast'),
   randomSong('random_song'),
-  quickSettings('quick_settings');
+  quickSettings('quick_settings'),
+  fullscreen('fullscreen');
 
   const PreviewTopBarAction(this.id);
   final String id;

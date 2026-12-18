@@ -448,16 +448,8 @@ void main() {
         tester.getTopLeft(transposeBtn).dy,
         greaterThanOrEqualTo(tester.getBottomLeft(artistFinder).dy),
       );
-
-      // Collapse & re-expand the toolbar via top-right chevron button.
-      await tester.tap(find.byTooltip('Collapse toolbar'));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Transpose'), findsNothing);
-      expect(find.byTooltip('Expand toolbar'), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Expand toolbar'));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Transpose'), findsOneWidget);
+      expect(find.byTooltip('Collapse toolbar'), findsNothing);
+      expect(find.byTooltip('Expand toolbar'), findsNothing);
 
       // Transpose -5 stays signed (-5, not +7), then -5 -> -10, then -5 -> -3 (v1 compatible).
       await tester.tap(find.byTooltip('Transpose'));
@@ -871,7 +863,7 @@ void main() {
   });
 
   testWidgets(
-    'Song Preview auto-applies saved per-song preferences with 1-tap Reset, edits Capo & Song Preferences sheet, keeps More options when collapsed, and supports fullscreen & autoscroll fine controls',
+    'Song Preview auto-applies saved per-song preferences with 1-tap Reset, edits Capo & Save transposition toggle in Transpose panel, keeps More options when collapsed, and supports fullscreen & autoscroll fine controls',
     (tester) async {
       final db = await _pumpPreviewApp(
         tester,
@@ -899,24 +891,36 @@ void main() {
       expect(find.textContaining('Preferences: +2'), findsOneWidget);
       expect(find.text('Reset'), findsOneWidget);
 
-      // Collapse toolbar -> More options stays reachable in Row 1!
-      await tester.tap(find.byTooltip('Collapse toolbar'));
-      await tester.pumpAndSettle();
+      // More options stays reachable in Row 1 and Song preferences is removed.
       expect(find.byTooltip('More options'), findsOneWidget);
 
-      // Open Song Preferences sheet from More options and verify Capo & Transposition controls.
       await tester.tap(find.byTooltip('More options'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Song preferences'));
+      expect(find.text('Song preferences'), findsNothing);
+
+      // Enter fullscreen from More options -> only Exit fullscreen at bottom-right (no extra Autoscroll pill).
+      await tester.tap(find.text('Fullscreen'));
       await tester.pumpAndSettle();
-      expect(find.text('Song Preferences'), findsOneWidget);
+      final exitFullscreenFinder = find.byTooltip('Exit fullscreen');
+      expect(exitFullscreenFinder, findsOneWidget);
+      expect(find.widgetWithText(ActionChip, 'Autoscroll'), findsNothing);
+      final exitRect = tester.getRect(exitFullscreenFinder);
+      final viewportSize = tester.view.physicalSize / tester.view.devicePixelRatio;
+      expect(exitRect.center.dy, greaterThan(viewportSize.height / 2));
+      expect(exitRect.center.dx, greaterThan(viewportSize.width / 2));
+
+      // Exit fullscreen -> toolbar is visible again.
+      await tester.tap(find.byTooltip('Exit fullscreen'));
+      await tester.pumpAndSettle();
+
+      // Open Transpose panel: Fret 2 & Save transposition toggle shown; bump capo to Fret 3.
+      await tester.tap(find.byTooltip('Transpose'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save transposition for this song'), findsOneWidget);
       expect(find.text('Fret 2'), findsOneWidget);
-      // Bump capo to Fret 3 inside sheet and verify persistence (without shifting chords).
       await tester.tap(find.byTooltip('Increase capo fret'));
       await tester.pumpAndSettle();
       expect(find.text('Fret 3'), findsOneWidget);
-      Navigator.of(tester.element(find.text('Song Preferences'))).pop();
-      await tester.pumpAndSettle();
       expect(find.text('Capo 3'), findsOneWidget);
 
       final userStore = DriftUserDataStore(db);
@@ -927,20 +931,6 @@ void main() {
       expect(updatedTweak?.capo, 3);
       expect(updatedTweak?.autoscrollSpeed, closeTo(0.35, 1e-6));
 
-      // Enter fullscreen from More options -> both Autoscroll pill and Exit fullscreen shown.
-      await tester.tap(find.byTooltip('More options'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Fullscreen'));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Exit fullscreen'), findsOneWidget);
-      expect(find.widgetWithText(ActionChip, 'Autoscroll'), findsOneWidget);
-
-      // Exit fullscreen and re-expand toolbar.
-      await tester.tap(find.byTooltip('Exit fullscreen'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Expand toolbar'));
-      await tester.pumpAndSettle();
-
       // Capo 3 badge sits to the right of the song title (not stacked below artist).
       final capoBadgeRect = tester.getRect(find.text('Capo 3'));
       final titleRect = tester.getRect(find.text('Wish You Were Here'));
@@ -948,10 +938,7 @@ void main() {
       expect(capoBadgeRect.left, greaterThan(titleRect.left));
       expect(capoBadgeRect.top, lessThan(artistRect.bottom));
 
-      // Open Transpose panel: Fret 3 shown, transposing suppresses redundant HUD toast.
-      await tester.tap(find.byTooltip('Transpose'));
-      await tester.pumpAndSettle();
-      expect(find.text('Fret 3'), findsOneWidget);
+      // Transposing inside Transpose panel suppresses redundant HUD toast.
       await tester.tap(find.text('-1'));
       await tester.pumpAndSettle();
       expect(find.text('Transpose: +1'), findsNothing);
@@ -968,25 +955,107 @@ void main() {
       await tester.pump();
       expect(find.text('0.37 /s'), findsOneWidget);
 
-      // Reset all preferences from Song Preferences sheet clears Drift row & Capo badge.
-      await tester.tap(find.byTooltip('More options'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Song preferences'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Reset all preferences for this song'));
-      await tester.pumpAndSettle();
-      Navigator.of(tester.element(find.text('Song Preferences'))).pop();
+      // Re-open the same song -> saved transposition (+1) & Capo 3 restore with 1-tap Reset banner.
+      final db2 = await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-wish',
+        seedUserData: (s) async {
+          await s.saveSettings(
+            AppSettings(
+              restoreTransposition: true,
+              autoscrollIndividualSpeed: true,
+            ),
+          );
+          await s.upsertTweak(
+            const SongTweak(
+              songRef: SongRef(songId: 'uuid-wish', isCustom: false),
+              transposition: 1,
+              capo: 3,
+              autoscrollSpeed: 0.37,
+            ),
+          );
+        },
+      );
+      expect(find.text('Capo 3'), findsOneWidget);
+      expect(find.textContaining('Preferences: +1'), findsOneWidget);
+
+      // 1-tap Reset on banner clears Drift row and falls back to official Capo 2.
+      await tester.tap(find.text('Reset'));
       await tester.pumpAndSettle();
 
       expect(find.text('Capo 3'), findsNothing);
-      // Falls back to official song metadata capo (Fret 2 on ver-1).
       expect(find.text('Capo 2'), findsOneWidget);
+      expect(
+        await DriftUserDataStore(db2).getTweak(
+          const SongRef(songId: 'uuid-wish', isCustom: false),
+        ),
+        isNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'Transpose panel "Save transposition for this song" toggle controls saving and restoring both transposition and capo',
+    (tester) async {
+      final db = await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-wish',
+        seedUserData: (userStore) async {
+          await userStore.saveSettings(
+            AppSettings(restoreTransposition: false),
+          );
+        },
+      );
+      final userStore = DriftUserDataStore(db);
+
+      // Open Transpose panel: toggle starts OFF.
+      await tester.tap(find.byTooltip('Transpose'));
+      await tester.pumpAndSettle();
+      final saveSwitchFinder = find.descendant(
+        of: find.byType(TransposeDockedPanel),
+        matching: find.byType(Switch),
+      );
+      expect(saveSwitchFinder, findsOneWidget);
+      expect(tester.widget<Switch>(saveSwitchFinder).value, isFalse);
+
+      // Change transposition (+1) and capo (2 -> 3) while OFF -> NOT persisted.
+      await tester.tap(find.widgetWithText(FilledButton, '+1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Increase capo fret'));
+      await tester.pumpAndSettle();
+      expect(find.text('Capo 3'), findsOneWidget);
       expect(
         await userStore.getTweak(
           const SongRef(songId: 'uuid-wish', isCustom: false),
         ),
         isNull,
       );
+
+      // Toggle ON -> updates setting AND immediately saves both transposition (+1) and capo (3).
+      await tester.tap(saveSwitchFinder);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(saveSwitchFinder).value, isTrue);
+      expect((await userStore.getSettings()).restoreTransposition, isTrue);
+
+      final saved = await userStore.getTweak(
+        const SongRef(songId: 'uuid-wish', isCustom: false),
+      );
+      expect(saved?.transposition, 1);
+      expect(saved?.capo, 3);
+
+      // Toggle OFF again -> updates setting and further edits are not persisted.
+      await tester.tap(saveSwitchFinder);
+      await tester.pumpAndSettle();
+      expect((await userStore.getSettings()).restoreTransposition, isFalse);
+      await tester.tap(find.widgetWithText(FilledButton, '+1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Increase capo fret'));
+      await tester.pumpAndSettle();
+      final stillSaved = await userStore.getTweak(
+        const SongRef(songId: 'uuid-wish', isCustom: false),
+      );
+      expect(stillSaved?.transposition, 1);
+      expect(stillSaved?.capo, 3);
     },
   );
 
@@ -1130,7 +1199,7 @@ void main() {
   );
 
   testWidgets(
-    'Song Preview top bar shortcuts support 0 (hides toolbar) up to all actions including Manage playlists',
+    'Song Preview top bar shortcuts support 0 (hides toolbar) up to all actions including Manage playlists and Fullscreen',
     (tester) async {
       await _pumpPreviewApp(
         tester,
@@ -1138,9 +1207,17 @@ void main() {
         size: const Size(390, 844),
       );
 
+      // Toolbar is always visible when actions are assigned, with no collapse/expand toggle.
+      expect(find.byTooltip('Collapse toolbar'), findsNothing);
+      expect(find.byTooltip('Expand toolbar'), findsNothing);
+      expect(find.byTooltip('Quick settings'), findsOneWidget);
+
       // Open Quick Settings and select ALL available top bar shortcuts (no cap).
       await tester.tap(find.byTooltip('Quick settings'));
       await tester.pumpAndSettle();
+      expect(find.text('Song preferences'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Fullscreen'), findsNothing);
+      expect(find.byIcon(Icons.fullscreen), findsNothing);
 
       final sheetScroll = find.descendant(
         of: find.byType(BottomSheet),
@@ -1153,9 +1230,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      for (final label in ['Manage playlists', 'Random song', 'SongCast']) {
+      for (final label in [
+        'Manage playlists',
+        'Random song',
+        'SongCast',
+        'Fullscreen',
+      ]) {
         final chip = find.widgetWithText(FilterChip, label);
         await tester.scrollUntilVisible(chip, 120, scrollable: sheetScroll);
+        await tester.ensureVisible(chip);
+        await tester.pumpAndSettle();
         await tester.tap(chip);
         await tester.pumpAndSettle();
       }
@@ -1166,14 +1250,26 @@ void main() {
         findsOneWidget,
       );
 
-      // Close Quick Settings -> all 7 shortcuts render on toolbar with zero overflow.
+      // Close Quick Settings -> all 8 shortcuts render on toolbar with zero overflow.
       Navigator.of(tester.element(find.byType(BottomSheet))).pop();
       await tester.pumpAndSettle();
       expect(find.byTooltip('Manage playlists'), findsOneWidget);
       expect(find.byTooltip('SongCast'), findsOneWidget);
-      expect(find.byTooltip('Collapse toolbar'), findsOneWidget);
+      expect(find.byTooltip('Fullscreen'), findsOneWidget);
+      expect(find.byTooltip('Collapse toolbar'), findsNothing);
+
+      // Pinned Fullscreen works directly from the toolbar.
+      await tester.ensureVisible(find.byTooltip('Fullscreen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Fullscreen'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Exit fullscreen'), findsOneWidget);
+      await tester.tap(find.byTooltip('Exit fullscreen'));
+      await tester.pumpAndSettle();
 
       // Tapping Manage playlists shortcut opens the Spotify-style sheet with pinned Favourites.
+      await tester.ensureVisible(find.byTooltip('Manage playlists'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Manage playlists'));
       await tester.pumpAndSettle();
       expect(
@@ -1184,6 +1280,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Deselect ALL shortcuts (0 selected) -> toolbar and collapse toggle disappear.
+      await tester.ensureVisible(find.byTooltip('Quick settings'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Quick settings'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
@@ -1199,9 +1297,12 @@ void main() {
         'SongCast',
         'Random song',
         'Quick settings',
+        'Fullscreen',
       ]) {
         final chip = find.widgetWithText(FilterChip, label);
         await tester.scrollUntilVisible(chip, 120, scrollable: sheetScroll);
+        await tester.ensureVisible(chip);
+        await tester.pumpAndSettle();
         await tester.tap(chip);
         await tester.pumpAndSettle();
       }
@@ -1218,6 +1319,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Transpose'), findsOneWidget);
       expect(find.text('Manage playlists'), findsOneWidget);
+      expect(find.text('Song preferences'), findsNothing);
+      expect(find.text('Fullscreen'), findsOneWidget);
       expect(find.text('Quick settings'), findsOneWidget);
     },
   );
@@ -1273,16 +1376,14 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Close'));
       await tester.pumpAndSettle();
 
-      // Reset all song preferences -> restores official Capo 4 badge and removes Drift row.
-      await tester.tap(find.byTooltip('More options'));
+      // Reset transposition to 0 and Capo back to song default (Fret 4) via Transpose panel
+      // -> restores official Capo 4 badge, Key: C / Am, and removes Drift row.
+      await tester.tap(find.widgetWithText(FilledButton, '0'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Song preferences'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Song default: Fret 4'), findsOneWidget);
-      await tester.tap(find.text('Reset all preferences for this song'));
-      await tester.pumpAndSettle();
-      Navigator.of(tester.element(find.text('Song Preferences'))).pop();
-      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await tester.tap(find.byTooltip('Increase capo fret'));
+        await tester.pumpAndSettle();
+      }
 
       expect(find.text('Capo 4'), findsOneWidget);
       expect(find.text('Key: C / Am'), findsOneWidget);
@@ -1292,6 +1393,55 @@ void main() {
         ),
         isNull,
       );
+    },
+  );
+
+  testWidgets(
+    'Tapping song content dismisses Transpose and Autoscroll panels without stopping active autoscroll',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-tall',
+      );
+
+      final canvasFinder = find.byType(LyricsCanvasWidget);
+      final canvasRect = tester.getRect(canvasFinder);
+
+      // 1. Open Transpose panel -> tapping anywhere on the song content (including top-left chord line)
+      // dismisses the panel immediately without opening Chord Diagrams.
+      await tester.tap(find.byTooltip('Transpose'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TransposeDockedPanel), findsOneWidget);
+
+      await tester.tapAt(canvasRect.topLeft + const Offset(16, 12));
+      await tester.pump();
+      expect(find.byType(TransposeDockedPanel), findsNothing);
+      expect(find.text('Chord Diagrams'), findsNothing);
+
+      // 2. Open Autoscroll panel -> start autoscroll -> tap song content ->
+      // panel hides while autoscroll keeps running.
+      await tester.tap(find.byTooltip('Autoscroll'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AutoscrollDockedPanel), findsOneWidget);
+
+      await tester.tap(find.text('Start'));
+      await tester.pump();
+      expect(find.text('Pause'), findsOneWidget);
+
+      final autoscrollController = tester
+          .widget<AutoscrollDockedPanel>(find.byType(AutoscrollDockedPanel))
+          .controller;
+      expect(autoscrollController.isRunning, isTrue);
+
+      await tester.tapAt(canvasRect.center);
+      await tester.pump();
+      expect(find.byType(AutoscrollDockedPanel), findsNothing);
+      expect(autoscrollController.isRunning, isTrue);
+
+      // 3. Tapping song content again (now that panel is dismissed) stops autoscroll.
+      await tester.tapAt(canvasRect.center);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(autoscrollController.isRunning, isFalse);
     },
   );
 }

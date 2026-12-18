@@ -53,15 +53,19 @@ class SecretCommander {
 - logs [clear] : Open or clear the in-app session log viewer
 - moo : Say hi to the Songbook cow''';
 
+  static final RegExp _cowRegex = RegExp(r'^(mo+|mu+)$');
+
   static const String _cowArt = r'''
-  __________________
- < Songbook v2 rocks! >
-  ------------------
-         \   ^__^
-          \  (oo)\_______
-             (__)\       )\/\
-                 ||----w |
-                 ||     ||''';
+ __________________________
+/ Congratulations!         \
+| You have found a         |
+\ secret Cow Level.        /
+ --------------------------
+        \   ^__^
+         \  (oo)\_______
+            (__)\       )\/\
+                ||----w |
+                ||     ||''';
 
   Future<SecretCommandResult> execute(WidgetRef ref, String rawInput) async {
     final trimmed = rawInput.trim();
@@ -94,12 +98,13 @@ class SecretCommander {
       );
     }
 
+    if (_cowRegex.hasMatch(cmd) || cmd == 'dupa' || cmd == 'okon') {
+      return const SecretCommandResult(message: _cowArt);
+    }
+
     switch (cmd) {
       case 'help' || '?':
         return const SecretCommandResult(message: helpText);
-
-      case 'moo' || 'dupa' || 'okon':
-        return const SecretCommandResult(message: _cowArt);
 
       case 'logs':
         if (parts.length >= 2 && parts[1].toLowerCase() == 'clear') {

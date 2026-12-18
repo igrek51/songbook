@@ -208,11 +208,45 @@ void main() {
       expect(blocked.isError, isTrue);
       expect(blocked.message, contains('removed in Songbook v2'));
 
-      final cow = (await tester.runAsync(
-        () => commander.execute(capturedRef!, 'moo'),
+      for (final cowCmd in const ['mo', 'moo', 'MOOOO', 'mu', 'muu', 'MUUUU']) {
+        final cow = (await tester.runAsync(
+          () => commander.execute(capturedRef!, cowCmd),
+        ))!;
+        expect(cow.isError, isFalse, reason: 'Expected $cowCmd to trigger cow');
+        expect(cow.message, contains('Congratulations!'));
+        expect(cow.message, contains('You have found a'));
+        expect(cow.message, contains('secret Cow Level.'));
+        expect(cow.message, contains('^__^'));
+      }
+      final nonCow = (await tester.runAsync(
+        () => commander.execute(capturedRef!, 'more'),
       ))!;
-      expect(cow.isError, isFalse);
-      expect(cow.message, contains('Songbook v2'));
+      expect(nonCow.isError, isTrue);
+
+      // Drawer ends with the barely-visible "???" entry that opens Secret Commands dialog.
+      await tester.scrollUntilVisible(
+        find.text('???'),
+        200,
+        scrollable: drawerScroll,
+      );
+      await tester.ensureVisible(find.text('???'));
+      await tester.pumpAndSettle();
+      final secretTileText = tester.widget<Text>(find.text('???'));
+      expect(secretTileText.style?.color?.a, lessThan(0.25));
+      await tester.tap(find.text('???'));
+      await tester.pumpAndSettle();
+      expect(find.text('Secret Commands'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Muuu');
+      await tester.tap(find.widgetWithText(FilledButton, 'Run'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('secret Cow Level.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Close'));
+      await tester.pumpAndSettle();
+
+      // Re-open drawer before verifying Admin reveal after login.
+      await tester.tap(find.byIcon(Icons.menu).first);
+      await tester.pumpAndSettle();
 
       final login = (await tester.runAsync(
         () => commander.execute(capturedRef!, 'login valid-admin-token'),

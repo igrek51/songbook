@@ -946,6 +946,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
           ),
         ),
       );
+      unawaited(_showMetadataSheet());
       return false;
     }
 
@@ -1410,6 +1411,15 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   List<String> _metadataSummaryParts(AppStrings s, LibraryState library) {
     final parts = <String>[];
+    final title = _titleController.text.trim();
+    final artist = _artistController.text.trim();
+    if (title.isNotEmpty && artist.isNotEmpty) {
+      parts.add('$title - $artist');
+    } else if (title.isNotEmpty) {
+      parts.add(title);
+    } else if (artist.isNotEmpty) {
+      parts.add(artist);
+    }
     if (_key != null && _key! >= 0 && _key! <= 11) {
       final keyLabel = ChordNames.formatMajorKeyPair(
         library.settings.chordsNotation,
@@ -1487,6 +1497,69 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    TextField(
+                      controller: _titleController,
+                      decoration: InputDecoration(
+                        labelText: s.t('Title', 'Tytuł'),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    RawAutocomplete<String>(
+                      textEditingController: _artistController,
+                      focusNode: _artistFocusNode,
+                      optionsBuilder: (textEditingValue) {
+                        final query = textEditingValue.text.trim().toLowerCase();
+                        if (query.length < 2) {
+                          return const Iterable<String>.empty();
+                        }
+                        final lib = ref.read(libraryControllerProvider);
+                        return _knownArtists(lib)
+                            .where((a) => a.toLowerCase().contains(query))
+                            .take(8);
+                      },
+                      fieldViewBuilder: (context, ctrl, focusNode, onSubmitted) {
+                        return TextField(
+                          controller: ctrl,
+                          focusNode: focusNode,
+                          decoration: InputDecoration(
+                            labelText: s.t('Artist', 'Artysta'),
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        );
+                      },
+                      optionsViewBuilder: (context, onSelected, options) {
+                        return Align(
+                          alignment: Alignment.topLeft,
+                          child: Material(
+                            elevation: 4,
+                            borderRadius: BorderRadius.circular(8),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                maxHeight: 200,
+                                maxWidth: 280,
+                              ),
+                              child: ListView.builder(
+                                padding: EdgeInsets.zero,
+                                shrinkWrap: true,
+                                itemCount: options.length,
+                                itemBuilder: (context, index) {
+                                  final opt = options.elementAt(index);
+                                  return ListTile(
+                                    dense: true,
+                                    title: Text(opt),
+                                    onTap: () => onSelected(opt),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 10),
                     Builder(
                       builder: (ctx) {
                         final libSettings = ref
@@ -1880,82 +1953,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               ),
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-          child: Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: TextField(
-                  controller: _titleController,
-                  decoration: InputDecoration(
-                    labelText: s.t('Title', 'Tytuł'),
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: RawAutocomplete<String>(
-                  textEditingController: _artistController,
-                  focusNode: _artistFocusNode,
-                  optionsBuilder: (textEditingValue) {
-                    final query = textEditingValue.text.trim().toLowerCase();
-                    if (query.length < 2) return const Iterable<String>.empty();
-                    return _knownArtists(library)
-                        .where((a) => a.toLowerCase().contains(query))
-                        .take(8);
-                  },
-                  fieldViewBuilder: (context, ctrl, focusNode, onSubmitted) {
-                    return TextField(
-                      controller: ctrl,
-                      focusNode: focusNode,
-                      decoration: InputDecoration(
-                        labelText: s.t('Artist', 'Artysta'),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    );
-                  },
-                  optionsViewBuilder: (context, onSelected, options) {
-                    return Align(
-                      alignment: Alignment.topLeft,
-                      child: Material(
-                        elevation: 4,
-                        borderRadius: BorderRadius.circular(8),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxHeight: 200,
-                            maxWidth: 260,
-                          ),
-                          child: ListView.builder(
-                            padding: EdgeInsets.zero,
-                            shrinkWrap: true,
-                            itemCount: options.length,
-                            itemBuilder: (context, index) {
-                              final opt = options.elementAt(index);
-                              return ListTile(
-                                dense: true,
-                                title: Text(opt),
-                                onTap: () => onSelected(opt),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
         InkWell(
           onTap: () => unawaited(_showMetadataSheet()),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             child: Row(
               children: [
                 Icon(
@@ -1971,8 +1972,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                     metadataParts.isNotEmpty
                         ? metadataParts.join(' · ')
                         : s.t(
-                            'Add key, capo, tempo, metre, strumming, folder...',
-                            'Dodaj tonację, kapodaster, tempo, metrum, bicie...',
+                            'Add title, artist, key, capo, tempo...',
+                            'Dodaj tytuł, artystę, tonację, kapo, tempo...',
                           ),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: metadataParts.isNotEmpty

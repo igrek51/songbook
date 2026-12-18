@@ -87,6 +87,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('New Song'), findsOneWidget);
 
+      // Title and Artist fields are hidden until pressing Edit on the metadata bar.
+      expect(find.widgetWithText(TextField, 'Title'), findsNothing);
+      expect(find.widgetWithText(TextField, 'Artist'), findsNothing);
+
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'Title'),
         'My Ballad',
@@ -95,6 +101,10 @@ void main() {
         find.widgetWithText(TextField, 'Artist'),
         'Me',
       );
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('My Ballad - Me · Folder: Campfire'), findsOneWidget);
+
       await tester.enterText(
         find.byWidgetPredicate(
           (w) =>
@@ -221,17 +231,19 @@ void main() {
       expect(find.widgetWithText(ChoiceChip, 'Inline'), findsOneWidget);
       expect(find.widgetWithText(ChoiceChip, 'Lyrics only'), findsOneWidget);
 
-      // Metadata summary bar opens modal bottom sheet with inline + New folder.
+      // Title and Artist fields are hidden in main view; tapping metadata bar opens sheet.
+      expect(find.widgetWithText(TextField, 'Title'), findsNothing);
+      expect(find.widgetWithText(TextField, 'Artist'), findsNothing);
       expect(
-        find.text('Add key, capo, tempo, metre, strumming, folder...'),
+        find.text('Add title, artist, key, capo, tempo...'),
         findsOneWidget,
       );
-      await tester.tap(
-        find.text('Add key, capo, tempo, metre, strumming, folder...'),
-      );
+      await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
 
-      // Verify Key and Capo pickers are present in metadata sheet.
+      // Verify Title, Artist, Key, and Capo inputs are present in metadata sheet.
+      expect(find.widgetWithText(TextField, 'Title'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Artist'), findsOneWidget);
       expect(find.text('Key'), findsOneWidget);
       expect(find.text('Capo'), findsOneWidget);
 

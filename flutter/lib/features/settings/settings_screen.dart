@@ -10,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/keyboard_shortcuts_dialog.dart';
 import '../../app/router.dart';
 import '../../app/theme.dart';
-import '../../core/logging/app_log_buffer.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/device_identity_service.dart';
 import '../../core/storage/migration/legacy_backup_codec.dart';
@@ -26,7 +25,7 @@ import '../editor/cross_track_sheet.dart';
 import '../editor/drive_songs_sheet.dart';
 import '../preview/chord_diagrams_screen.dart';
 import '../preview/preview_panels.dart';
-import '../secret/secret_commander.dart';
+import '../secret/secret_commands_dialog.dart';
 import 'backup_service.dart';
 
 enum _SettingsCategory {
@@ -214,9 +213,9 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     keyId: 'restore_transposition',
     title: 'Restore transposition per song',
     titlePl: 'Zapamiętuj transpozycję piosenek',
-    subtitle: 'Remember your transpose offset for each song',
-    subtitlePl: 'Zapamiętaj wybraną transpozycję osobno dla każdej piosenki',
-    keywords: 'restore remember transposition transpose offset key transpozycja zapamiętuj',
+    subtitle: 'Remember your transpose offset and capo for each song',
+    subtitlePl: 'Zapamiętaj wybraną transpozycję i kapodaster dla każdej piosenki',
+    keywords: 'restore remember transposition transpose offset key capo transpozycja kapodaster zapamiętuj',
     category: _SettingsCategory.chords,
   ),
   _SearchableSettingEntry(
@@ -1197,8 +1196,8 @@ class _ChordsSettingsBody extends ConsumerWidget {
             ),
             subtitle: Text(
               s.t(
-                'Remember your transpose offset for each song',
-                'Zapamiętaj wybraną transpozycję osobno dla każdej piosenki',
+                'Remember your transpose offset and capo for each song',
+                'Zapamiętaj wybraną transpozycję i kapodaster dla każdej piosenki',
               ),
             ),
             value: settings.restoreTransposition,
@@ -2571,25 +2570,6 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
   final String? highlightKey;
   final int highlightNonce;
 
-  Future<void> _openSecretCommandsDialog(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
-    final action = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => const _SecretCommandsDialog(),
-    );
-    if (!context.mounted) return;
-    if (action == 'admin') {
-      unawaited(context.push(AppRoutes.admin));
-    } else if (action == 'logs') {
-      await showDialog<void>(
-        context: context,
-        builder: (_) => const _AppLogsDialog(),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
@@ -2738,170 +2718,10 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
                     'Diagnostyka i szybkie polecenia tekstowe',
                   ),
                 ),
-                onTap: () => unawaited(_openSecretCommandsDialog(context, ref)),
+                onTap: () => unawaited(showSecretCommandsDialog(context)),
               ),
             ],
           ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SecretCommandsDialog extends ConsumerStatefulWidget {
-  const _SecretCommandsDialog();
-
-  @override
-  ConsumerState<_SecretCommandsDialog> createState() =>
-      _SecretCommandsDialogState();
-}
-
-class _SecretCommandsDialogState extends ConsumerState<_SecretCommandsDialog> {
-  final TextEditingController _cmdCtrl = TextEditingController();
-  final SecretCommander _commander = SecretCommander();
-  String _output = 'Type "help" to see available commands.';
-  bool _isError = false;
-  bool _running = false;
-
-  @override
-  void dispose() {
-    _cmdCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _run() async {
-    final cmd = _cmdCtrl.text;
-    setState(() => _running = true);
-    final res = await _commander.execute(ref, cmd);
-    if (!mounted) return;
-    _cmdCtrl.clear();
-    if (res.openAdminPanel) {
-      Navigator.of(context).pop('admin');
-      return;
-    }
-    if (res.openLogsViewer) {
-      Navigator.of(context).pop('logs');
-      return;
-    }
-    setState(() {
-      _output = res.message;
-      _isError = res.isError;
-      _running = false;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppStrings.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
-    return AlertDialog(
-      title: Text(s.t('Secret Commands', 'Tajne komendy')),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              constraints: const BoxConstraints(maxHeight: 200),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colorScheme.outlineVariant),
-              ),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  _output,
-                  style: TextStyle(
-                    fontFamily: 'RobotoMono',
-                    fontSize: 12,
-                    color: _isError
-                        ? colorScheme.error
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _cmdCtrl,
-              autofocus: true,
-              enabled: !_running,
-              decoration: InputDecoration(
-                labelText: s.t('Command', 'Komenda'),
-                hintText: 'help, udid, login <token>, moo...',
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-              onSubmitted: (_) => unawaited(_run()),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _running ? null : () => Navigator.of(context).pop(),
-          child: Text(s.closeLabel),
-        ),
-        FilledButton(
-          onPressed: _running ? null : _run,
-          child: Text(s.t('Run', 'Uruchom')),
-        ),
-      ],
-    );
-  }
-}
-
-class _AppLogsDialog extends StatefulWidget {
-  const _AppLogsDialog();
-
-  @override
-  State<_AppLogsDialog> createState() => _AppLogsDialogState();
-}
-
-class _AppLogsDialogState extends State<_AppLogsDialog> {
-  @override
-  Widget build(BuildContext context) {
-    final s = AppStrings.of(context);
-    final dump = AppLogBuffer.instance.dumpReversed();
-    return AlertDialog(
-      title: Text(s.t('Session Logs', 'Logi sesji')),
-      content: SizedBox(
-        width: 500,
-        height: 320,
-        child: SingleChildScrollView(
-          child: SelectableText(
-            dump,
-            style: const TextStyle(fontFamily: 'RobotoMono', fontSize: 12),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            AppLogBuffer.instance.clear();
-            setState(() {});
-          },
-          child: Text(s.clearLabel),
-        ),
-        TextButton.icon(
-          onPressed: () {
-            unawaited(Clipboard.setData(ClipboardData(text: dump)));
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  s.t('Logs copied to clipboard', 'Logi skopiowane do schowka'),
-                ),
-              ),
-            );
-          },
-          icon: const Icon(Icons.copy, size: 16),
-          label: Text(s.copyLabel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(s.closeLabel),
         ),
       ],
     );

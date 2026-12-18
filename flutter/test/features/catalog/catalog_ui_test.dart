@@ -395,7 +395,7 @@ void main() {
     await tester.tap(find.widgetWithText(SnackBarAction, 'Edit'));
     await tester.pumpAndSettle();
     expect(find.text('Edit Song'), findsOneWidget);
-    expect(find.text('Wish You Were Here'), findsOneWidget);
+    expect(find.textContaining('Wish You Were Here'), findsOneWidget);
 
     final userStore = DriftUserDataStore(db);
     expect((await userStore.getFavourites()).single.songId, 'uuid-wish');
@@ -662,6 +662,71 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Songs catalog is up-to-date'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Song info dialog displays last update date and multiple clickable artist links that navigate to the tapped artist',
+    (tester) async {
+      await _pumpCatalogApp(tester, initialLocation: AppRoutes.top);
+
+      // Open song info for the multi-artist song ("Żółta Łódź Podwodna" by The Beatles & Mój Zespół).
+      final multiArtistSong = Song(
+        id: 'uuid-multi',
+        title: 'Multi Artist Song',
+        artists: const [
+          Artist(id: 'art-pf', name: 'Pink Floyd'),
+          Artist(id: 'art-tb', name: 'The Beatles'),
+        ],
+        updatedAt: DateTime.utc(2026, 12, 18, 12, 30),
+        defaultVersionId: 'ver-multi-1',
+        versions: [
+          SongVersion(
+            id: 'ver-multi-1',
+            songId: 'uuid-multi',
+            versionNumber: 1,
+            isDefault: true,
+            language: 'en',
+            content: '[C]Collab song',
+            updatedAt: DateTime.utc(2026, 12, 18, 12, 30),
+          ),
+        ],
+      );
+
+      final ctx = tester.element(find.byType(Scaffold).first);
+      final detailsFuture = showSongDetailsDialog(
+        ctx,
+        SongListItem.fromPublic(multiArtistSong),
+      );
+      await tester.pumpAndSettle();
+
+      // Shows plural "Artists" label, both distinct artist links, and "Last updated" date.
+      expect(find.text('Artists'), findsOneWidget);
+      expect(find.text('Last updated'), findsOneWidget);
+      expect(find.textContaining('2026-12-18'), findsOneWidget);
+
+      final dialog = find.byType(AlertDialog);
+      final pinkFloydLink = find.descendant(
+        of: dialog,
+        matching: find.text('Pink Floyd'),
+      );
+      final beatlesLink = find.descendant(
+        of: dialog,
+        matching: find.text('The Beatles'),
+      );
+      expect(pinkFloydLink, findsOneWidget);
+      expect(beatlesLink, findsOneWidget);
+
+      // Tap "The Beatles" link -> closes dialog and opens Artists screen filtered to The Beatles.
+      await tester.tap(beatlesLink);
+      await tester.pumpAndSettle();
+      await detailsFuture;
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.widgetWithText(AppBar, 'Artists'), findsOneWidget);
+      expect(find.text('The Beatles'), findsOneWidget);
+      expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
+      expect(find.text('Wish You Were Here'), findsNothing);
     },
   );
 }

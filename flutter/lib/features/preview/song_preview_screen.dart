@@ -156,7 +156,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   double? _savedCustomSpeed;
   int _selectedVersionIndex = 0;
   bool _isFullscreen = false;
-  bool _toolbarExpanded = true;
   _DockedPanel _activePanel = _DockedPanel.none;
   List<String> _uniqueChords = const [];
   String? _detectedKeyLabel;
@@ -319,7 +318,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   void _setFullscreen(bool enabled) {
     if (_isFullscreen == enabled) return;
-    setState(() => _isFullscreen = enabled);
+    setState(() {
+      _isFullscreen = enabled;
+      if (enabled) {
+        _activePanel = _DockedPanel.none;
+      }
+    });
     if (!kIsWeb) {
       unawaited(
         SystemChrome.setEnabledSystemUIMode(
@@ -754,7 +758,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         nextTransposition = tweak.transposition.remainder(12);
         restoredTransposition = true;
       }
-      if (!_userEditedCapo && tweak.capo != null) {
+      if (!_userEditedCapo &&
+          settings.restoreTransposition &&
+          tweak.capo != null) {
         nextCapo = tweak.capo!.clamp(0, 12);
         restoredCapo = true;
       }
@@ -850,19 +856,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     bool clearAutoscrollSpeed = false,
   }) {
     final targetRef = songRef ?? _songRef;
-    final fallbackTransposition = _transposition;
-    final fallbackCapo = _userCapo;
     final next = _tweakWriteQueue.then((_) async {
       final existing = await _userDataStore.getTweak(targetRef);
-      final resolvedCapo = clearCapo
-          ? null
-          : (capo ?? existing?.capo ?? fallbackCapo);
+      final resolvedCapo = clearCapo ? null : (capo ?? existing?.capo);
       final normalizedCapo = resolvedCapo?.clamp(0, 12);
       await _userDataStore.upsertTweak(
         SongTweak(
           songRef: targetRef,
-          transposition:
-              transposition ?? existing?.transposition ?? fallbackTransposition,
+          transposition: transposition ?? existing?.transposition ?? 0,
           capo: normalizedCapo,
           autoscrollSpeed: clearAutoscrollSpeed
               ? null
@@ -905,26 +906,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             : s.t('Capo: Off', 'Kapodaster: brak'),
       );
     }
-    if (!widget.isCastLive) {
+    final settings = ref.read(libraryControllerProvider).settings;
+    if (!widget.isCastLive && settings.restoreTransposition) {
       unawaited(
         _persistSongTweak(
           capo: matchesDefault ? null : clamped,
           clearCapo: matchesDefault,
         ),
       );
-    }
-  }
-
-  void _resetCustomSpeed() {
-    _userEditedSpeed = true;
-    final defaultSpeed = ref
-        .read(libraryControllerProvider)
-        .settings
-        .autoscrollSpeed;
-    _autoscrollController.setSpeed(defaultSpeed, notifyPersistence: false);
-    setState(() => _savedCustomSpeed = null);
-    if (!widget.isCastLive) {
-      unawaited(_persistSongTweak(clearAutoscrollSpeed: true));
     }
   }
 
@@ -967,47 +956,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     }
   }
 
-  void _openSongPreferencesSheet(SongListItem item) {
-    final defaultSpeed = ref
-        .read(libraryControllerProvider)
-        .settings
-        .autoscrollSpeed;
-    final versions = item.publicSong?.versions ?? const <SongVersion>[];
-    final version = versions.isNotEmpty
-        ? versions[_selectedVersionIndex.clamp(0, versions.length - 1)]
-        : null;
-    final officialCapo =
-        version?.capo ?? item.publicSong?.capo ?? item.customSong?.capo;
-    unawaited(
-      showSongPreferencesSheet(
-        context,
-        songTitle: item.title,
-        getTransposition: () => _transposition,
-        getCapo: () => _userCapo ?? officialCapo ?? 0,
-        officialCapo: officialCapo,
-        hasUserCapo: () => _userCapo != null,
-        getDetectedKeyLabel: () => _detectedKeyLabel,
-        autoscrollController: _autoscrollController,
-        defaultAutoscrollSpeed: defaultSpeed,
-        hasCustomSpeed: () => _savedCustomSpeed != null,
-        onTranspositionChanged: (next) =>
-            _applyTransposition(next, showHud: false),
-        onCapoChanged: (next) =>
-            _applyCapo(next, officialCapo: officialCapo, showHud: false),
-        onSpeedChanged: (next) {
-          _userEditedSpeed = true;
-          _autoscrollController.setSpeed(next, notifyPersistence: false);
-          setState(() => _savedCustomSpeed = next);
-          if (!widget.isCastLive) {
-            unawaited(_persistSongTweak(autoscrollSpeed: next));
-          }
-        },
-        onResetSpeed: _resetCustomSpeed,
-        onResetAll: _resetSongPreferences,
-      ),
-    );
-  }
-
   void _applyTransposition(int next, {bool showHud = true}) {
     _userEditedTransposition = true;
     _appliedPrefsTimer?.cancel();
@@ -1036,6 +984,10 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       );
     }
   }
+
+  bool get _hasDismissibleDockedPanel =>
+      _activePanel == _DockedPanel.transpose ||
+      _activePanel == _DockedPanel.autoscroll;
 
   void _togglePanel(_DockedPanel panel) {
     setState(() {
@@ -1066,17 +1018,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       case PreviewTopBarAction.chordDiagrams:
         _openChordsSheet();
       case PreviewTopBarAction.quickSettings:
-        unawaited(
-          showPreviewQuickSettingsSheet(
-            context,
-            ref,
-            onToggleFullscreen: () => _setFullscreen(!_isFullscreen),
-            isFullscreen: _isFullscreen,
-            onOpenSongPreferences: widget.isCastLive
-                ? null
-                : () => _openSongPreferencesSheet(item),
-          ),
-        );
+        unawaited(showPreviewQuickSettingsSheet(context, ref));
       case PreviewTopBarAction.managePlaylists:
         unawaited(showManagePlaylistsSheet(context, ref, item.ref));
       case PreviewTopBarAction.randomSong:
@@ -1088,6 +1030,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         } else {
           unawaited(context.push(AppRoutes.cast));
         }
+      case PreviewTopBarAction.fullscreen:
+        _setFullscreen(!_isFullscreen);
     }
   }
 
@@ -1455,12 +1399,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
     final pinnedActions = settings.previewTopBarActions;
     final hasToolbar = pinnedActions.isNotEmpty;
-    final overflowActions = PreviewTopBarAction.values
+    final menuActions = PreviewTopBarAction.values
         .where((a) => !pinnedActions.contains(a))
-        .toList();
-    final menuActions = (hasToolbar && _toolbarExpanded)
-        ? overflowActions
-        : PreviewTopBarAction.values;
+        .toList(growable: false);
 
     final titleFontSize = item.title.length > 48
         ? 14.5
@@ -1524,7 +1465,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Row 1: Hamburger + Back + multi-line Title & Artist + toolbar toggle.
+                            // Row 1: Hamburger + Back + multi-line Title & Artist + More options.
                             Padding(
                               padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
                               child: Row(
@@ -1634,29 +1575,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                         ),
                                       ),
                                     ),
-                                  if (hasToolbar)
-                                    IconButton(
-                                      tooltip: _toolbarExpanded
-                                          ? s.t(
-                                              'Collapse toolbar',
-                                              'Zwiń pasek narzędzi',
-                                            )
-                                          : s.t(
-                                              'Expand toolbar',
-                                              'Rozwiń pasek narzędzi',
-                                            ),
-                                      visualDensity: VisualDensity.compact,
-                                      icon: Icon(
-                                        _toolbarExpanded
-                                            ? Icons.expand_less
-                                            : Icons.expand_more,
-                                        color: Colors.white,
-                                      ),
-                                      onPressed: () => setState(
-                                        () => _toolbarExpanded =
-                                            !_toolbarExpanded,
-                                      ),
-                                    ),
                                   PopupMenuButton<String>(
                                     iconColor: Colors.white,
                                     padding: EdgeInsets.zero,
@@ -1665,11 +1583,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                       'Więcej opcji',
                                     ),
                                     onSelected: (choice) {
-                                      if (choice == 'fullscreen') {
-                                        _setFullscreen(true);
-                                      } else if (choice == 'prefs') {
-                                        _openSongPreferencesSheet(item);
-                                      } else if (choice == 'info') {
+                                      if (choice == 'info') {
                                         unawaited(
                                           showSongDetailsDialog(
                                             context,
@@ -1720,10 +1634,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                           child: ListTile(
                                             dense: true,
                                             contentPadding: EdgeInsets.zero,
-                                            leading: _buildActionIcon(
-                                              action,
-                                              isSavedInPlaylists,
-                                            ),
+                                            leading: _buildActionIcon(action),
                                             title: Text(
                                               previewActionLabel(action, s),
                                             ),
@@ -1781,34 +1692,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                             ),
                                           ),
                                         ),
-                                      if (!widget.isCastLive)
-                                        PopupMenuItem<String>(
-                                          value: 'prefs',
-                                          child: ListTile(
-                                            dense: true,
-                                            contentPadding: EdgeInsets.zero,
-                                            leading: const Icon(
-                                              Icons.display_settings_outlined,
-                                            ),
-                                            title: Text(
-                                              s.t(
-                                                'Song preferences',
-                                                'Preferencje piosenki',
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      PopupMenuItem<String>(
-                                        value: 'fullscreen',
-                                        child: ListTile(
-                                          dense: true,
-                                          contentPadding: EdgeInsets.zero,
-                                          leading: const Icon(Icons.fullscreen),
-                                          title: Text(
-                                            s.t('Fullscreen', 'Pełny ekran'),
-                                          ),
-                                        ),
-                                      ),
                                       PopupMenuItem<String>(
                                         value: 'info',
                                         child: ListTile(
@@ -1830,13 +1713,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                 ],
                               ),
                             ),
-                            if (hasToolbar && _toolbarExpanded) ...[
+                            if (hasToolbar) ...[
                               Divider(
                                 height: 1,
                                 thickness: 1,
                                 color: Colors.white.withValues(alpha: 0.14),
                               ),
-                              // Row 2: Full-width collapsible toolbar below title and artist.
+                              // Row 2: Full-width toolbar below title and artist.
                               SizedBox(
                                 height: 40,
                                 child: LayoutBuilder(
@@ -1922,13 +1805,21 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                   child: Stack(
                     children: [
                       if (showSpectatorSlides)
-                        _SpectatorSlideView(
-                          slideText: spectatorSlideText,
-                          fontFamily: settings.fontFamily.fontFamily,
-                          baseFontSize: _liveFontSize ?? settings.fontSize,
-                          notation: settings.chordsNotation,
-                          onSwitchToFullLyrics: () => setState(
-                            () => _spectatorShowFullLyrics = true,
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _hasDismissibleDockedPanel
+                              ? () => setState(
+                                  () => _activePanel = _DockedPanel.none,
+                                )
+                              : null,
+                          child: _SpectatorSlideView(
+                            slideText: spectatorSlideText,
+                            fontFamily: settings.fontFamily.fontFamily,
+                            baseFontSize: _liveFontSize ?? settings.fontSize,
+                            notation: settings.chordsNotation,
+                            onSwitchToFullLyrics: () => setState(
+                              () => _spectatorShowFullLyrics = true,
+                            ),
                           ),
                         )
                       else
@@ -1960,18 +1851,26 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                               ),
                             );
                           },
-                          onChordTap: (chordName) {
-                            if (_autoscrollController.isRunning) {
-                              _autoscrollController.stop();
-                            }
-                            _openChordsSheet(initialChord: chordName);
-                          },
+                          onChordTap: _hasDismissibleDockedPanel
+                              ? null
+                              : (chordName) {
+                                  if (_autoscrollController.isRunning) {
+                                    _autoscrollController.stop();
+                                  }
+                                  _openChordsSheet(initialChord: chordName);
+                                },
                           onCanvasTap: () {
+                            if (_hasDismissibleDockedPanel) {
+                              setState(() => _activePanel = _DockedPanel.none);
+                              return;
+                            }
                             if (_autoscrollController.isRunning) {
                               _autoscrollController.stop();
                             }
                           },
-                          onCanvasDoubleTap: _toggleAutoscrollWithHud,
+                          onCanvasDoubleTap: _hasDismissibleDockedPanel
+                              ? null
+                              : _toggleAutoscrollWithHud,
                           onManualScrollLines: (delta) {
                             _autoscrollController.onManualScroll(delta);
                             _broadcastPresenterScroll();
@@ -2197,6 +2096,29 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                             officialCapo: officialCapo,
                             showHud: false,
                           ),
+                    savePerSongEnabled: settings.restoreTransposition,
+                    onToggleSavePerSong: widget.isCastLive
+                        ? null
+                        : (enabled) {
+                            unawaited(
+                              ref
+                                  .read(libraryControllerProvider.notifier)
+                                  .updateSettings(
+                                    settings.copyWith(
+                                      restoreTransposition: enabled,
+                                    ),
+                                  ),
+                            );
+                            if (enabled) {
+                              unawaited(
+                                _persistSongTweak(
+                                  transposition: _transposition,
+                                  capo: _userCapo,
+                                  clearCapo: _userCapo == null,
+                                ),
+                              );
+                            }
+                          },
                     onTransposeDelta: (d) =>
                         _applyTransposition(_transposition + d, showHud: false),
                     onReset: () => _applyTransposition(0, showHud: false),
@@ -2261,40 +2183,17 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             ),
             if (_isFullscreen)
               Positioned(
-                top: 12,
                 right: 12,
+                bottom: 12,
                 child: SafeArea(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ListenableBuilder(
-                        listenable: _autoscrollController,
-                        builder: (context, _) {
-                          final running = _autoscrollController.isRunning;
-                          return ActionChip(
-                            avatar: Icon(
-                              running ? Icons.pause : Icons.play_arrow,
-                              size: 18,
-                            ),
-                            label: Text(
-                              running
-                                  ? s.t('Pause', 'Pauza')
-                                  : s.t('Autoscroll', 'Przewijaj'),
-                            ),
-                            onPressed: _toggleAutoscrollWithHud,
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filledTonal(
-                        tooltip: s.t(
-                          'Exit fullscreen',
-                          'Wyjdź z pełnego ekranu',
-                        ),
-                        icon: const Icon(Icons.fullscreen_exit),
-                        onPressed: () => _setFullscreen(false),
-                      ),
-                    ],
+                  top: false,
+                  child: IconButton.filledTonal(
+                    tooltip: s.t(
+                      'Exit fullscreen',
+                      'Wyjdź z pełnego ekranu',
+                    ),
+                    icon: const Icon(Icons.fullscreen_exit),
+                    onPressed: () => _setFullscreen(false),
                   ),
                 ),
               ),
@@ -2369,22 +2268,23 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                 ? activeAccent
                 : Colors.white,
       ),
-      icon: _buildActionIcon(action, isSavedInPlaylists),
+      icon: _buildActionIcon(action),
       onPressed: () => _triggerAction(action, item),
     );
   }
 
-  Widget _buildActionIcon(PreviewTopBarAction action, bool isSavedInPlaylists) {
+  Widget _buildActionIcon(PreviewTopBarAction action) {
     return switch (action) {
       PreviewTopBarAction.transpose => const TransposeIcon(),
       PreviewTopBarAction.autoscroll => const Icon(Icons.speed_outlined),
       PreviewTopBarAction.chordDiagrams => const Icon(Icons.grid_on),
       PreviewTopBarAction.quickSettings => const Icon(Icons.tune),
-      PreviewTopBarAction.managePlaylists => Icon(
-        isSavedInPlaylists ? Icons.playlist_add_check : Icons.playlist_add,
+      PreviewTopBarAction.managePlaylists => const Icon(
+        Icons.queue_music_outlined,
       ),
       PreviewTopBarAction.randomSong => const Icon(Icons.shuffle),
       PreviewTopBarAction.cast => const Icon(Icons.cast_outlined),
+      PreviewTopBarAction.fullscreen => const Icon(Icons.fullscreen),
     };
   }
 }

@@ -10,6 +10,7 @@ import '../../l10n/app_strings.dart';
 import '../admin/admin_screen.dart';
 import '../admin/admin_service.dart';
 import '../shares/share_screens.dart';
+import 'catalog_screens.dart';
 import 'catalog_search_engine.dart';
 import 'library_controller.dart';
 
@@ -432,12 +433,6 @@ Future<void> showSongContextMenu(
   SongListItem item,
 ) async {
   final libraryNotifier = ref.read(libraryControllerProvider.notifier);
-  final library = ref.read(libraryControllerProvider);
-  final isSavedInPlaylists =
-      library.isFavourite(item.ref) ||
-      library.playlists.any(
-        (pl) => pl.songs.any((s) => s.storageKey == item.ref.storageKey),
-      );
   final isAdmin = ref.read(adminAuthProvider).isSignedIn;
 
   await showModalBottomSheet<void>(
@@ -464,11 +459,7 @@ Future<void> showSongContextMenu(
               ),
               const Divider(height: 1),
               ListTile(
-                leading: Icon(
-                  isSavedInPlaylists
-                      ? Icons.playlist_add_check
-                      : Icons.playlist_add,
-                ),
+                leading: const Icon(Icons.queue_music_outlined),
                 title: Text(
                   s.t('Manage playlists', 'Zarządzaj playlistami'),
                 ),
@@ -813,17 +804,45 @@ Future<void> showSongDetailsDialog(
   final custom = item.customSong;
   final ver = activeVersion ?? song?.defaultVersion;
   final officialCapo = ver?.capo ?? song?.capo ?? custom?.capo;
+  final artistNames = item.artistNames
+      .map((a) => a.trim())
+      .where((a) => a.isNotEmpty)
+      .toList(growable: false);
+
+  DateTime? lastUpdatedAt;
+  if (ver?.updatedAt != null && song?.updatedAt != null) {
+    lastUpdatedAt = ver!.updatedAt!.isAfter(song!.updatedAt!)
+        ? ver.updatedAt
+        : song.updatedAt;
+  } else {
+    lastUpdatedAt = ver?.updatedAt ?? song?.updatedAt;
+  }
+  if (lastUpdatedAt == null && custom != null && custom.updateTimeMs > 0) {
+    lastUpdatedAt = DateTime.fromMillisecondsSinceEpoch(custom.updateTimeMs);
+  }
+  if (lastUpdatedAt == null && item.updatedAtMs > 0) {
+    lastUpdatedAt = DateTime.fromMillisecondsSinceEpoch(item.updatedAtMs);
+  }
+
+  String formatDateTime(DateTime dt) {
+    final local = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
+  }
 
   final rows = <(String, String)>[
-    (s.t('Title', 'Tytuł'), item.title),
-    if (item.artistDisplay.isNotEmpty)
-      (s.t('Artists', 'Artyści'), item.artistDisplay),
     (
       s.t('Source', 'Źródło'),
       item.isCustom
           ? s.t('My Song (Custom)', 'Własna piosenka')
           : s.t('Official Catalog', 'Oficjalny katalog'),
     ),
+    if (lastUpdatedAt != null)
+      (
+        s.t('Last updated', 'Ostatnia aktualizacja'),
+        formatDateTime(lastUpdatedAt),
+      ),
     if (song?.rank != null)
       (s.t('Rank', 'Ranking'), song!.rank!.toStringAsFixed(2)),
     if (song != null && song.versions.length > 1)
@@ -903,43 +922,105 @@ Future<void> showSongDetailsDialog(
   await showDialog<void>(
     context: context,
     builder: (dialogContext) {
-      return AlertDialog(
-        scrollable: true,
-        title: Text(s.t('Song info', 'Informacje o piosence')),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (label, value) in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 96,
-                      child: Text(
-                        label,
-                        style: Theme.of(dialogContext).textTheme.labelMedium
-                            ?.copyWith(
-                              color: Theme.of(
-                                dialogContext,
-                              ).colorScheme.onSurfaceVariant,
-                            ),
-                      ),
-                    ),
-                    Expanded(child: Text(value)),
-                  ],
-                ),
+      return Consumer(
+        builder: (consumerContext, ref, _) {
+          final theme = Theme.of(consumerContext);
+          final colorScheme = theme.colorScheme;
+          final labelStyle = theme.textTheme.labelMedium?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          );
+          final linkStyle = theme.textTheme.bodyMedium?.copyWith(
+            color: colorScheme.primary,
+            decoration: TextDecoration.underline,
+            decorationColor: colorScheme.primary,
+            fontWeight: FontWeight.w500,
+          );
+
+          Widget buildRow(String label, Widget valueChild) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 104,
+                    child: Text(label, style: labelStyle),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(child: valueChild),
+                ],
               ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(s.closeLabel),
-          ),
-        ],
+            );
+          }
+
+          return AlertDialog(
+            scrollable: true,
+            title: Text(s.t('Song info', 'Informacje o piosence')),
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                buildRow(s.t('Title', 'Tytuł'), Text(item.title)),
+                if (artistNames.isNotEmpty)
+                  buildRow(
+                    artistNames.length == 1
+                        ? s.t('Artist', 'Artysta')
+                        : s.t('Artists', 'Artyści'),
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        for (var i = 0; i < artistNames.length; i++)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              InkWell(
+                                borderRadius: BorderRadius.circular(4),
+                                onTap: () {
+                                  final artist = artistNames[i];
+                                  ref
+                                      .read(selectedArtistProvider.notifier)
+                                      .select(artist);
+                                  unawaited(
+                                    ref
+                                        .read(
+                                          libraryControllerProvider.notifier,
+                                        )
+                                        .recordArtistOpen(artist),
+                                  );
+                                  Navigator.of(dialogContext).pop();
+                                  if (context.mounted &&
+                                      GoRouterState.of(context).uri.path !=
+                                          AppRoutes.artists) {
+                                    unawaited(context.push(AppRoutes.artists));
+                                  }
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 1,
+                                    horizontal: 2,
+                                  ),
+                                  child: Text(artistNames[i], style: linkStyle),
+                                ),
+                              ),
+                              if (i < artistNames.length - 1) const Text(','),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                for (final (label, value) in rows) buildRow(label, Text(value)),
+              ],
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(s.closeLabel),
+              ),
+            ],
+          );
+        },
       );
     },
   );

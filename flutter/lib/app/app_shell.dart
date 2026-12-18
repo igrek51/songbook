@@ -13,6 +13,7 @@ import '../features/cast/cast_controller.dart';
 import '../features/catalog/catalog_screens.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/catalog/song_actions.dart';
+import '../features/secret/secret_commands_dialog.dart';
 import '../features/settings/backup_service.dart';
 import '../l10n/app_strings.dart';
 import '../platform/web_storage_persistence.dart';
@@ -880,6 +881,30 @@ class SongbookDrawer extends ConsumerWidget {
                   : 0,
             ),
           if (isAdminSignedIn) buildTile(_adminDrawerEntry),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0.5),
+            child: ListTile(
+              dense: true,
+              visualDensity: const VisualDensity(vertical: -2),
+              minTileHeight: 42,
+              minVerticalPadding: 2,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+              shape: const StadiumBorder(),
+              leading: const SizedBox(width: 22),
+              title: Text(
+                '???',
+                style: itemTextStyle?.copyWith(
+                  color: colorScheme.onSurface.withValues(alpha: 0.16),
+                ),
+              ),
+              onTap: () {
+                final hostContext =
+                    Scaffold.maybeOf(context)?.context ?? context;
+                Scaffold.maybeOf(context)?.closeDrawer();
+                unawaited(showSecretCommandsDialog(hostContext));
+              },
+            ),
+          ),
         ],
       ),
     );
