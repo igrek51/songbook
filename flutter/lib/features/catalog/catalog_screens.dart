@@ -962,11 +962,6 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
                 child: const Icon(Icons.filter_list),
               ),
             ),
-            IconButton(
-              tooltip: s.t('Open random song (R)', 'Losowa piosenka (R)'),
-              icon: const Icon(Icons.shuffle),
-              onPressed: () => unawaited(openRandomSong(context, ref)),
-            ),
           ],
         ),
         body: body,
@@ -1156,11 +1151,6 @@ class LatestSongsScreen extends ConsumerWidget {
               child: const Icon(Icons.filter_list),
             ),
           ),
-          IconButton(
-            tooltip: s.t('Open random song (R)', 'Losowa piosenka (R)'),
-            icon: const Icon(Icons.shuffle),
-            onPressed: () => unawaited(openRandomSong(context, ref)),
-          ),
         ],
       ),
       body: buildBody(),
@@ -1268,8 +1258,8 @@ class _FavouritesScreenState extends ConsumerState<FavouritesScreen> {
               icon: Icons.star_outline,
               title: s.t('No favourites yet', 'Brak ulubionych'),
               subtitle: s.t(
-                'Tap the star on any song to keep it handy here.',
-                'Kliknij gwiazdkę przy piosence, aby mieć ją tutaj pod ręką.',
+                'Use "Manage playlists" on any song to add it to Favourites.',
+                'Użyj „Zarządzaj playlistami” przy piosence, aby dodać ją do Ulubionych.',
               ),
               actionLabel: s.t('Browse songs', 'Przeglądaj piosenki'),
               actionIcon: Icons.music_note_outlined,
@@ -1281,7 +1271,7 @@ class _FavouritesScreenState extends ConsumerState<FavouritesScreen> {
               itemBuilder: (context, index) {
                 final (favRef, resolved) = resolvedEntries[index];
                 if (resolved != null) {
-                  return SongListTile(item: resolved, showUnstarUndo: true);
+                  return SongListTile(item: resolved);
                 }
                 return ListTile(
                   leading: const Icon(Icons.broken_image_outlined),

@@ -140,22 +140,17 @@ class SongListTile extends ConsumerWidget {
     required this.item,
     this.leading,
     this.trailingMeta,
-    this.showUnstarUndo = true,
     this.onTap,
   });
 
   final SongListItem item;
   final Widget? leading;
   final String? trailingMeta;
-  final bool showUnstarUndo;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
-    final isFav = ref.watch(
-      libraryControllerProvider.select((state) => state.isFavourite(item.ref)),
-    );
     final colorScheme = Theme.of(context).colorScheme;
 
     return ListTile(
@@ -180,45 +175,6 @@ class SongListTile extends ConsumerWidget {
                 ),
               ),
             ),
-          IconButton(
-            tooltip: isFav
-                ? s.t('Remove from favourites', 'Usuń z ulubionych')
-                : s.t('Add to favourites', 'Dodaj do ulubionych'),
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-            padding: EdgeInsets.zero,
-            icon: Icon(
-              isFav ? Icons.star : Icons.star_border,
-              size: 20,
-              color: isFav
-                  ? colorScheme.primary
-                  : colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
-            ),
-            onPressed: () {
-              final notifier = ref.read(libraryControllerProvider.notifier);
-              final wasFav = isFav;
-              unawaited(notifier.toggleFavourite(item.ref));
-              if (wasFav && showUnstarUndo) {
-                ScaffoldMessenger.of(context)
-                  ..clearSnackBars()
-                  ..showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        s.t(
-                          'Removed "${item.title}" from favourites',
-                          'Usunięto "${item.title}" z ulubionych',
-                        ),
-                      ),
-                      action: SnackBarAction(
-                        label: s.t('Undo', 'Cofnij'),
-                        onPressed: () =>
-                            unawaited(notifier.toggleFavourite(item.ref)),
-                      ),
-                    ),
-                  );
-              }
-            },
-          ),
           IconButton(
             tooltip: s.t('Song options', 'Opcje piosenki'),
             visualDensity: VisualDensity.compact,
@@ -460,7 +416,11 @@ Future<void> showSongContextMenu(
 ) async {
   final libraryNotifier = ref.read(libraryControllerProvider.notifier);
   final library = ref.read(libraryControllerProvider);
-  final isFav = library.isFavourite(item.ref);
+  final isSavedInPlaylists =
+      library.isFavourite(item.ref) ||
+      library.playlists.any(
+        (pl) => pl.songs.any((s) => s.storageKey == item.ref.storageKey),
+      );
   final isAdmin = ref.read(adminAuthProvider).isSignedIn;
 
   await showModalBottomSheet<void>(
@@ -487,23 +447,17 @@ Future<void> showSongContextMenu(
               ),
               const Divider(height: 1),
               ListTile(
-                leading: Icon(isFav ? Icons.star : Icons.star_outline),
+                leading: Icon(
+                  isSavedInPlaylists
+                      ? Icons.playlist_add_check
+                      : Icons.playlist_add,
+                ),
                 title: Text(
-                  isFav
-                      ? s.t('Remove from favourites', 'Usuń z ulubionych')
-                      : s.t('Add to favourites', 'Dodaj do ulubionych'),
+                  s.t('Manage playlists', 'Zarządzaj playlistami'),
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  unawaited(libraryNotifier.toggleFavourite(item.ref));
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.playlist_add),
-                title: Text(s.t('Add to playlist', 'Dodaj do playlisty')),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  unawaited(showAddToPlaylistDialog(context, ref, item.ref));
+                  unawaited(showManagePlaylistsSheet(context, ref, item.ref));
                 },
               ),
               if (item.customSong != null)
@@ -578,69 +532,168 @@ Future<void> showSongContextMenu(
   );
 }
 
-Future<void> showAddToPlaylistDialog(
+Future<void> showManagePlaylistsSheet(
   BuildContext context,
   WidgetRef ref,
   SongRef songRef,
 ) async {
-  await showDialog<void>(
+  await showModalBottomSheet<void>(
     context: context,
-    builder: (dialogContext) {
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) {
       return Consumer(
         builder: (context, ref, _) {
           final s = AppStrings.of(context);
-          final playlists = ref.watch(libraryControllerProvider).playlists;
-          return AlertDialog(
-            scrollable: true,
-            title: Text(s.t('Add to playlist', 'Dodaj do playlisty')),
-            content: playlists.isEmpty
-                ? Text(
-                    s.t(
-                      'No playlists yet. Create one below.',
-                      'Nie masz jeszcze playlist. Utwórz nową poniżej.',
-                    ),
-                  )
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final pl in playlists)
-                        CheckboxListTile(
-                          value: pl.songs.any(
-                            (song) => song.storageKey == songRef.storageKey,
-                          ),
-                          title: Text(pl.name),
-                          subtitle: Text(_formatSongCount(s, pl.songs.length)),
-                          onChanged: (_) => unawaited(
-                            ref
-                                .read(libraryControllerProvider.notifier)
-                                .toggleSongInPlaylist(pl.id, songRef),
+          final library = ref.watch(libraryControllerProvider);
+          final notifier = ref.read(libraryControllerProvider.notifier);
+          final colorScheme = Theme.of(context).colorScheme;
+          final resolved = library.resolveRef(songRef);
+          final isFav = library.isFavourite(songRef);
+          final playlists = library.playlists;
+
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 12, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                s.t(
+                                  'Manage playlists',
+                                  'Zarządzaj playlistami',
+                                ),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              if (resolved != null)
+                                Text(
+                                  resolved.artistDisplay.isNotEmpty
+                                      ? '${resolved.title} · ${resolved.artistDisplay}'
+                                      : resolved.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                ),
+                            ],
                           ),
                         ),
-                    ],
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: () async {
+                            final name = await showPlaylistNameDialog(
+                              context,
+                              title: s.t('New playlist', 'Nowa playlista'),
+                            );
+                            if (name != null && name.trim().isNotEmpty) {
+                              final created = await notifier.createPlaylist(
+                                name,
+                              );
+                              await notifier.toggleSongInPlaylist(
+                                created.id,
+                                songRef,
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.add, size: 18),
+                          label: Text(s.t('New playlist', 'Nowa playlista')),
+                        ),
+                      ],
+                    ),
                   ),
-            actions: [
-              TextButton(
-                onPressed: () async {
-                  final name = await showPlaylistNameDialog(
-                    context,
-                    title: s.t('New playlist', 'Nowa playlista'),
-                  );
-                  if (name != null && name.trim().isNotEmpty) {
-                    final created = await ref
-                        .read(libraryControllerProvider.notifier)
-                        .createPlaylist(name);
-                    await ref
-                        .read(libraryControllerProvider.notifier)
-                        .toggleSongInPlaylist(created.id, songRef);
-                  }
-                },
-                child: Text(s.t('New playlist', 'Nowa playlista')),
+                  const Divider(height: 1),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        CheckboxListTile(
+                          key: const ValueKey<String>(
+                            'manage-playlists-favourites',
+                          ),
+                          secondary: Icon(
+                            isFav ? Icons.star : Icons.star_outline,
+                            color: colorScheme.primary,
+                          ),
+                          value: isFav,
+                          title: Text(s.drawerFavourites),
+                          subtitle: Text(
+                            '${_formatSongCount(s, library.favourites.length)} · '
+                            '${s.t('Automatic playlist', 'Automatyczna playlista')}',
+                          ),
+                          onChanged: (_) =>
+                              unawaited(notifier.toggleFavourite(songRef)),
+                        ),
+                        const Divider(height: 1),
+                        if (playlists.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 16,
+                            ),
+                            child: Text(
+                              s.t(
+                                'No custom playlists yet. Create one above to organize your setlists.',
+                                'Nie masz jeszcze własnych playlist. Utwórz nową powyżej, aby uporządkować utwory.',
+                              ),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                          )
+                        else
+                          for (final pl in playlists)
+                            CheckboxListTile(
+                              key: ValueKey<String>(
+                                'manage-playlists-${pl.id}',
+                              ),
+                              secondary: Icon(
+                                Icons.queue_music,
+                                color: colorScheme.primary,
+                              ),
+                              value: pl.songs.any(
+                                (song) => song.storageKey == songRef.storageKey,
+                              ),
+                              title: Text(
+                                pl.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                _formatSongCount(s, pl.songs.length),
+                              ),
+                              onChanged: (_) => unawaited(
+                                notifier.toggleSongInPlaylist(pl.id, songRef),
+                              ),
+                            ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      child: Text(s.doneLabel),
+                    ),
+                  ),
+                ],
               ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: Text(s.doneLabel),
-              ),
-            ],
+            ),
           );
         },
       );

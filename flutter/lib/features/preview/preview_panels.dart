@@ -56,7 +56,10 @@ String previewActionLabel(PreviewTopBarAction action, [AppStrings? strings]) {
       'Quick settings',
       'Szybkie ustawienia',
     ),
-    PreviewTopBarAction.favourite => s.t('Favourite', 'Ulubione'),
+    PreviewTopBarAction.managePlaylists => s.t(
+      'Manage playlists',
+      'Zarządzaj playlistami',
+    ),
     PreviewTopBarAction.randomSong => s.tooltipRandomSong,
     PreviewTopBarAction.cast => s.drawerSongCast,
   };
@@ -110,9 +113,7 @@ class TransposeDockedPanel extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      onCapoChanged != null
-                          ? s.t('Transpose & Capo', 'Transpozycja i kapodaster')
-                          : s.t('Transpose', 'Transpozycja'),
+                      s.t('Transpose', 'Transpozycja'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall,
@@ -154,8 +155,8 @@ class TransposeDockedPanel extends StatelessWidget {
                       ),
                       child: Text(
                         s.t(
-                          'Key: $detectedKeyLabel',
-                          'Tonacja: $detectedKeyLabel',
+                          'Detected Key: $detectedKeyLabel',
+                          'Wykryta tonacja: $detectedKeyLabel',
                         ),
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: colorScheme.onSecondaryContainer,
@@ -298,8 +299,8 @@ class TransposeDockedPanel extends StatelessWidget {
                     Expanded(
                       child: Text(
                         s.t(
-                          'Reminder only (chords unchanged)',
-                          'Tylko przypomnienie (akordy bez zmian)',
+                          '(chords unchanged)',
+                          '(akordy bez zmian)',
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -632,8 +633,6 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
   final bool isFullscreen;
   final VoidCallback? onOpenSongPreferences;
 
-  static const int _maxPinnedShortcuts = 6;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
@@ -642,8 +641,6 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
     );
     final themeMode = ref.watch(themeModeProvider);
     final theme = Theme.of(context);
-    final atMaxShortcuts =
-        settings.previewTopBarActions.length >= _maxPinnedShortcuts;
 
     void update(AppSettings next) {
       unawaited(
@@ -862,15 +859,12 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           children: [
             Expanded(
               child: Text(
-                s.t(
-                  'Top bar shortcuts (up to $_maxPinnedShortcuts)',
-                  'Skróty na pasku górnym (maks. $_maxPinnedShortcuts)',
-                ),
+                s.t('Top bar shortcuts', 'Skróty na pasku górnym'),
                 style: theme.textTheme.labelLarge,
               ),
             ),
             Text(
-              '${settings.previewTopBarActions.length}/$_maxPinnedShortcuts',
+              '${settings.previewTopBarActions.length}/${PreviewTopBarAction.values.length}',
               style: theme.textTheme.labelMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -883,45 +877,32 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           runSpacing: 6,
           children: [
             for (final action in PreviewTopBarAction.values)
-              Builder(
-                builder: (context) {
-                  final isSelected = settings.previewTopBarActions.contains(
-                    action,
+              FilterChip(
+                label: Text(previewActionLabel(action, s)),
+                selected: settings.previewTopBarActions.contains(action),
+                onSelected: (selected) {
+                  final next = List<PreviewTopBarAction>.of(
+                    settings.previewTopBarActions,
                   );
-                  final disabled = atMaxShortcuts && !isSelected;
-                  return FilterChip(
-                    label: Text(previewActionLabel(action, s)),
-                    selected: isSelected,
-                    onSelected: disabled
-                        ? null
-                        : (selected) {
-                            final next = List<PreviewTopBarAction>.of(
-                              settings.previewTopBarActions,
-                            );
-                            if (selected) {
-                              if (!next.contains(action) &&
-                                  next.length < _maxPinnedShortcuts) {
-                                next.add(action);
-                              }
-                            } else if (next.length > 1) {
-                              next.remove(action);
-                            }
-                            update(
-                              settings.copyWith(previewTopBarActions: next),
-                            );
-                          },
-                  );
+                  if (selected) {
+                    if (!next.contains(action)) {
+                      next.add(action);
+                    }
+                  } else {
+                    next.remove(action);
+                  }
+                  update(settings.copyWith(previewTopBarActions: next));
                 },
               ),
           ],
         ),
-        if (atMaxShortcuts)
+        if (settings.previewTopBarActions.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               s.t(
-                'Maximum $_maxPinnedShortcuts shortcuts selected. Deselect one to add another.',
-                'Wybrano maks. $_maxPinnedShortcuts skrótów. Odznacz jeden, aby dodać inny.',
+                'Toolbar hidden. All actions remain available in More options.',
+                'Pasek narzędzi ukryty. Wszystkie akcje pozostają w menu Więcej opcji.',
               ),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,

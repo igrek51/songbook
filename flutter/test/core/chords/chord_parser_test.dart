@@ -148,13 +148,49 @@ void main() {
       );
 
       expect(unknowns, {'dupa'});
-      expect(fragments.length, 9);
+      expect(fragments.length, 7);
       expect(fragments[0].type, ChordFragmentType.compoundChord);
       expect(fragments[1], ChordFragment(text: ' (', type: ChordFragmentType.chordSplitter));
       expect(fragments[2].singleChord, Chord(noteIndex: 2));
       expect(fragments[3].text, '-');
-      expect(fragments[7].text, ')   ');
-      expect(fragments[8].type, ChordFragmentType.unknownChord);
+      expect(fragments[4].type, ChordFragmentType.compoundChord);
+      expect(fragments[4].text, 'D/E');
+      expect(fragments[5].text, ')   ');
+      expect(fragments[6].type, ChordFragmentType.unknownChord);
+    });
+
+    test('splits dashed progressions and optional parenthesized chords while keeping valid suffixes', () {
+      final parser = ChordParser(ChordsNotation.english);
+
+      List<String> extractChords(String content) {
+        final lyrics = const LyricsExtractor().parseLyrics(content);
+        final unknowns = parser.parseAndFillChords(lyrics);
+        expect(unknowns, isEmpty, reason: 'Unexpected unknowns for $content');
+        return const UniqueChordsFinder()
+            .findUniqueChordNamesInLyrics(lyrics)
+            .toList();
+      }
+
+      expect(extractChords('[Em Am-Em-Am]'), ['Em', 'Am']);
+      expect(extractChords('[Em(-Am)]'), ['Em', 'Am']);
+      expect(extractChords('[Em(Am)]'), ['Em', 'Am']);
+      expect(extractChords('[Em-(Am)]'), ['Em', 'Am']);
+      expect(extractChords('[Em- Am]'), ['Em', 'Am']);
+      expect(extractChords('[Cm7(b5)-Am]'), ['Cm7(b5)', 'Am']);
+      expect(extractChords('[Em(Cm7(b5))]'), ['Em', 'Cm7(b5)']);
+      expect(extractChords('[C-5-G]'), ['C-5', 'G']);
+      expect(extractChords('[C7(b5,b9)-Am]'), ['C7(b5,b9)', 'Am']);
+      expect(extractChords('[Am-G/B-C]'), ['Am', 'G/B', 'C']);
+
+      final jpLyrics = const LyricsExtractor().parseLyrics('[Ei-ha-Ni]');
+      final jpUnknowns = ChordParser(
+        ChordsNotation.japanese,
+      ).parseAndFillChords(jpLyrics);
+      expect(jpUnknowns, isEmpty);
+      expect(
+        const UniqueChordsFinder().findUniqueChordNamesInLyrics(jpLyrics),
+        {'Ei-ha', 'Ni'},
+      );
     });
 
     test('parses dashed chord progressions and parentheses', () {

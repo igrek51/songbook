@@ -273,6 +273,12 @@ void main() {
         findsNothing,
       );
 
+      // Top bar no longer displays the global Random song shuffle button.
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.shuffle)),
+        findsNothing,
+      );
+
       // Open drawer and verify Browse / Library / Tools sections and Feedback last.
       await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
@@ -299,9 +305,43 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.descendant(of: drawerFinder, matching: find.text('Random')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getTopLeft(
+              find.descendant(of: drawerFinder, matching: find.text('Random')),
+            )
+            .dy,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.descendant(
+                  of: drawerFinder,
+                  matching: find.text('Library'),
+                ),
+              )
+              .dy,
+        ),
+      );
+      expect(
         find.descendant(of: drawerFinder, matching: find.text('Library')),
         findsOneWidget,
       );
+
+      // Tapping Random under Browse opens a random song cleanly.
+      await tester.tap(
+        find.descendant(of: drawerFinder, matching: find.text('Random')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Top Song #'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      // Re-open drawer to verify remaining sections.
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
 
       // Scroll to bottom of Tools section to verify Chord Diagrams grid icon & Feedback after Settings.
       await tester.scrollUntilVisible(

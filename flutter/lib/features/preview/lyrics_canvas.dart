@@ -365,6 +365,52 @@ class LyricsCanvasWidget extends StatefulWidget {
     return s.trim();
   }
 
+  /// Splits a rendered chord fragment (e.g. `Em Am-Em-Am` or `Em(-Am)`) into
+  /// individual tappable chord tokens with their exact `[start, end)` character
+  /// offsets using [ChordParser], while keeping valid chords that legitimately
+  /// contain dashes or parentheses (such as `C-5`, `Cm7(b5)`, `C7(b5,b9)`, or
+  /// `Em/G`) intact.
+  static List<({String token, int start, int end})> extractChordTokenSpans(
+    String fragmentText, {
+    required ChordsNotation notation,
+  }) {
+    if (fragmentText.trim().isEmpty) return const [];
+
+    List<({String token, int start, int end})> parseWith(ChordsNotation n) {
+      final fragments = ChordParser(n).parseChordFragments(
+        fragmentText,
+        <String>{},
+      );
+      final spans = <({String token, int start, int end})>[];
+      var cursor = 0;
+      for (final cf in fragments) {
+        final end = cursor + cf.text.length;
+        if (cf.type == ChordFragmentType.singleChord ||
+            cf.type == ChordFragmentType.compoundChord) {
+          spans.add((token: cf.text, start: cursor, end: end));
+        }
+        cursor = end;
+      }
+      return spans;
+    }
+
+    final primary = parseWith(notation);
+    if (primary.isNotEmpty) return primary;
+
+    if (notation != ChordsNotation.english) {
+      final englishFallback = parseWith(ChordsNotation.english);
+      if (englishFallback.isNotEmpty) return englishFallback;
+    }
+
+    final fallback = <({String token, int start, int end})>[];
+    for (final match in RegExp(r'[^\s,/()\-]+').allMatches(fragmentText)) {
+      final cleaned = sanitizeTappedChordToken(match.group(0)!);
+      if (cleaned.isEmpty) continue;
+      fallback.add((token: cleaned, start: match.start, end: match.end));
+    }
+    return fallback;
+  }
+
   static bool _hasMatchingOuterParens(String s) {
     if (s.length < 2 || !s.startsWith('(') || !s.endsWith(')')) return false;
     var depth = 0;
@@ -668,39 +714,37 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
     String fragmentText,
     double localX,
   ) {
-    if (fragmentText.trim().isEmpty) return null;
+    final tokenSpans = LyricsCanvasWidget.extractChordTokenSpans(
+      fragmentText,
+      notation: widget.targetNotation,
+    );
+    if (tokenSpans.isEmpty) return null;
     final measurer =
         _cachedMeasurer ??
         FlutterTextWidthMeasurer(
           fontFamily: widget.fontFamily.fontFamily,
           fontSize: widget.fontSize,
         );
-    final matches = RegExp(r'\S+').allMatches(fragmentText);
     ({String token, double spanStartPx, double spanEndPx})? bestHit;
     var bestDistance = double.infinity;
 
-    for (final match in matches) {
-      final cleaned = LyricsCanvasWidget.sanitizeTappedChordToken(
-        match.group(0)!,
-      );
-      if (cleaned.isEmpty) continue;
-
+    for (final span in tokenSpans) {
       final spanStartPx =
           measurer.stringWidth(
             LyricsTextType.chords,
-            fragmentText.substring(0, match.start),
+            fragmentText.substring(0, span.start),
           ) *
           widget.fontSize;
       final spanEndPx =
           measurer.stringWidth(
             LyricsTextType.chords,
-            fragmentText.substring(0, match.end),
+            fragmentText.substring(0, span.end),
           ) *
           widget.fontSize;
 
       if (localX >= spanStartPx && localX <= spanEndPx) {
         return (
-          token: cleaned,
+          token: span.token,
           spanStartPx: spanStartPx,
           spanEndPx: spanEndPx,
         );
@@ -711,7 +755,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
       if (dist < bestDistance) {
         bestDistance = dist;
         bestHit = (
-          token: cleaned,
+          token: span.token,
           spanStartPx: spanStartPx,
           spanEndPx: spanEndPx,
         );

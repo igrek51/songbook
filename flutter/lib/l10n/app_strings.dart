@@ -88,6 +88,7 @@ class AppStrings {
   String get drawerSectionLibrary => _t('Library', 'Biblioteka');
   String get drawerSectionTools => _t('Tools', 'Narzędzia');
 
+  String get drawerRandom => _t('Random', 'Losowa');
   String get drawerPlaylists => _t('Playlists', 'Playlisty');
   String get drawerFavourites => _t('Favourites', 'Ulubione');
   String get drawerHistory => _t('History', 'Historia');

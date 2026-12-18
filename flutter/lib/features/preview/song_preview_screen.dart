@@ -1054,12 +1054,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                 : () => _openSongPreferencesSheet(item),
           ),
         );
-      case PreviewTopBarAction.favourite:
-        unawaited(
-          ref
-              .read(libraryControllerProvider.notifier)
-              .toggleFavourite(item.ref),
-        );
+      case PreviewTopBarAction.managePlaylists:
+        unawaited(showManagePlaylistsSheet(context, ref, item.ref));
       case PreviewTopBarAction.randomSong:
         _openAnotherRandomSong(item.ref);
       case PreviewTopBarAction.cast:
@@ -1418,18 +1414,21 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           )
         : null;
 
-    final isFav = library.isFavourite(item.ref);
+    final isSavedInPlaylists =
+        library.isFavourite(item.ref) ||
+        library.playlists.any(
+          (pl) => pl.songs.any((s) => s.storageKey == item.ref.storageKey),
+        );
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final appBarBg = theme.appBarTheme.backgroundColor ?? songbookAppBarBlue;
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final maxPinned = screenWidth < 340 ? 4 : (screenWidth < 520 ? 5 : 6);
 
-    final pinnedActions = settings.previewTopBarActions.take(maxPinned).toList();
+    final pinnedActions = settings.previewTopBarActions;
+    final hasToolbar = pinnedActions.isNotEmpty;
     final overflowActions = PreviewTopBarAction.values
         .where((a) => !pinnedActions.contains(a))
         .toList();
-    final menuActions = _toolbarExpanded
+    final menuActions = (hasToolbar && _toolbarExpanded)
         ? overflowActions
         : PreviewTopBarAction.values;
 
@@ -1566,69 +1565,68 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                               ),
                                             ),
                                           ),
-                                        if (songCapo != null && songCapo > 0)
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 3,
-                                            ),
-                                            child: InkWell(
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                              onTap: () => _togglePanel(
-                                                _DockedPanel.transpose,
-                                              ),
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 7,
-                                                      vertical: 1.5,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.white
-                                                      .withValues(alpha: 0.18),
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                ),
-                                                child: Text(
-                                                  s.t(
-                                                    'Capo $songCapo',
-                                                    'Kapo $songCapo',
-                                                  ),
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w600,
-                                                    height: 1.15,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
                                       ],
                                     ),
                                   ),
-                                  IconButton(
-                                    tooltip: _toolbarExpanded
-                                        ? s.t(
-                                            'Collapse toolbar',
-                                            'Zwiń pasek narzędzi',
-                                          )
-                                        : s.t(
-                                            'Expand toolbar',
-                                            'Rozwiń pasek narzędzi',
+                                  if (songCapo != null && songCapo > 0)
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 6),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: () => _togglePanel(
+                                          _DockedPanel.transpose,
+                                        ),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 2,
                                           ),
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      _toolbarExpanded
-                                          ? Icons.expand_less
-                                          : Icons.expand_more,
-                                      color: Colors.white,
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.18,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            s.t(
+                                              'Capo $songCapo',
+                                              'Kapo $songCapo',
+                                            ),
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              height: 1.15,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                    onPressed: () => setState(
-                                      () =>
-                                          _toolbarExpanded = !_toolbarExpanded,
+                                  if (hasToolbar)
+                                    IconButton(
+                                      tooltip: _toolbarExpanded
+                                          ? s.t(
+                                              'Collapse toolbar',
+                                              'Zwiń pasek narzędzi',
+                                            )
+                                          : s.t(
+                                              'Expand toolbar',
+                                              'Rozwiń pasek narzędzi',
+                                            ),
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        _toolbarExpanded
+                                            ? Icons.expand_less
+                                            : Icons.expand_more,
+                                        color: Colors.white,
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _toolbarExpanded =
+                                            !_toolbarExpanded,
+                                      ),
                                     ),
-                                  ),
                                   PopupMenuButton<String>(
                                     iconColor: Colors.white,
                                     padding: EdgeInsets.zero,
@@ -1650,14 +1648,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                             detectedKey: _detectedKeyLabel,
                                             userPreferences:
                                                 _currentSongTweak(),
-                                          ),
-                                        );
-                                      } else if (choice == 'playlist') {
-                                        unawaited(
-                                          showAddToPlaylistDialog(
-                                            context,
-                                            ref,
-                                            item.ref,
                                           ),
                                         );
                                       } else if (choice == 'share') {
@@ -1700,25 +1690,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                             dense: true,
                                             contentPadding: EdgeInsets.zero,
                                             leading: Icon(
-                                              _actionIcon(action, isFav),
+                                              _actionIcon(
+                                                action,
+                                                isSavedInPlaylists,
+                                              ),
                                             ),
                                             title: Text(
-                                              action ==
-                                                      PreviewTopBarAction
-                                                          .favourite
-                                                  ? (isFav
-                                                        ? s.t(
-                                                            'Remove from favourites',
-                                                            'Usuń z ulubionych',
-                                                          )
-                                                        : s.t(
-                                                            'Add to favourites',
-                                                            'Dodaj do ulubionych',
-                                                          ))
-                                                  : previewActionLabel(
-                                                      action,
-                                                      s,
-                                                    ),
+                                              previewActionLabel(action, s),
                                             ),
                                           ),
                                         ),
@@ -1736,22 +1714,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                             s.t(
                                               'Share link',
                                               'Udostępnij link',
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      PopupMenuItem<String>(
-                                        value: 'playlist',
-                                        child: ListTile(
-                                          dense: true,
-                                          contentPadding: EdgeInsets.zero,
-                                          leading: const Icon(
-                                            Icons.playlist_add,
-                                          ),
-                                          title: Text(
-                                            s.t(
-                                              'Add to playlist',
-                                              'Dodaj do playlisty',
                                             ),
                                           ),
                                         ),
@@ -1839,7 +1801,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                 ],
                               ),
                             ),
-                            if (_toolbarExpanded) ...[
+                            if (hasToolbar && _toolbarExpanded) ...[
                               Divider(
                                 height: 1,
                                 thickness: 1,
@@ -1848,19 +1810,50 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                               // Row 2: Full-width collapsible toolbar below title and artist.
                               SizedBox(
                                 height: 40,
-                                child: Row(
-                                  children: [
-                                    for (final action in pinnedActions)
-                                      Expanded(
-                                        child: Center(
-                                          child: _buildTopBarActionButton(
-                                            action,
-                                            item,
-                                            isFav,
-                                          ),
-                                        ),
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final fitsEvenly =
+                                        pinnedActions.length * 44 <=
+                                        constraints.maxWidth;
+                                    if (fitsEvenly) {
+                                      return Row(
+                                        children: [
+                                          for (final action in pinnedActions)
+                                            Expanded(
+                                              child: Center(
+                                                child: _buildTopBarActionButton(
+                                                  action,
+                                                  item,
+                                                  isSavedInPlaylists,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      );
+                                    }
+                                    return SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
                                       ),
-                                  ],
+                                      child: Row(
+                                        children: [
+                                          for (final action in pinnedActions)
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 2,
+                                                  ),
+                                              child: _buildTopBarActionButton(
+                                                action,
+                                                item,
+                                                isSavedInPlaylists,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
                             ],
@@ -2277,7 +2270,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   Widget _buildTopBarActionButton(
     PreviewTopBarAction action,
     SongListItem item,
-    bool isFav,
+    bool isSavedInPlaylists,
   ) {
     final s = AppStrings.of(context);
     final selectedBg = Colors.white.withValues(alpha: 0.22);
@@ -2331,30 +2324,27 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     }
 
     return IconButton(
-      tooltip: action == PreviewTopBarAction.favourite
-          ? (isFav
-                ? s.t('Remove from favourites', 'Usuń z ulubionych')
-                : s.t('Add to favourites', 'Dodaj do ulubionych'))
-          : previewActionLabel(action, s),
+      tooltip: previewActionLabel(action, s),
       visualDensity: VisualDensity.compact,
       style: IconButton.styleFrom(
         foregroundColor:
-            action == PreviewTopBarAction.favourite && isFav
+            action == PreviewTopBarAction.managePlaylists && isSavedInPlaylists
                 ? activeAccent
                 : Colors.white,
       ),
-      icon: Icon(_actionIcon(action, isFav)),
+      icon: Icon(_actionIcon(action, isSavedInPlaylists)),
       onPressed: () => _triggerAction(action, item),
     );
   }
 
-  IconData _actionIcon(PreviewTopBarAction action, bool isFav) {
+  IconData _actionIcon(PreviewTopBarAction action, bool isSavedInPlaylists) {
     return switch (action) {
       PreviewTopBarAction.transpose => Icons.iso,
       PreviewTopBarAction.autoscroll => Icons.speed_outlined,
       PreviewTopBarAction.chordDiagrams => Icons.grid_on,
       PreviewTopBarAction.quickSettings => Icons.tune,
-      PreviewTopBarAction.favourite => isFav ? Icons.star : Icons.star_outline,
+      PreviewTopBarAction.managePlaylists =>
+        isSavedInPlaylists ? Icons.playlist_add_check : Icons.playlist_add,
       PreviewTopBarAction.randomSong => Icons.shuffle,
       PreviewTopBarAction.cast => Icons.cast_outlined,
     };

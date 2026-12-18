@@ -56,16 +56,73 @@ class _SongChordsSheetBody extends ConsumerStatefulWidget {
       _SongChordsSheetBodyState();
 }
 
+const List<Note> _kChromaticRoots = [
+  Note.c,
+  Note.cSharp,
+  Note.d,
+  Note.dSharp,
+  Note.e,
+  Note.f,
+  Note.fSharp,
+  Note.g,
+  Note.gSharp,
+  Note.a,
+  Note.bFlat,
+  Note.b,
+];
+
+List<String> _searchChordDiagramsAcrossAllRoots({
+  required ChordsInstrument instrument,
+  required ChordsNotation notation,
+  required bool forceSharp,
+  required String query,
+}) {
+  final needle = query.trim().toLowerCase();
+  if (needle.isEmpty) return const [];
+  final exact = <String>[];
+  final startsWith = <String>[];
+  final contains = <String>[];
+  final seen = <String>{};
+
+  for (final root in _kChromaticRoots) {
+    for (final eng in ChordDiagramsRepository.listChordsForRoot(
+      instrument,
+      root,
+    )) {
+      if (!seen.add(eng)) continue;
+      final engLower = eng.toLowerCase();
+      final dispLower = ChordDiagramsRepository.toDisplayChordName(
+        eng,
+        targetNotation: notation,
+        forceSharp: forceSharp,
+      ).toLowerCase();
+
+      if (engLower == needle || dispLower == needle) {
+        exact.add(eng);
+      } else if (engLower.startsWith(needle) || dispLower.startsWith(needle)) {
+        startsWith.add(eng);
+      } else if (engLower.contains(needle) || dispLower.contains(needle)) {
+        contains.add(eng);
+      }
+    }
+  }
+  return [...exact, ...startsWith, ...contains];
+}
+
 class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
   late String _selectedChord;
   final ScrollController _chordsStripController = ScrollController();
+  final TextEditingController _manualController = TextEditingController();
   final Map<String, GlobalKey> _chordChipKeys = {};
+  String _manualQuery = '';
+  String? _selectedManualEnglishChord;
 
   @override
   void initState() {
     super.initState();
-    if (widget.initialChord != null && widget.initialChord!.trim().isNotEmpty) {
-      _selectedChord = widget.initialChord!.trim();
+    final initial = _normalizeInitialChord(widget.initialChord);
+    if (initial.isNotEmpty) {
+      _selectedChord = initial;
     } else if (widget.uniqueChords.isNotEmpty) {
       _selectedChord = widget.uniqueChords.first;
     } else {
@@ -76,9 +133,35 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
     });
   }
 
+  /// Ensures an externally passed [initialChord] containing progression
+  /// separators like `Am-Em-Am` or `Em(-Am)` resolves to a clean single chord.
+  String _normalizeInitialChord(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return '';
+    if (widget.uniqueChords.contains(trimmed)) return trimmed;
+    final notation = ref.read(libraryControllerProvider).settings.chordsNotation;
+    for (final candidateNotation in <ChordsNotation>{
+      notation,
+      ChordsNotation.english,
+    }) {
+      final fragments = ChordParser(candidateNotation).parseChordFragments(
+        trimmed,
+        <String>{},
+      );
+      for (final cf in fragments) {
+        if (cf.type == ChordFragmentType.singleChord ||
+            cf.type == ChordFragmentType.compoundChord) {
+          return cf.text;
+        }
+      }
+    }
+    return trimmed;
+  }
+
   @override
   void dispose() {
     _chordsStripController.dispose();
+    _manualController.dispose();
     super.dispose();
   }
 
@@ -100,21 +183,109 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
   GlobalKey _keyForChord(String chord) =>
       _chordChipKeys.putIfAbsent(chord, GlobalKey.new);
 
+  ({String chordName, ChordsNotation sourceNotation}) _resolveManualSelection({
+    required String trimmedQuery,
+    required List<String> matches,
+    required ChordsInstrument instrument,
+    required ChordsNotation notation,
+    required bool forceSharp,
+  }) {
+    if (_selectedManualEnglishChord != null &&
+        matches.contains(_selectedManualEnglishChord)) {
+      return (
+        chordName: ChordDiagramsRepository.toDisplayChordName(
+          _selectedManualEnglishChord!,
+          targetNotation: notation,
+          forceSharp: forceSharp,
+        ),
+        sourceNotation: notation,
+      );
+    }
+
+    // Check if the typed chord directly matches a diagram in the user's
+    // notation or English (covers enharmonics like Dbmaj7 and slash chords).
+    if (ChordDiagramsRepository.hasDiagram(
+      trimmedQuery,
+      instrument: instrument,
+      sourceNotation: notation,
+    )) {
+      return (chordName: trimmedQuery, sourceNotation: notation);
+    }
+    if (notation != ChordsNotation.english &&
+        ChordDiagramsRepository.hasDiagram(
+          trimmedQuery,
+          instrument: instrument,
+          sourceNotation: ChordsNotation.english,
+        )) {
+      return (
+        chordName: ChordDiagramsRepository.toDisplayChordName(
+          trimmedQuery,
+          targetNotation: notation,
+          forceSharp: forceSharp,
+        ),
+        sourceNotation: notation,
+      );
+    }
+
+    if (matches.isNotEmpty) {
+      return (
+        chordName: ChordDiagramsRepository.toDisplayChordName(
+          matches.first,
+          targetNotation: notation,
+          forceSharp: forceSharp,
+        ),
+        sourceNotation: notation,
+      );
+    }
+
+    return (chordName: trimmedQuery, sourceNotation: notation);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final settings = library.settings;
-    final chords = <String>[
+    final trimmedManual = _manualQuery.trim();
+    final isManualLookup = trimmedManual.isNotEmpty;
+
+    final manualMatches = isManualLookup
+        ? _searchChordDiagramsAcrossAllRoots(
+            instrument: settings.chordsInstrument,
+            notation: settings.chordsNotation,
+            forceSharp: settings.forceSharpNotes,
+            query: trimmedManual,
+          )
+        : const <String>[];
+
+    final manualSelection = isManualLookup
+        ? _resolveManualSelection(
+            trimmedQuery: trimmedManual,
+            matches: manualMatches,
+            instrument: settings.chordsInstrument,
+            notation: settings.chordsNotation,
+            forceSharp: settings.forceSharpNotes,
+          )
+        : null;
+
+    final songChords = <String>[
       if (_selectedChord.isNotEmpty &&
           !widget.uniqueChords.contains(_selectedChord))
         _selectedChord,
       ...widget.uniqueChords,
     ];
 
+    final activeChordName = isManualLookup
+        ? manualSelection!.chordName
+        : _selectedChord;
+    final activeNotation = isManualLookup
+        ? manualSelection!.sourceNotation
+        : settings.chordsNotation;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomInset),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -186,17 +357,83 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                   ],
                 ),
               ),
-              if (chords.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey<String>('song-chords-manual-input'),
+                controller: _manualController,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  hintText: s.t(
+                    'Type any chord (e.g. C#maj7)...',
+                    'Wpisz dowolny chwyt (np. C#maj7)...',
+                  ),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  suffixIcon: _manualQuery.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: s.t('Clear chord', 'Wyczyść chwyt'),
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            _manualController.clear();
+                            setState(() {
+                              _manualQuery = '';
+                              _selectedManualEnglishChord = null;
+                            });
+                          },
+                        ),
+                ),
+                onChanged: (value) => setState(() {
+                  _manualQuery = value;
+                  _selectedManualEnglishChord = null;
+                }),
+              ),
+              if (isManualLookup && manualMatches.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 44,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: manualMatches.length > 24
+                        ? 24
+                        : manualMatches.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (context, index) {
+                      final eng = manualMatches[index];
+                      final display = ChordDiagramsRepository.toDisplayChordName(
+                        eng,
+                        targetNotation: settings.chordsNotation,
+                        forceSharp: settings.forceSharpNotes,
+                      );
+                      final selected =
+                          (_selectedManualEnglishChord == eng) ||
+                          (_selectedManualEnglishChord == null &&
+                              display.toLowerCase() ==
+                                  activeChordName.toLowerCase());
+                      return Center(
+                        child: ChoiceChip(
+                          label: Text(display),
+                          selected: selected,
+                          onSelected: (_) => setState(
+                            () => _selectedManualEnglishChord = eng,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ] else if (!isManualLookup && songChords.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 SizedBox(
                   height: 44,
                   child: ListView.separated(
                     controller: _chordsStripController,
                     scrollDirection: Axis.horizontal,
-                    itemCount: chords.length,
+                    itemCount: songChords.length,
                     separatorBuilder: (_, _) => const SizedBox(width: 6),
                     itemBuilder: (context, index) {
-                      final chord = chords[index];
+                      final chord = songChords[index];
                       return Center(
                         key: _keyForChord(chord),
                         child: ChoiceChip(
@@ -213,23 +450,25 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                     },
                   ),
                 ),
+              ],
+              if (activeChordName.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 Center(
                   child: ChordDiagramViewer(
-                    chordName: _selectedChord,
+                    chordName: activeChordName,
                     instrument: settings.chordsInstrument,
-                    sourceNotation: settings.chordsNotation,
+                    sourceNotation: activeNotation,
                     diagramStyle: settings.chordDiagramStyle,
                     forceSharp: settings.forceSharpNotes,
                   ),
                 ),
               ] else
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  padding: const EdgeInsets.symmetric(vertical: 20),
                   child: Text(
                     s.t(
-                      'No chords were recognized in this song.',
-                      'Nie rozpoznano chwytów w tej piosence.',
+                      'No chords were recognized in this song. Type any chord name above to look it up.',
+                      'Nie rozpoznano chwytów w tej piosence. Wpisz nazwę chwytu powyżej, aby go wyszukać.',
                     ),
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -332,21 +571,6 @@ class _ChordBrowserTab extends ConsumerStatefulWidget {
 }
 
 class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
-  static const List<Note> _chromaticRoots = [
-    Note.c,
-    Note.cSharp,
-    Note.d,
-    Note.dSharp,
-    Note.e,
-    Note.f,
-    Note.fSharp,
-    Note.g,
-    Note.gSharp,
-    Note.a,
-    Note.bFlat,
-    Note.b,
-  ];
-
   final TextEditingController _searchController = TextEditingController();
   Note _selectedRoot = Note.c;
   String? _selectedEnglishChord;
@@ -356,42 +580,6 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
-  }
-
-  List<String> _searchAcrossAllRoots({
-    required ChordsInstrument instrument,
-    required ChordsNotation notation,
-    required bool forceSharp,
-    required String query,
-  }) {
-    final exact = <String>[];
-    final startsWith = <String>[];
-    final contains = <String>[];
-    final seen = <String>{};
-
-    for (final root in _chromaticRoots) {
-      for (final eng in ChordDiagramsRepository.listChordsForRoot(
-        instrument,
-        root,
-      )) {
-        if (!seen.add(eng)) continue;
-        final engLower = eng.toLowerCase();
-        final dispLower = ChordDiagramsRepository.toDisplayChordName(
-          eng,
-          targetNotation: notation,
-          forceSharp: forceSharp,
-        ).toLowerCase();
-
-        if (engLower == query || dispLower == query) {
-          exact.add(eng);
-        } else if (engLower.startsWith(query) || dispLower.startsWith(query)) {
-          startsWith.add(eng);
-        } else if (engLower.contains(query) || dispLower.contains(query)) {
-          contains.add(eng);
-        }
-      }
-    }
-    return [...exact, ...startsWith, ...contains];
   }
 
   @override
@@ -406,7 +594,7 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
 
     final filtered = query.isEmpty
         ? ChordDiagramsRepository.listChordsForRoot(instrument, _selectedRoot)
-        : _searchAcrossAllRoots(
+        : _searchChordDiagramsAcrossAllRoots(
             instrument: instrument,
             notation: notation,
             forceSharp: settings.forceSharpNotes,
@@ -462,7 +650,7 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         children: [
-          for (final note in _chromaticRoots)
+          for (final note in _kChromaticRoots)
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: ChoiceChip(

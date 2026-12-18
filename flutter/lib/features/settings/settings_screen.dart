@@ -178,9 +178,9 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     keyId: 'top_bar_shortcuts',
     title: 'Preview top bar shortcuts',
     titlePl: 'Skróty górnego paska podglądu',
-    subtitle: 'Customize up to 4 buttons in song preview',
-    subtitlePl: 'Wybierz do 4 przycisków na pasku podglądu piosenki',
-    keywords: 'toolbar top bar buttons random transpose autoscroll pasek skróty',
+    subtitle: 'Choose which shortcuts appear in the song preview toolbar',
+    subtitlePl: 'Wybierz skróty wyświetlane na pasku podglądu piosenki',
+    keywords: 'toolbar top bar buttons random transpose autoscroll playlists pasek skróty',
     category: _SettingsCategory.display,
   ),
   _SearchableSettingEntry(
@@ -1013,8 +1013,20 @@ class _DisplaySettingsBody extends ConsumerWidget {
             children: [
               _SectionLabel(
                 s.t(
-                  'Preview Top Bar Shortcuts (up to 4)',
-                  'Skróty górnego paska podglądu (do 4)',
+                  'Preview Top Bar Shortcuts',
+                  'Skróty górnego paska podglądu',
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Text(
+                  s.t(
+                    'Choose any shortcuts to show in the preview toolbar. Deselect all to hide the toolbar.',
+                    'Wybierz skróty wyświetlane na pasku podglądu. Odznaczenie wszystkich ukrywa pasek.',
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               Padding(
@@ -1037,34 +1049,11 @@ class _DisplaySettingsBody extends ConsumerWidget {
                             settings.previewTopBarActions,
                           );
                           if (selected) {
-                            if (next.length >= 4) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    s.t(
-                                      'Choose up to 4 top bar shortcuts.',
-                                      'Wybierz maksymalnie 4 skróty paska górnego.',
-                                    ),
-                                  ),
-                                ),
-                              );
-                              return;
+                            if (!next.contains(action)) {
+                              next.add(action);
                             }
-                            next.add(action);
-                          } else if (next.length > 1) {
-                            next.remove(action);
                           } else {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  s.t(
-                                    'Keep at least 1 top bar shortcut.',
-                                    'Zachowaj co najmniej 1 skrót paska górnego.',
-                                  ),
-                                ),
-                              ),
-                            );
-                            return;
+                            next.remove(action);
                           }
                           save(settings.copyWith(previewTopBarActions: next));
                         },

@@ -199,6 +199,7 @@ class AppSettings {
         ? rawActions
               .map((e) => PreviewTopBarAction.fromId(e?.toString()))
               .whereType<PreviewTopBarAction>()
+              .toSet()
               .toList(growable: false)
         : PreviewTopBarAction.defaultActions;
 
@@ -281,9 +282,7 @@ class AppSettings {
       customSongFolders: rawFolders is List
           ? rawFolders.map((e) => e.toString()).toList(growable: false)
           : const [],
-      previewTopBarActions: parsedActions.isEmpty
-          ? PreviewTopBarAction.defaultActions
-          : parsedActions,
+      previewTopBarActions: parsedActions,
     );
   }
 

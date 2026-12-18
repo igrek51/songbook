@@ -164,6 +164,18 @@ void main() {
       expect(find.textContaining('· EN'), findsNothing);
       expect(find.text('62 BPM'), findsOneWidget);
       expect(find.text('TAB'), findsOneWidget);
+      // Songs list omits the per-row Favourite star button.
+      expect(find.byTooltip('Add to favourites'), findsNothing);
+      expect(find.byIcon(Icons.star_border), findsNothing);
+
+      // Context menu offers "Manage playlists" (with pinned Favourites) instead of standalone Favourite.
+      await tester.tap(find.byTooltip('Song options').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Manage playlists'), findsOneWidget);
+      expect(find.text('Add to favourites'), findsNothing);
+      expect(find.text('Add to playlist'), findsNothing);
+      Navigator.of(tester.element(find.text('Manage playlists'))).pop();
+      await tester.pumpAndSettle();
 
       // Open language filter sheet from top-bar button.
       await tester.tap(find.byTooltip('Filter languages'));
@@ -315,7 +327,7 @@ void main() {
     expect(find.text('Pink Floyd'), findsOneWidget);
   });
 
-  testWidgets('opening song shows preview, transposes, stars favourite, and records history', (
+  testWidgets('opening song shows preview, transposes, manages playlists including Favourites, and records history', (
     tester,
   ) async {
     final (db, _) = await _pumpCatalogApp(tester);
@@ -329,10 +341,24 @@ void main() {
     await tester.tap(find.text('+1'));
     await tester.pumpAndSettle();
 
-    // Star favourite via overflow menu
+    // Manage playlists via overflow menu (no standalone Add to favourites / Add to playlist).
     await tester.tap(find.byTooltip('More options'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add to favourites'));
+    expect(find.text('Add to favourites'), findsNothing);
+    expect(find.text('Add to playlist'), findsNothing);
+    expect(find.text('Manage playlists'), findsOneWidget);
+    await tester.tap(find.text('Manage playlists'));
+    await tester.pumpAndSettle();
+
+    // Spotify-style sheet shows pinned Favourites + user playlists with checkboxes.
+    final favCheckbox = find.byKey(
+      const ValueKey<String>('manage-playlists-favourites'),
+    );
+    expect(favCheckbox, findsOneWidget);
+    expect(find.text('Campfire Set'), findsOneWidget);
+    await tester.tap(favCheckbox);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
     await tester.pumpAndSettle();
 
     // Save a personal copy -> SnackBar offers an Edit action that opens the editor directly.

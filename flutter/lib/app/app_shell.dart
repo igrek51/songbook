@@ -515,11 +515,6 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                     onPressed: () =>
                         unawaited(confirmClearHistoryDialog(context, ref)),
                   ),
-                IconButton(
-                  tooltip: s.tooltipRandomSong,
-                  icon: const Icon(Icons.shuffle),
-                  onPressed: () => unawaited(openRandomSong(context, ref)),
-                ),
               ],
             ),
             drawer: SongbookDrawer(
@@ -828,6 +823,19 @@ class SongbookDrawer extends ConsumerWidget {
           buildTabTile(0), // Top
           buildTabTile(1), // Search
           for (final entry in _browseSecondaryEntries) buildTile(entry), // Latest, Artists
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+            child: ListTile(
+              shape: const StadiumBorder(),
+              leading: const Icon(Icons.shuffle, size: 24),
+              title: Text(s.drawerRandom, style: itemTextStyle),
+              onTap: () {
+                final hostContext = Scaffold.maybeOf(context)?.context ?? context;
+                Scaffold.maybeOf(context)?.closeDrawer();
+                unawaited(openRandomSong(hostContext, ref));
+              },
+            ),
+          ),
           const Divider(height: 8),
           buildSectionHeader(s.drawerSectionLibrary),
           buildTabTile(2), // My Songs

@@ -195,7 +195,7 @@ enum HomeScreenPreference {
 
 enum PreviewTopBarAction {
   chordDiagrams('chord_diagrams'),
-  favourite('favourite'),
+  managePlaylists('manage_playlists'),
   transpose('transpose'),
   autoscroll('autoscroll'),
   cast('cast'),
@@ -213,6 +213,7 @@ enum PreviewTopBarAction {
   ];
 
   static PreviewTopBarAction? fromId(String? id) {
+    if (id == 'favourite') return PreviewTopBarAction.managePlaylists;
     for (final value in values) {
       if (value.id == id) return value;
     }

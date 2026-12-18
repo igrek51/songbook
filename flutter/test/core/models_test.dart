@@ -80,6 +80,20 @@ void main() {
 
       final decoded = AppSettings.fromJson(settings.toJson());
       expect(decoded, settings);
+
+      // Empty shortcuts list (0 shortcuts -> toolbar hidden) round-trips cleanly.
+      final zeroShortcuts = AppSettings(previewTopBarActions: const []);
+      final decodedZero = AppSettings.fromJson(zeroShortcuts.toJson());
+      expect(decodedZero.previewTopBarActions, isEmpty);
+
+      // Legacy 'favourite' shortcut ID migrates & deduplicates to managePlaylists.
+      final migrated = AppSettings.fromJson({
+        'preview_top_bar_actions': ['favourite', 'manage_playlists', 'transpose'],
+      });
+      expect(migrated.previewTopBarActions, [
+        PreviewTopBarAction.managePlaylists,
+        PreviewTopBarAction.transpose,
+      ]);
     });
 
     test('SongRef flags legacy numeric public IDs for deferred remap', () {

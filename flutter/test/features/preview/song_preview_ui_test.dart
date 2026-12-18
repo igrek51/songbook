@@ -260,10 +260,13 @@ void main() {
       expect(find.text('110 BPM · 4/4'), findsOneWidget);
       expect(find.byTooltip('Play strumming'), findsOneWidget);
 
-      // Open docked Transpose & Capo panel and transpose +1
+      // Open docked Transpose panel and transpose +1
       await tester.tap(find.byTooltip('Transpose'));
       await tester.pumpAndSettle();
-      expect(find.text('Transpose & Capo'), findsOneWidget);
+      expect(find.text('Transpose'), findsOneWidget);
+      expect(find.text('Transpose & Capo'), findsNothing);
+      expect(find.textContaining('Detected Key:'), findsOneWidget);
+      expect(find.text('(chords unchanged)'), findsOneWidget);
 
       await tester.tap(find.text('+1'));
       await tester.pumpAndSettle();
@@ -299,12 +302,27 @@ void main() {
       expect(find.text('Autoscroll'), findsOneWidget);
       expect(find.text('Paused'), findsOneWidget);
 
-      // Open Chord Diagrams modal sheet from song
+      // Open Chord Diagrams modal sheet from song and test manual chord lookup (e.g. C#maj7).
       await tester.tap(find.byTooltip('Chord diagrams'));
       await tester.pumpAndSettle();
       expect(find.text('Chord Diagrams'), findsOneWidget);
       expect(find.widgetWithText(ChoiceChip, 'Guitar'), findsOneWidget);
-      Navigator.of(tester.element(find.text('Chord Diagrams'))).pop();
+
+      final manualInput = find.byKey(
+        const ValueKey<String>('song-chords-manual-input'),
+      );
+      expect(manualInput, findsOneWidget);
+      await tester.enterText(manualInput, 'C#maj7');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ChoiceChip, 'C#maj7'), findsOneWidget);
+      expect(find.byType(FretboardDiagramWidget), findsOneWidget);
+      expect(find.textContaining('No diagram found'), findsNothing);
+
+      await tester.tap(find.byTooltip('Clear chord'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ChoiceChip, 'Em'), findsOneWidget);
+
+      Navigator.of(tester.element(find.byType(BottomSheet))).pop();
       await tester.pumpAndSettle();
 
       // Open Quick Settings modal sheet and change display style to Inline
@@ -552,6 +570,35 @@ void main() {
     expect(LyricsCanvasWidget.sanitizeTappedChordToken('(Am)'), 'Am');
     expect(LyricsCanvasWidget.sanitizeTappedChordToken('(Am'), 'Am');
     expect(LyricsCanvasWidget.sanitizeTappedChordToken('G)'), 'G');
+
+    expect(
+      LyricsCanvasWidget.extractChordTokenSpans(
+        'Em Am-Em-Am',
+        notation: ChordsNotation.english,
+      ).map((s) => s.token).toList(),
+      ['Em', 'Am', 'Em', 'Am'],
+    );
+    expect(
+      LyricsCanvasWidget.extractChordTokenSpans(
+        'Em(-Am)',
+        notation: ChordsNotation.english,
+      ).map((s) => s.token).toList(),
+      ['Em', 'Am'],
+    );
+    expect(
+      LyricsCanvasWidget.extractChordTokenSpans(
+        'Cm7(b5)-Am C-5 Em/G',
+        notation: ChordsNotation.english,
+      ).map((s) => s.token).toList(),
+      ['Cm7(b5)', 'Am', 'C-5', 'Em/G'],
+    );
+    expect(
+      LyricsCanvasWidget.extractChordTokenSpans(
+        'Em(-Am)',
+        notation: ChordsNotation.german,
+      ).map((s) => s.token).toList(),
+      ['Em', 'Am'],
+    );
 
     final ctrl = LyricsCanvasController();
     ctrl.updateLayoutMetrics(
@@ -870,7 +917,14 @@ void main() {
       await tester.tap(find.byTooltip('Expand toolbar'));
       await tester.pumpAndSettle();
 
-      // Open Transpose & Capo panel: Fret 3 shown, transposing suppresses redundant HUD toast.
+      // Capo 3 badge sits to the right of the song title (not stacked below artist).
+      final capoBadgeRect = tester.getRect(find.text('Capo 3'));
+      final titleRect = tester.getRect(find.text('Wish You Were Here'));
+      final artistRect = tester.getRect(find.text('Pink Floyd'));
+      expect(capoBadgeRect.left, greaterThan(titleRect.left));
+      expect(capoBadgeRect.top, lessThan(artistRect.bottom));
+
+      // Open Transpose panel: Fret 3 shown, transposing suppresses redundant HUD toast.
       await tester.tap(find.byTooltip('Transpose'));
       await tester.pumpAndSettle();
       expect(find.text('Fret 3'), findsOneWidget);
@@ -1046,6 +1100,99 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Open all'), findsOneWidget);
       expect(find.text('Mute all'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Song Preview top bar shortcuts support 0 (hides toolbar) up to all actions including Manage playlists',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-wish',
+        size: const Size(390, 844),
+      );
+
+      // Open Quick Settings and select ALL available top bar shortcuts (no cap).
+      await tester.tap(find.byTooltip('Quick settings'));
+      await tester.pumpAndSettle();
+
+      final sheetScroll = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.text('Top bar shortcuts'),
+        200,
+        scrollable: sheetScroll,
+      );
+      await tester.pumpAndSettle();
+
+      for (final label in ['Manage playlists', 'Random song', 'SongCast']) {
+        final chip = find.widgetWithText(FilterChip, label);
+        await tester.scrollUntilVisible(chip, 120, scrollable: sheetScroll);
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+      }
+      expect(
+        find.text(
+          '${PreviewTopBarAction.values.length}/${PreviewTopBarAction.values.length}',
+        ),
+        findsOneWidget,
+      );
+
+      // Close Quick Settings -> all 7 shortcuts render on toolbar with zero overflow.
+      Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Manage playlists'), findsOneWidget);
+      expect(find.byTooltip('SongCast'), findsOneWidget);
+      expect(find.byTooltip('Collapse toolbar'), findsOneWidget);
+
+      // Tapping Manage playlists shortcut opens the Spotify-style sheet with pinned Favourites.
+      await tester.tap(find.byTooltip('Manage playlists'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('manage-playlists-favourites')),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+
+      // Deselect ALL shortcuts (0 selected) -> toolbar and collapse toggle disappear.
+      await tester.tap(find.byTooltip('Quick settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Top bar shortcuts'),
+        200,
+        scrollable: sheetScroll,
+      );
+      for (final label in [
+        'Chord diagrams',
+        'Manage playlists',
+        'Transpose',
+        'Autoscroll',
+        'SongCast',
+        'Random song',
+        'Quick settings',
+      ]) {
+        final chip = find.widgetWithText(FilterChip, label);
+        await tester.scrollUntilVisible(chip, 120, scrollable: sheetScroll);
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('Toolbar hidden'), findsOneWidget);
+
+      Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Collapse toolbar'), findsNothing);
+      expect(find.byTooltip('Expand toolbar'), findsNothing);
+      expect(find.byTooltip('Transpose'), findsNothing);
+
+      // All actions remain accessible via More options when toolbar is hidden.
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Transpose'), findsOneWidget);
+      expect(find.text('Manage playlists'), findsOneWidget);
+      expect(find.text('Quick settings'), findsOneWidget);
     },
   );
 }
