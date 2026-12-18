@@ -154,10 +154,15 @@ class SongListTile extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return ListTile(
+      contentPadding: const EdgeInsets.only(left: 8, right: 2),
+      horizontalTitleGap: 8,
+      minLeadingWidth: 22,
+      minVerticalPadding: 9,
       leading:
           leading ??
           Icon(
             item.isCustom ? Icons.edit_note : Icons.music_note_outlined,
+            size: 22,
             color: colorScheme.primary,
           ),
       title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -167,7 +172,7 @@ class SongListTile extends ConsumerWidget {
         children: [
           if (trailingMeta != null && trailingMeta!.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(right: 4),
+              padding: const EdgeInsets.only(right: 2),
               child: Text(
                 trailingMeta!,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -178,7 +183,9 @@ class SongListTile extends ConsumerWidget {
           IconButton(
             tooltip: s.t('Song options', 'Opcje piosenki'),
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.more_vert),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            icon: const Icon(Icons.more_vert, size: 22),
             onPressed: () => showSongContextMenu(context, ref, item),
           ),
         ],

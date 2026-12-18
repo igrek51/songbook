@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
 import 'package:songbook/core/api/api_providers.dart';
+import 'package:songbook/core/api/catalog_api_client.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
+import 'package:songbook/core/api/catalog_sync_service.dart';
 import 'package:songbook/core/models/models.dart';
 import 'package:songbook/core/storage/catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
@@ -24,10 +27,24 @@ class _NoopSeedLoader extends CatalogSeedLoader {
   Future<bool> seedIfEmpty() async => false;
 }
 
+class _UpToDateSyncService extends CatalogSyncService {
+  _UpToDateSyncService(CatalogStore store)
+    : super(api: CatalogApiClient(Dio()), catalogStore: store);
+
+  @override
+  Future<CatalogSyncResult> sync({bool forceFullSnapshot = false}) async {
+    return CatalogSyncResult(
+      mode: CatalogSyncMode.upToDate,
+      syncState: await catalogStore.getSyncState(),
+    );
+  }
+}
+
 Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
   WidgetTester tester, {
   String initialLocation = AppRoutes.top,
   Size size = const Size(420, 844),
+  bool stubUpToDateSync = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -115,7 +132,11 @@ Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
       Artist(id: 'art-beatles', name: 'The Beatles'),
       Artist(id: 'art-pl', name: 'Mój Zespół'),
     ],
-    syncState: const CatalogSyncState(catalogVersion: 92, lastRevision: 1144),
+    syncState: CatalogSyncState(
+      catalogVersion: 92,
+      lastRevision: 1144,
+      updatedAt: DateTime.utc(2026, 12, 18, 12, 30),
+    ),
   );
 
   // Add a playlist containing one live song and one unavailable deleted song.
@@ -141,6 +162,10 @@ Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
         catalogSeedLoaderProvider.overrideWithValue(
           _NoopSeedLoader(catalogStore),
         ),
+        if (stubUpToDateSync)
+          catalogSyncServiceProvider.overrideWithValue(
+            _UpToDateSyncService(catalogStore),
+          ),
         appRouterProvider.overrideWithValue(router),
       ],
       child: const SongbookApp(),
@@ -606,6 +631,34 @@ void main() {
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
       await detailsFuture;
+    },
+  );
+
+  testWidgets(
+    'Latest screen shows last update date instead of version, notifies up-to-date on refresh, and snackbar is horizontally swipe-dismissable',
+    (tester) async {
+      await _pumpCatalogApp(
+        tester,
+        initialLocation: AppRoutes.latest,
+        stubUpToDateSync: true,
+      );
+
+      expect(find.text('Version 92'), findsNothing);
+      expect(find.textContaining('Updated: 2026-12-18'), findsOneWidget);
+
+      // Tap Refresh -> shows "Songs catalog is up-to-date" snackbar.
+      await tester.tap(find.text('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('Songs catalog is up-to-date'), findsOneWidget);
+
+      // Swipe snackbar horizontally to dismiss it.
+      await tester.fling(
+        find.text('Songs catalog is up-to-date'),
+        const Offset(300, 0),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Songs catalog is up-to-date'), findsNothing);
     },
   );
 }

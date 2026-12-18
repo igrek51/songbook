@@ -177,68 +177,78 @@ class PlaylistsScreen extends ConsumerWidget {
               ),
               itemBuilder: (context, index) {
                 final playlist = playlists[index];
-                return ListTile(
+                return Column(
                   key: ValueKey('playlist-${playlist.id}'),
-                  leading: Icon(
-                    Icons.queue_music,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  title: Text(playlist.name),
-                  subtitle: Text(_formatSongCount(s, playlist.songs.length)),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      PopupMenuButton<String>(
-                        onSelected: (action) async {
-                          if (action == 'rename') {
-                            final nextName = await showPlaylistNameDialog(
-                              context,
-                              title: s.t(
-                                'Rename playlist',
-                                'Zmień nazwę playlisty',
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      contentPadding: const EdgeInsets.only(left: 10, right: 4),
+                      leading: Icon(
+                        Icons.queue_music,
+                        size: 22,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      title: Text(playlist.name),
+                      subtitle: Text(_formatSongCount(s, playlist.songs.length)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          PopupMenuButton<String>(
+                            padding: EdgeInsets.zero,
+                            iconSize: 22,
+                            onSelected: (action) async {
+                              if (action == 'rename') {
+                                final nextName = await showPlaylistNameDialog(
+                                  context,
+                                  title: s.t(
+                                    'Rename playlist',
+                                    'Zmień nazwę playlisty',
+                                  ),
+                                  initialValue: playlist.name,
+                                );
+                                if (nextName != null &&
+                                    nextName.trim().isNotEmpty) {
+                                  await ref
+                                      .read(libraryControllerProvider.notifier)
+                                      .renamePlaylist(playlist.id, nextName);
+                                }
+                              } else if (action == 'delete') {
+                                await _confirmDeletePlaylist(
+                                  context,
+                                  ref,
+                                  playlist,
+                                );
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              PopupMenuItem<String>(
+                                value: 'rename',
+                                child: Text(s.renameLabel),
                               ),
-                              initialValue: playlist.name,
-                            );
-                            if (nextName != null &&
-                                nextName.trim().isNotEmpty) {
-                              await ref
-                                  .read(libraryControllerProvider.notifier)
-                                  .renamePlaylist(playlist.id, nextName);
-                            }
-                          } else if (action == 'delete') {
-                            await _confirmDeletePlaylist(
-                              context,
-                              ref,
-                              playlist,
-                            );
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          PopupMenuItem<String>(
-                            value: 'rename',
-                            child: Text(s.renameLabel),
+                              PopupMenuItem<String>(
+                                value: 'delete',
+                                child: Text(s.deleteLabel),
+                              ),
+                            ],
                           ),
-                          PopupMenuItem<String>(
-                            value: 'delete',
-                            child: Text(s.deleteLabel),
+                          ReorderableDragStartListener(
+                            index: index,
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 4),
+                              child: Icon(Icons.drag_handle),
+                            ),
                           ),
                         ],
                       ),
-                      ReorderableDragStartListener(
-                        index: index,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 4),
-                          child: Icon(Icons.drag_handle),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              PlaylistDetailScreen(playlistId: playlist.id),
                         ),
                       ),
-                    ],
-                  ),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          PlaylistDetailScreen(playlistId: playlist.id),
                     ),
-                  ),
+                    const Divider(height: 1),
+                  ],
                 );
               },
             ),

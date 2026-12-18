@@ -78,7 +78,7 @@ fl-web-run:
 	cd $(FLUTTER_DIR) && $(FLUTTER) run -d chrome
 
 fl-web-build:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build web --release --base-href=/app/ --no-web-resources-cdn
+	cd $(FLUTTER_DIR) && $(FLUTTER) build web --release --base-href=/app/ --no-web-resources-cdn --no-wasm-dry-run
 
 fl-web-serve: fl-web-build
 	python3 -c "import http.server, socketserver, pathlib, functools; \
@@ -98,7 +98,7 @@ fl-web-sync-api: fl-web-build
 	python3 scripts/sync_pwa_to_api.py
 
 fl-web-deploy: fl-web-sync-api
-	$(MAKE) -C ../songbook-api deploy
+	$(MAKE) -C ../songbook-api deploy-pwa
 
 fl-fdroid-check:
 	python3 scripts/fdroid_check.py

@@ -686,6 +686,9 @@ class SongbookDrawer extends ConsumerWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
         child: ListTile(
+          dense: false,
+          visualDensity: VisualDensity.standard,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
           shape: const StadiumBorder(),
           selectedTileColor: colorScheme.secondaryContainer,
           selectedColor: colorScheme.onSecondaryContainer,
@@ -713,6 +716,9 @@ class SongbookDrawer extends ConsumerWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
         child: ListTile(
+          dense: false,
+          visualDensity: VisualDensity.standard,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
           shape: const StadiumBorder(),
           selectedTileColor: colorScheme.secondaryContainer,
           selectedColor: colorScheme.onSecondaryContainer,
@@ -826,6 +832,9 @@ class SongbookDrawer extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
             child: ListTile(
+              dense: false,
+              visualDensity: VisualDensity.standard,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14),
               shape: const StadiumBorder(),
               leading: const Icon(Icons.shuffle, size: 24),
               title: Text(s.drawerRandom, style: itemTextStyle),

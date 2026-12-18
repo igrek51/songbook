@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/app_shell.dart';
 import '../../app/router.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
@@ -595,6 +596,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
   String _artistQuery = '';
   bool _sortByPopular = false;
   bool _navigatedFromList = false;
+  bool _isDrawerOpen = false;
 
   @override
   void dispose() {
@@ -916,7 +918,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
         context: context,
         s: s,
         group: selectedGroup,
-        showAllArtistsButton: !_navigatedFromList,
+        showAllArtistsButton: true,
       );
     } else {
       body = _buildArtistsListPane(
@@ -929,28 +931,33 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
       );
     }
 
+    final interceptBack = !_isDrawerOpen && handleBackToList;
+
     return PopScope(
-      canPop: !handleBackToList,
+      canPop: !interceptBack,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && handleBackToList) {
+        if (!didPop && interceptBack) {
           _returnToArtistsList();
         }
       },
       child: Scaffold(
+        drawer: const SongbookDrawer(),
+        drawerEnableOpenDragGesture: false,
+        onDrawerChanged: (isOpen) {
+          if (_isDrawerOpen != isOpen) {
+            setState(() => _isDrawerOpen = isOpen);
+          }
+        },
         appBar: AppBar(
-          leading: handleBackToList
-              ? IconButton(
-                  tooltip: s.t('All artists', 'Wszyscy artyści'),
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: _returnToArtistsList,
-                )
-              : (context.canPop()
-                    ? null
-                    : IconButton(
-                        tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
-                        icon: const Icon(Icons.home_outlined),
-                        onPressed: () => context.go(AppRoutes.top),
-                      )),
+          leading: Builder(
+            builder: (scaffoldCtx) => IconButton(
+              tooltip: MaterialLocalizations.of(
+                scaffoldCtx,
+              ).openAppDrawerTooltip,
+              icon: const Icon(Icons.menu),
+              onPressed: () => Scaffold.of(scaffoldCtx).openDrawer(),
+            ),
+          ),
           title: Text(s.tabArtists),
           actions: [
             IconButton(
@@ -973,6 +980,35 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
 class LatestSongsScreen extends ConsumerWidget {
   const LatestSongsScreen({super.key});
 
+  String _formatLastUpdated(AppStrings s, DateTime dt) {
+    final local = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final stamp =
+        '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
+    return s.t('Updated: $stamp', 'Aktualizacja: $stamp');
+  }
+
+  Future<void> _refreshCatalog(BuildContext context, WidgetRef ref) async {
+    final result = await ref
+        .read(libraryControllerProvider.notifier)
+        .syncCatalog();
+    if (!context.mounted || result == null) return;
+    final s = AppStrings.of(context);
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Songs catalog is up-to-date',
+              'Katalog piosenek jest aktualny',
+            ),
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
@@ -989,6 +1025,16 @@ class LatestSongsScreen extends ConsumerWidget {
         excludedLanguages: library.excludedLanguages,
       );
       final sync = library.syncState;
+      DateTime? lastUpdatedAt = sync.updatedAt;
+      if (lastUpdatedAt == null) {
+        for (final song in library.publicSongs) {
+          final dt = song.updatedAt;
+          if (dt != null &&
+              (lastUpdatedAt == null || dt.isAfter(lastUpdatedAt))) {
+            lastUpdatedAt = dt;
+          }
+        }
+      }
       final colorScheme = Theme.of(context).colorScheme;
       final hasError = library.syncError != null;
 
@@ -1034,12 +1080,9 @@ class LatestSongsScreen extends ConsumerWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (!hasError && sync.catalogVersion > 0)
+                        if (!hasError && lastUpdatedAt != null)
                           Text(
-                            s.t(
-                              'Version ${sync.catalogVersion}',
-                              'Wersja ${sync.catalogVersion}',
-                            ),
+                            _formatLastUpdated(s, lastUpdatedAt),
                             style: Theme.of(context).textTheme.labelSmall
                                 ?.copyWith(color: colorScheme.onSurfaceVariant),
                           ),
@@ -1050,11 +1093,7 @@ class LatestSongsScreen extends ConsumerWidget {
                   FilledButton.tonalIcon(
                     onPressed: library.isSyncing
                         ? null
-                        : () => unawaited(
-                            ref
-                                .read(libraryControllerProvider.notifier)
-                                .syncCatalog(),
-                          ),
+                        : () => unawaited(_refreshCatalog(context, ref)),
                     icon: library.isSyncing
                         ? const SizedBox(
                             width: 15,
@@ -1077,8 +1116,7 @@ class LatestSongsScreen extends ConsumerWidget {
           const Divider(height: 1),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () =>
-                  ref.read(libraryControllerProvider.notifier).syncCatalog(),
+              onRefresh: () => _refreshCatalog(context, ref),
               child: songs.isEmpty
                   ? LayoutBuilder(
                       builder: (context, constraints) => SingleChildScrollView(
@@ -1132,14 +1170,18 @@ class LatestSongsScreen extends ConsumerWidget {
     }
 
     return Scaffold(
+      drawer: const SongbookDrawer(),
+      drawerEnableOpenDragGesture: false,
       appBar: AppBar(
-        leading: context.canPop()
-            ? null
-            : IconButton(
-                tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
-                icon: const Icon(Icons.home_outlined),
-                onPressed: () => context.go(AppRoutes.top),
-              ),
+        leading: Builder(
+          builder: (scaffoldCtx) => IconButton(
+            tooltip: MaterialLocalizations.of(
+              scaffoldCtx,
+            ).openAppDrawerTooltip,
+            icon: const Icon(Icons.menu),
+            onPressed: () => Scaffold.of(scaffoldCtx).openDrawer(),
+          ),
+        ),
         title: Text(s.tabLatest),
         actions: [
           IconButton(

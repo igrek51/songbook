@@ -81,11 +81,45 @@ ThemeData buildSongbookTheme(Brightness brightness, {bool pureBlack = false}) {
     // Clear focus ring for keyboard & Android TV D-pad navigation.
     focusColor: colorScheme.primary.withValues(alpha: 0.24),
     dividerTheme: DividerThemeData(
-      color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+      color: useAmoled
+          ? const Color(0xFF262A34)
+          : (isStandardDark
+                ? const Color(0xFF454545)
+                : colorScheme.outlineVariant),
       thickness: 1,
       space: 1,
     ),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    listTileTheme: ListTileThemeData(
+      visualDensity: VisualDensity.standard,
+      minTileHeight: 58,
+      minVerticalPadding: 9,
+      minLeadingWidth: 24,
+      horizontalTitleGap: 10,
+      contentPadding: const EdgeInsets.only(left: 10, right: 4),
+      titleTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 16,
+        fontWeight: FontWeight.w500,
+        letterSpacing: 0.35,
+        height: 1.25,
+        color: brightness == Brightness.dark
+            ? Colors.white
+            : colorScheme.onSurface,
+      ),
+      subtitleTextStyle: TextStyle(
+        fontFamily: 'Roboto',
+        fontSize: 13.5,
+        letterSpacing: 0.15,
+        height: 1.25,
+        color: brightness == Brightness.dark
+            ? const Color(0xFFD0D0D0)
+            : colorScheme.onSurfaceVariant,
+      ),
+    ),
+    snackBarTheme: const SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      dismissDirection: DismissDirection.horizontal,
+    ),
     tabBarTheme: const TabBarThemeData(
       labelColor: Colors.white,
       unselectedLabelColor: Colors.white70,

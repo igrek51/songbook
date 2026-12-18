@@ -1799,6 +1799,12 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                             final allFolderSelected =
                                 count > 0 && selectedInFolder == count;
                             return ListTile(
+                              contentPadding: const EdgeInsets.only(
+                                left: 8,
+                                right: 2,
+                              ),
+                              horizontalTitleGap: 8,
+                              minLeadingWidth: 22,
                               leading: _selectionMode
                                   ? Checkbox(
                                       tristate: true,
@@ -1813,6 +1819,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                     )
                                   : Icon(
                                       Icons.folder,
+                                      size: 22,
                                       color: colorScheme.primary,
                                     ),
                               title: Text(folder),
@@ -1833,11 +1840,19 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                         'Open folder',
                                         'Otwórz folder',
                                       ),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 34,
+                                        minHeight: 34,
+                                      ),
                                       icon: const Icon(Icons.chevron_right),
                                       onPressed: () =>
                                           setState(() => _openFolder = folder),
                                     )
                                   : PopupMenuButton<String>(
+                                      padding: EdgeInsets.zero,
+                                      iconSize: 22,
                                       tooltip: s.t(
                                         'Folder options',
                                         'Opcje folderu',
@@ -1934,6 +1949,12 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                               ),
                           ];
                           return ListTile(
+                            contentPadding: const EdgeInsets.only(
+                              left: 8,
+                              right: 2,
+                            ),
+                            horizontalTitleGap: 8,
+                            minLeadingWidth: 22,
                             selected: _selectionMode && isSelected,
                             selectedTileColor: colorScheme.primaryContainer
                                 .withValues(alpha: 0.28),
@@ -1945,6 +1966,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                   )
                                 : Icon(
                                     Icons.edit_note,
+                                    size: 22,
                                     color: colorScheme.primary,
                                   ),
                             title: Text(
@@ -1969,6 +1991,12 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                           'Edit song',
                                           'Edytuj piosenkę',
                                         ),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 34,
+                                          minHeight: 34,
+                                        ),
                                         icon: const Icon(
                                           Icons.edit_outlined,
                                           size: 20,
@@ -1984,7 +2012,16 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                           'Song options',
                                           'Opcje piosenki',
                                         ),
-                                        icon: const Icon(Icons.more_vert),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 34,
+                                          minHeight: 34,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.more_vert,
+                                          size: 22,
+                                        ),
                                         onPressed: () => unawaited(
                                           _showCustomSongMenu(song),
                                         ),

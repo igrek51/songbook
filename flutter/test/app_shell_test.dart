@@ -392,7 +392,7 @@ void main() {
         findsOneWidget,
       );
 
-      // Tap Artists from inside the drawer -> pushes ArtistsScreen with person icons.
+      // Tap Artists from inside the drawer -> pushes ArtistsScreen with hamburger menu & person icons.
       await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
       await tester.tap(
@@ -406,7 +406,54 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byIcon(Icons.menu),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byIcon(Icons.arrow_back),
+        ),
+        findsNothing,
+      );
       expect(find.byIcon(Icons.person_outline), findsWidgets);
+
+      // Open drawer directly from Artists hamburger -> navigate to Latest -> also shows hamburger menu.
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: drawerFinder, matching: find.text('Latest')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Latest'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byIcon(Icons.menu),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byIcon(Icons.arrow_back),
+        ),
+        findsNothing,
+      );
+
+      // Back twice returns to Playlists tab cleanly.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
@@ -609,6 +656,10 @@ void main() {
     expect(amoled.tabBarTheme.indicatorColor, Colors.white);
     expect(amoled.tabBarTheme.dividerColor, Colors.transparent);
     expect(amoled.snackBarTheme.behavior, SnackBarBehavior.floating);
+    expect(
+      amoled.snackBarTheme.dismissDirection,
+      DismissDirection.horizontal,
+    );
     expect(
       amoled.navigationRailTheme.backgroundColor,
       amoled.colorScheme.surfaceContainer,
