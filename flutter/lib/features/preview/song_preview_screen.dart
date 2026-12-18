@@ -1689,11 +1689,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                           child: ListTile(
                                             dense: true,
                                             contentPadding: EdgeInsets.zero,
-                                            leading: Icon(
-                                              _actionIcon(
-                                                action,
-                                                isSavedInPlaylists,
-                                              ),
+                                            leading: _buildActionIcon(
+                                              action,
+                                              isSavedInPlaylists,
                                             ),
                                             title: Text(
                                               previewActionLabel(action, s),
@@ -2291,7 +2289,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           label: Text(
             _transposition > 0 ? '+$_transposition' : '$_transposition',
           ),
-          child: const Icon(Icons.iso),
+          child: const TransposeIcon(),
         ),
         onPressed: () => _triggerAction(action, item),
       );
@@ -2332,21 +2330,22 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                 ? activeAccent
                 : Colors.white,
       ),
-      icon: Icon(_actionIcon(action, isSavedInPlaylists)),
+      icon: _buildActionIcon(action, isSavedInPlaylists),
       onPressed: () => _triggerAction(action, item),
     );
   }
 
-  IconData _actionIcon(PreviewTopBarAction action, bool isSavedInPlaylists) {
+  Widget _buildActionIcon(PreviewTopBarAction action, bool isSavedInPlaylists) {
     return switch (action) {
-      PreviewTopBarAction.transpose => Icons.iso,
-      PreviewTopBarAction.autoscroll => Icons.speed_outlined,
-      PreviewTopBarAction.chordDiagrams => Icons.grid_on,
-      PreviewTopBarAction.quickSettings => Icons.tune,
-      PreviewTopBarAction.managePlaylists =>
+      PreviewTopBarAction.transpose => const TransposeIcon(),
+      PreviewTopBarAction.autoscroll => const Icon(Icons.speed_outlined),
+      PreviewTopBarAction.chordDiagrams => const Icon(Icons.grid_on),
+      PreviewTopBarAction.quickSettings => const Icon(Icons.tune),
+      PreviewTopBarAction.managePlaylists => Icon(
         isSavedInPlaylists ? Icons.playlist_add_check : Icons.playlist_add,
-      PreviewTopBarAction.randomSong => Icons.shuffle,
-      PreviewTopBarAction.cast => Icons.cast_outlined,
+      ),
+      PreviewTopBarAction.randomSong => const Icon(Icons.shuffle),
+      PreviewTopBarAction.cast => const Icon(Icons.cast_outlined),
     };
   }
 }

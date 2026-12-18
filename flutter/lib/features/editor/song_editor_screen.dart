@@ -1215,7 +1215,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 },
               ),
               _ToolTile(
-                icon: Icons.iso,
+                leading: const TransposeIcon(),
                 title: s.t(
                   'Transpose chords permanently (+1 / -1)',
                   'Transponuj chwyty na stałe (+1 / -1)',
@@ -2434,13 +2434,15 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
 
 class _ToolTile extends StatelessWidget {
   const _ToolTile({
-    required this.icon,
+    this.icon,
+    this.leading,
     required this.title,
     required this.subtitle,
     required this.onTap,
-  });
+  }) : assert(icon != null || leading != null);
 
-  final IconData icon;
+  final IconData? icon;
+  final Widget? leading;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
@@ -2448,7 +2450,7 @@ class _ToolTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      leading: Icon(icon),
+      leading: leading ?? Icon(icon),
       title: Text(title),
       subtitle: Text(subtitle),
       onTap: onTap,

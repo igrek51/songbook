@@ -684,7 +684,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                 label: Text(
                   _transposition > 0 ? '+$_transposition' : '$_transposition',
                 ),
-                child: const Icon(Icons.iso),
+                child: const TransposeIcon(),
               ),
               onPressed: () =>
                   setState(() => _showTransposeBar = !_showTransposeBar),

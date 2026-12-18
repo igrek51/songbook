@@ -416,7 +416,7 @@ void main() {
       expect(transposeBtn, findsOneWidget);
       expect(find.byIcon(Icons.menu), findsOneWidget);
       expect(find.byIcon(Icons.arrow_back), findsOneWidget);
-      expect(find.byIcon(Icons.iso), findsOneWidget);
+      expect(find.byType(TransposeIcon), findsOneWidget);
       expect(find.byIcon(Icons.tune), findsOneWidget);
       expect(find.byIcon(Icons.grid_on), findsOneWidget);
       expect(find.byIcon(Icons.speed_outlined), findsOneWidget);

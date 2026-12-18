@@ -65,6 +65,80 @@ String previewActionLabel(PreviewTopBarAction action, [AppStrings? strings]) {
   };
 }
 
+/// Vector rendering of Google Material Symbols `auto_transmission` (outlined),
+/// inheriting ambient [IconTheme] size and color.
+class TransposeIcon extends StatelessWidget {
+  const TransposeIcon({super.key, this.size, this.color});
+
+  final double? size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final iconTheme = IconTheme.of(context);
+    final effectiveSize = size ?? iconTheme.size ?? 24.0;
+    final effectiveColor =
+        color ?? iconTheme.color ?? Theme.of(context).colorScheme.onSurface;
+    return SizedBox.square(
+      dimension: effectiveSize,
+      child: CustomPaint(
+        painter: _AutoTransmissionIconPainter(effectiveColor),
+      ),
+    );
+  }
+}
+
+class _AutoTransmissionIconPainter extends CustomPainter {
+  const _AutoTransmissionIconPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 24.0, size.height / 24.0);
+
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.butt
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+
+    // 5 gear nodes matching Material Symbols `auto_transmission` (24x24):
+    // radius 2 with strokeWidth 2 yields outer r=3, inner hole r=1.
+    const nodes = <Offset>[
+      Offset(4, 6),
+      Offset(12, 6),
+      Offset(20, 6),
+      Offset(4, 18),
+      Offset(12, 18),
+    ];
+    for (final center in nodes) {
+      canvas.drawCircle(center, 2.0, stroke);
+    }
+
+    // Vertical shafts between top and bottom nodes.
+    canvas.drawLine(const Offset(4, 8), const Offset(4, 16), stroke);
+    canvas.drawLine(const Offset(12, 8), const Offset(12, 16), stroke);
+
+    // Horizontal shift bar curving up into the top-right node.
+    final crossbar = Path()
+      ..moveTo(4, 12)
+      ..lineTo(18, 12)
+      ..quadraticBezierTo(20, 12, 20, 10)
+      ..lineTo(20, 8);
+    canvas.drawPath(crossbar, stroke);
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _AutoTransmissionIconPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
 /// Docked non-blocking Transpose & Capo panel pinned at the bottom of Song
 /// Preview so lyrics remain visible and scrollable above it.
 class TransposeDockedPanel extends StatelessWidget {
@@ -109,7 +183,7 @@ class TransposeDockedPanel extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.iso, size: 18, color: colorScheme.primary),
+                  TransposeIcon(size: 18, color: colorScheme.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1069,8 +1143,7 @@ Future<void> showSongPreferencesSheet(
                       // 1. Transposition (with live auto-detected key)
                       Row(
                         children: [
-                          Icon(
-                            Icons.iso,
+                          TransposeIcon(
                             size: 18,
                             color: colorScheme.primary,
                           ),
