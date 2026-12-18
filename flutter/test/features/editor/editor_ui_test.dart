@@ -223,11 +223,17 @@ void main() {
 
       // Metadata summary bar opens modal bottom sheet with inline + New folder.
       expect(
-        find.text('Add tempo, metre, strumming, folder...'),
+        find.text('Add key, capo, tempo, metre, strumming, folder...'),
         findsOneWidget,
       );
-      await tester.tap(find.text('Add tempo, metre, strumming, folder...'));
+      await tester.tap(
+        find.text('Add key, capo, tempo, metre, strumming, folder...'),
+      );
       await tester.pumpAndSettle();
+
+      // Verify Key and Capo pickers are present in metadata sheet.
+      expect(find.text('Key'), findsOneWidget);
+      expect(find.text('Capo'), findsOneWidget);
 
       await tester.enterText(
         find.widgetWithText(TextField, 'Tempo (BPM)'),

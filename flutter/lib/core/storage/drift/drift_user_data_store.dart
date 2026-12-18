@@ -288,7 +288,7 @@ class DriftUserDataStore implements UserDataStore {
             legacyPublicId: row.legacyPublicId,
           ),
           transposition: row.transposition,
-          capo: (row.capo != null && row.capo! > 0) ? row.capo : null,
+          capo: row.capo?.clamp(0, 12),
           autoscrollSpeed: row.autoscrollSpeed,
         ),
     ];
@@ -307,7 +307,7 @@ class DriftUserDataStore implements UserDataStore {
         legacyPublicId: row.legacyPublicId,
       ),
       transposition: row.transposition,
-      capo: (row.capo != null && row.capo! > 0) ? row.capo : null,
+      capo: row.capo?.clamp(0, 12),
       autoscrollSpeed: row.autoscrollSpeed,
     );
   }
@@ -318,8 +318,7 @@ class DriftUserDataStore implements UserDataStore {
       await deleteTweak(tweak.songRef);
       return;
     }
-    final normalizedCapo =
-        (tweak.capo != null && tweak.capo! > 0) ? tweak.capo : null;
+    final normalizedCapo = tweak.capo?.clamp(0, 12);
     await _db
         .into(_db.songTweaksTable)
         .insertOnConflictUpdate(
@@ -558,9 +557,7 @@ class DriftUserDataStore implements UserDataStore {
                   isCustom: tweak.songRef.isCustom,
                   legacyPublicId: Value(tweak.songRef.legacyPublicId),
                   transposition: Value(tweak.transposition),
-                  capo: Value(
-                    (tweak.capo != null && tweak.capo! > 0) ? tweak.capo : null,
-                  ),
+                  capo: Value(tweak.capo?.clamp(0, 12)),
                   autoscrollSpeed: Value(tweak.autoscrollSpeed),
                 ),
             ]);
@@ -716,11 +713,7 @@ class DriftUserDataStore implements UserDataStore {
                 isCustom: item.tweak.songRef.isCustom,
                 legacyPublicId: Value(item.tweak.songRef.legacyPublicId),
                 transposition: Value(item.tweak.transposition),
-                capo: Value(
-                  (item.tweak.capo != null && item.tweak.capo! > 0)
-                      ? item.tweak.capo
-                      : null,
-                ),
+                capo: Value(item.tweak.capo?.clamp(0, 12)),
                 autoscrollSpeed: Value(item.tweak.autoscrollSpeed),
               ),
           ]);

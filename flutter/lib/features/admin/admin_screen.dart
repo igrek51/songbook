@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
 import '../account/account_screens.dart';
@@ -920,6 +921,8 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
   late final TextEditingController _rankCtrl;
   late final TextEditingController _langCtrl;
   late final TextEditingController _contentCtrl;
+  int? _key;
+  int? _capo;
   bool _saving = false;
   String? _error;
 
@@ -931,6 +934,8 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
     _rankCtrl = TextEditingController(text: widget.song.rank?.toString() ?? '');
     _langCtrl = TextEditingController(text: ver?.language ?? '');
     _contentCtrl = TextEditingController(text: ver?.content ?? '');
+    _key = ver?.key ?? widget.song.key;
+    _capo = ver?.capo ?? widget.song.capo;
   }
 
   @override
@@ -973,11 +978,26 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
       final ver = widget.song.defaultVersion;
       final editedContent = _contentCtrl.text;
       final editedLang = _langCtrl.text.trim().toLowerCase();
+      final initialKey = ver?.key ?? widget.song.key;
+      final initialCapo = ver?.capo ?? widget.song.capo;
+      final metaChanged = _key != initialKey || _capo != initialCapo;
 
       List<Map<String, Object?>>? versionsPayload;
       if (ver != null &&
           (editedContent != ver.content ||
-              editedLang != (ver.language ?? ''))) {
+              editedLang != (ver.language ?? '') ||
+              metaChanged)) {
+        final nextMeta = Map<String, Object?>.of(ver.metadata);
+        if (_key != null && _key! >= 0 && _key! <= 11) {
+          nextMeta['key'] = _key;
+        } else {
+          nextMeta.remove('key');
+        }
+        if (_capo != null && _capo! >= 1 && _capo! <= 12) {
+          nextMeta['capo'] = _capo;
+        } else {
+          nextMeta.remove('capo');
+        }
         versionsPayload = [
           for (final v in widget.song.versions)
             if (v.id == ver.id)
@@ -987,9 +1007,7 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
                 'is_default': v.isDefault,
                 'content': editedContent,
                 if (editedLang.isNotEmpty) 'language': editedLang,
-                if (v.chordsNotation != null)
-                  'chords_notation_id': v.chordsNotation!.id,
-                'metadata': v.metadata,
+                'metadata': nextMeta,
               }
             else
               {
@@ -998,8 +1016,6 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
                 'is_default': v.isDefault,
                 'content': v.content,
                 if (v.language != null) 'language': v.language,
-                if (v.chordsNotation != null)
-                  'chords_notation_id': v.chordsNotation!.id,
                 'metadata': v.metadata,
               },
         ];
@@ -1121,6 +1137,75 @@ class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              Builder(
+                builder: (ctx) {
+                  final libSettings = ref
+                      .read(libraryControllerProvider)
+                      .settings;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<int?>(
+                          initialValue: _key,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: s.t('Key', 'Tonacja'),
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text(s.t('Auto', 'Auto')),
+                            ),
+                            for (var i = 0; i < 12; i++)
+                              DropdownMenuItem<int?>(
+                                value: i,
+                                child: Text(
+                                  ChordNames.formatMajorKeyPair(
+                                    libSettings.chordsNotation,
+                                    MajorKey.fromTonic(i),
+                                    forceSharps: libSettings.forceSharpNotes,
+                                  ),
+                                ),
+                              ),
+                          ],
+                          onChanged: _saving
+                              ? null
+                              : (v) => setState(() => _key = v),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<int?>(
+                          initialValue: _capo,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: s.t('Capo', 'Kapodaster'),
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text(s.t('None', 'Brak')),
+                            ),
+                            for (var fret = 1; fret <= 12; fret++)
+                              DropdownMenuItem<int?>(
+                                value: fret,
+                                child: Text(s.t('Fret $fret', 'Próg $fret')),
+                              ),
+                          ],
+                          onChanged: _saving
+                              ? null
+                              : (v) => setState(() => _capo = v),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 10),
               TextField(

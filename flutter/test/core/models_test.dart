@@ -119,9 +119,11 @@ void main() {
       expect(empty.isDefault, isTrue);
       expect(empty.toJson().containsKey('capo'), isFalse);
 
+      // Explicit capo: 0 is non-default (overrides an official song metadata capo).
       const zeroCapo = SongTweak(songRef: ref, capo: 0);
-      expect(zeroCapo.isDefault, isTrue);
-      expect(zeroCapo.toJson().containsKey('capo'), isFalse);
+      expect(zeroCapo.isDefault, isFalse);
+      expect(zeroCapo.toJson()['capo'], 0);
+      expect(SongTweak.fromJson(zeroCapo.toJson()), zeroCapo);
 
       const withCapo = SongTweak(
         songRef: ref,
@@ -143,6 +145,44 @@ void main() {
       const capoOnly = SongTweak(songRef: ref, capo: 4);
       expect(capoOnly.isDefault, isFalse);
       expect(SongTweak.fromJson(capoOnly.toJson()), capoOnly);
+    });
+
+    test('Song, SongVersion, and CustomSong expose validated key (0..11) and capo (1..12)', () {
+      final ver = SongVersion(
+        id: 'v-1',
+        songId: 's-1',
+        versionNumber: 1,
+        content: '[C]hi',
+        metadata: const {'key': 0, 'capo': 2},
+      );
+      expect(ver.key, 0);
+      expect(ver.capo, 2);
+
+      final invalidVer = SongVersion(
+        id: 'v-2',
+        songId: 's-1',
+        versionNumber: 2,
+        content: '[C]hi',
+        metadata: const {'key': 12, 'capo': 0},
+      );
+      expect(invalidVer.key, isNull);
+      expect(invalidVer.capo, isNull);
+
+      final song = Song(
+        id: 's-1',
+        title: 'Key Song',
+        metadata: const {'key': 7, 'capo': 5},
+      );
+      expect(song.key, 7);
+      expect(song.capo, 5);
+
+      final custom = CustomSong(
+        id: 'c-1',
+        title: 'Custom Key Song',
+        metadata: const {'key': 11, 'capo': 3},
+      );
+      expect(custom.key, 11);
+      expect(custom.capo, 3);
     });
   });
 }

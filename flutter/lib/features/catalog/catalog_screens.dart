@@ -263,26 +263,21 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
       }
     }
 
-    final languages = CatalogSearchEngine.extractAvailableLanguages(
-      library.allItems,
-    );
-    final tags = CatalogSearchEngine.extractAvailableTags(library.allItems);
     final lyricsSearchEnabled = library.settings.songLyricsSearch;
-    final effectiveFilter = _filter.copyWith(
+    final effectiveFilter = SongSearchFilter(
+      query: _filter.query,
       includeLyricsSearch: lyricsSearchEnabled,
     );
-    final effectiveExcluded = _filter.language != null
-        ? const <String>{}
-        : library.excludedLanguages;
+    final excludedLanguages = library.excludedLanguages;
     final artistResults = CatalogSearchEngine.searchArtists(
       library.allItems,
       effectiveFilter,
-      excludedLanguages: effectiveExcluded,
+      excludedLanguages: excludedLanguages,
     );
     final songResults = CatalogSearchEngine.search(
       library.allItems,
       effectiveFilter,
-      excludedLanguages: effectiveExcluded,
+      excludedLanguages: excludedLanguages,
     );
 
     final colorScheme = Theme.of(context).colorScheme;
@@ -331,88 +326,6 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
             ),
           ),
         ),
-        SizedBox(
-          height: 44,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: FilterChip(
-                  label: Text(s.t('Lyrics', 'Tekst')),
-                  selected: lyricsSearchEnabled,
-                  onSelected: (v) => unawaited(
-                    ref
-                        .read(libraryControllerProvider.notifier)
-                        .updateSettings(
-                          library.settings.copyWith(songLyricsSearch: v),
-                        ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: FilterChip(
-                  label: Text(s.t('Tabs', 'Tabulatury')),
-                  selected: _filter.hasTabsOnly,
-                  onSelected: (v) => setState(
-                    () => _filter = _filter.copyWith(hasTabsOnly: v),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: FilterChip(
-                  label: Text(s.t('Strumming', 'Bicia')),
-                  selected: _filter.hasStrummingOnly,
-                  onSelected: (v) => setState(
-                    () => _filter = _filter.copyWith(hasStrummingOnly: v),
-                  ),
-                ),
-              ),
-              for (final lang in languages)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(lang.toUpperCase()),
-                    selected: _filter.language == lang,
-                    onSelected: (selected) => setState(
-                      () => _filter = selected
-                          ? _filter.copyWith(language: lang)
-                          : _filter.copyWith(clearLanguage: true),
-                    ),
-                  ),
-                ),
-              if (tags.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: InputChip(
-                    avatar: const Icon(Icons.label_outline, size: 16),
-                    label: Text(
-                      _filter.tag == null
-                          ? s.t('Tag', 'Tag')
-                          : s.t('Tag: ${_filter.tag}', 'Tag: ${_filter.tag}'),
-                    ),
-                    selected: _filter.tag != null,
-                    onPressed: () => unawaited(_pickTag(tags)),
-                    onDeleted: _filter.tag != null
-                        ? () => setState(
-                            () => _filter = _filter.copyWith(clearTag: true),
-                          )
-                        : null,
-                  ),
-                ),
-              if (_filter.hasActiveFilters)
-                ActionChip(
-                  label: Text(s.t('Reset filters', 'Resetuj filtry')),
-                  onPressed: () => setState(
-                    () => _filter = SongSearchFilter(query: _filter.query),
-                  ),
-                ),
-            ],
-          ),
-        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: Align(
@@ -431,35 +344,35 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
               ? EmptyStateView(
                   icon: Icons.search_off_outlined,
                   title: s.t('No matching songs', 'Brak pasujących piosenek'),
-                  subtitle: _filter.hasActiveFilters
+                  subtitle: excludedLanguages.isNotEmpty
                       ? s.t(
-                          'Try adjusting your search or resetting active filters.',
-                          'Spróbuj zmienić frazę lub zresetować aktywne filtry.',
+                          'Try a different query or adjust your active language filter.',
+                          'Spróbuj innej frazy lub zmień aktywny filtr języków.',
                         )
                       : s.t(
                           'Try a different title, artist, or keyword.',
                           'Spróbuj innego tytułu, artysty lub słowa kluczowego.',
                         ),
-                  actionLabel: _filter.hasActiveFilters
-                      ? s.t('Reset filters', 'Resetuj filtry')
-                      : (_filter.query.isNotEmpty
-                            ? s.t('Clear search', 'Wyczyść wyszukiwanie')
+                  actionLabel: _filter.query.isNotEmpty
+                      ? s.t('Clear search', 'Wyczyść wyszukiwanie')
+                      : (excludedLanguages.isNotEmpty
+                            ? s.t('Filter languages', 'Filtruj języki')
                             : null),
-                  actionIcon: _filter.hasActiveFilters
-                      ? Icons.filter_alt_off_outlined
-                      : Icons.clear,
-                  onAction: _filter.hasActiveFilters
-                      ? () => setState(
-                          () => _filter = SongSearchFilter(query: _filter.query),
-                        )
-                      : (_filter.query.isNotEmpty
-                            ? () {
-                                _controller.clear();
-                                _debounce?.cancel();
-                                setState(
-                                  () => _filter = _filter.copyWith(query: ''),
-                                );
-                              }
+                  actionIcon: _filter.query.isNotEmpty
+                      ? Icons.clear
+                      : Icons.filter_list,
+                  onAction: _filter.query.isNotEmpty
+                      ? () {
+                          _controller.clear();
+                          _debounce?.cancel();
+                          setState(
+                            () => _filter = _filter.copyWith(query: ''),
+                          );
+                        }
+                      : (excludedLanguages.isNotEmpty
+                            ? () => unawaited(
+                                showLanguageFilterSheet(context, ref),
+                              )
                             : null),
                 )
               : ListView.separated(
@@ -508,78 +421,6 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
         ),
       ],
     );
-  }
-
-  Future<void> _pickTag(List<String> tags) async {
-    final chosen = await showModalBottomSheet<String?>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        final s = AppStrings.of(sheetContext);
-        final colorScheme = Theme.of(sheetContext).colorScheme;
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.65,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          s.t('Filter by tag', 'Filtruj według tagu'),
-                          style: Theme.of(sheetContext).textTheme.titleMedium,
-                        ),
-                      ),
-                      if (_filter.tag != null)
-                        TextButton(
-                          onPressed: () => Navigator.of(sheetContext).pop(''),
-                          child: Text(s.clearLabel),
-                        ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      ListTile(
-                        title: Text(s.t('Any tag', 'Dowolny tag')),
-                        trailing: _filter.tag == null
-                            ? Icon(Icons.check, color: colorScheme.primary)
-                            : null,
-                        onTap: () => Navigator.of(sheetContext).pop(''),
-                      ),
-                      for (final t in tags)
-                        ListTile(
-                          title: Text(t),
-                          trailing: _filter.tag == t
-                              ? Icon(Icons.check, color: colorScheme.primary)
-                              : null,
-                          onTap: () => Navigator.of(sheetContext).pop(t),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (chosen == null || !mounted) return;
-    setState(() {
-      _filter = chosen.isEmpty
-          ? _filter.copyWith(clearTag: true)
-          : _filter.copyWith(tag: chosen);
-    });
   }
 }
 

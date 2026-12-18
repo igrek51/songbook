@@ -11,6 +11,24 @@ Map<String, Object?> _asMetadataMap(Object? raw) {
   return const <String, Object?>{};
 }
 
+int? _parseOfficialKey(Object? raw) {
+  if (raw is int && raw >= 0 && raw <= 11) return raw;
+  if (raw is num && raw.truncateToDouble() == raw) {
+    final val = raw.toInt();
+    if (val >= 0 && val <= 11) return val;
+  }
+  return null;
+}
+
+int? _parseOfficialCapo(Object? raw) {
+  if (raw is int && raw >= 1 && raw <= 12) return raw;
+  if (raw is num && raw.truncateToDouble() == raw) {
+    final val = raw.toInt();
+    if (val >= 1 && val <= 12) return val;
+  }
+  return null;
+}
+
 DateTime? _parseDateTime(Object? raw) {
   if (raw is String && raw.isNotEmpty) {
     return DateTime.tryParse(raw)?.toUtc();
@@ -90,6 +108,8 @@ class SongVersion {
   }
 
   String? get tabs => metadata['tabs'] as String?;
+  int? get key => _parseOfficialKey(metadata['key']);
+  int? get capo => _parseOfficialCapo(metadata['capo']);
   int? get tempoBpm => (metadata['tempo_bpm'] as num?)?.toInt();
   String? get strummingPattern => metadata['strumming_pattern'] as String?;
   String? get metre => metadata['metre'] as String?;
@@ -192,6 +212,8 @@ class Song {
 
   String? get author => metadata['author'] as String?;
   String? get comment => metadata['comment'] as String?;
+  int? get key => _parseOfficialKey(metadata['key']);
+  int? get capo => _parseOfficialCapo(metadata['capo']);
 
   List<String> get tags {
     final raw = metadata['tags'];

@@ -261,8 +261,12 @@ void main() {
       final loaded1 = await userStore.getTweak(ref1);
       expect(loaded1, const SongTweak(songRef: ref1, capo: 4));
 
-      // Upserting default tweak (transposition 0, capo 0/null, speed null) deletes the row.
+      // Explicit capo: 0 persists (allows overriding an official song capo to Off).
       await userStore.upsertTweak(const SongTweak(songRef: ref1, capo: 0));
+      expect((await userStore.getTweak(ref1))?.capo, 0);
+
+      // Upserting default tweak (transposition 0, capo null, speed null) deletes the row.
+      await userStore.upsertTweak(const SongTweak(songRef: ref1));
       expect(await userStore.getTweak(ref1), isNull);
 
       // Explicit deleteTweak removes row.

@@ -297,6 +297,8 @@ void main() {
             'e|--3--3--|\n'
             '{/section}',
         metadata: const {
+          'key': 7,
+          'capo': 2,
           'tempo_bpm': 117,
           'metre': '4/4',
           'strumming_pattern': 'D - DU - UDU',
@@ -306,31 +308,33 @@ void main() {
 
       final exported = SongTextCodec.exportSongText(song);
       expect(exported, contains('{title: Every Breath You Take}'));
+      expect(exported, contains('{key: 7}'));
+      expect(exported, contains('{capo: 2}'));
       expect(exported, contains('{tempo_bpm: 117}'));
       expect(exported, contains('{strumming_pattern: D - DU - UDU}'));
       expect(exported, contains('{folder: Classics}'));
-      expect(exported, isNot(contains('{key:')));
-      expect(exported, isNot(contains('{capo:')));
 
       final reimported = SongTextCodec.importSongText(exported, id: 'c-2');
       expect(reimported.title, song.title);
       expect(reimported.artist, song.artist);
       expect(reimported.folder, 'Classics');
+      expect(reimported.key, 7);
+      expect(reimported.capo, 2);
       expect(reimported.tempoBpm, 117);
       expect(reimported.metre, '4/4');
       expect(reimported.strummingPattern, 'D - DU - UDU');
       expect(reimported.language, 'en');
-      expect(reimported.metadata.containsKey('capo'), isFalse);
       expect(reimported.content, song.content);
 
-      // Legacy {key:...} and {capo:...} directives are silently ignored on import.
-      final withLegacyDirectives = SongTextCodec.importSongText(
+      // Named {key: Am} parses into integer tonic 0 (C / Am) and {capo: 3} parses into 3.
+      final withNamedDirectives = SongTextCodec.importSongText(
         '{title: Legacy Song}\n{key: Am}\n{capo: 3}\n\n[Am]Hello world\n',
         id: 'c-legacy',
       );
-      expect(withLegacyDirectives.title, 'Legacy Song');
-      expect(withLegacyDirectives.metadata.containsKey('capo'), isFalse);
-      expect(withLegacyDirectives.content, '[Am]Hello world');
+      expect(withNamedDirectives.title, 'Legacy Song');
+      expect(withNamedDirectives.key, 0);
+      expect(withNamedDirectives.capo, 3);
+      expect(withNamedDirectives.content, '[Am]Hello world');
 
       final bulkJson = SongTextCodec.exportBulkJson([song]);
       final parsedBulk = SongTextCodec.importBulkJson(bulkJson);

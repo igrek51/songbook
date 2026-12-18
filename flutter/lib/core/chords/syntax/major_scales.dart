@@ -36,6 +36,27 @@ enum MajorKey {
   int get dominant => moveNote(baseMajorNote.noteIndex, 7);
   int get submediant => moveNote(baseMajorNote.noteIndex, 9);
   int get subtonic => moveNote(baseMajorNote.noteIndex, 11);
+
+  /// All 12 major/relative-minor keys ordered chromatically by tonic `0..11`
+  /// (`0` = C / Am, `1` = Db / Bbm, ..., `11` = B / G#m).
+  static const List<MajorKey> chromaticOrder = [
+    cMajor,
+    dFlatMajor,
+    dMajor,
+    eFlatMajor,
+    eMajor,
+    fMajor,
+    fSharpMajor,
+    gMajor,
+    aFlatMajor,
+    aMajor,
+    bFlatMajor,
+    bMajor,
+  ];
+
+  /// Maps a chromatic key integer (`0..11`, wrapping modulo 12) to its
+  /// corresponding [MajorKey] (representing the major / relative-minor pair).
+  static MajorKey fromTonic(int tonic) => chromaticOrder[moveNote(tonic, 0)];
 }
 
 int moveNote(int noteIndex, int semitonesOffset) {

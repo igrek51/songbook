@@ -153,6 +153,26 @@ class CustomSong {
   final int? originalSongLegacyId;
   final List<CustomSongSnapshot> versionHistory;
 
+  int? get key {
+    final raw = metadata['key'];
+    if (raw is int && raw >= 0 && raw <= 11) return raw;
+    if (raw is num && raw.truncateToDouble() == raw) {
+      final val = raw.toInt();
+      if (val >= 0 && val <= 11) return val;
+    }
+    return null;
+  }
+
+  int? get capo {
+    final raw = metadata['capo'];
+    if (raw is int && raw >= 1 && raw <= 12) return raw;
+    if (raw is num && raw.truncateToDouble() == raw) {
+      final val = raw.toInt();
+      if (val >= 1 && val <= 12) return val;
+    }
+    return null;
+  }
+
   String? get comment => metadata['comment'] as String?;
   String? get metre => metadata['metre'] as String?;
   String? get author => metadata['author'] as String?;
@@ -525,8 +545,11 @@ class SongTweak {
   final int? capo;
   final double? autoscrollSpeed;
 
+  /// `capo == null` means no user preference (use song metadata default if set).
+  /// `capo == 0` explicitly disables capo (overriding a song metadata capo).
+  /// `capo == 1..12` sets a user-preferred capo fret.
   bool get isDefault =>
-      transposition == 0 && (capo == null || capo == 0) && autoscrollSpeed == null;
+      transposition == 0 && capo == null && autoscrollSpeed == null;
 
   SongTweak copyWith({
     SongRef? songRef,
@@ -554,7 +577,7 @@ class SongTweak {
           ? SongRef.fromJson(refMap.map((k, v) => MapEntry(k.toString(), v)))
           : const SongRef(songId: '', isCustom: false),
       transposition: (json['transposition'] as num?)?.toInt() ?? 0,
-      capo: (rawCapo != null && rawCapo > 0) ? rawCapo.clamp(1, 12) : null,
+      capo: rawCapo?.clamp(0, 12),
       autoscrollSpeed: (json['autoscroll_speed'] as num?)?.toDouble(),
     );
   }
@@ -562,7 +585,7 @@ class SongTweak {
   Map<String, Object?> toJson() => {
     'song_ref': songRef.toJson(),
     'transposition': transposition,
-    if (capo != null && capo! > 0) 'capo': capo,
+    if (capo != null) 'capo': capo,
     if (autoscrollSpeed != null) 'autoscroll_speed': autoscrollSpeed,
   };
 

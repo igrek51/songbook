@@ -1,5 +1,6 @@
 import '../../models/enums.dart';
 import '../model/note.dart';
+import 'major_scales.dart';
 
 abstract final class ChordNames {
   static const Map<ChordsNotation, List<List<String>>> validMajorChordNames = {
@@ -398,5 +399,23 @@ abstract final class ChordNames {
         };
         return minor ? '${base}m' : base;
     }
+  }
+
+  /// Formats a [MajorKey] as a major / relative-minor pair in [notation]
+  /// (for example `"C / Am"` in English or `"C / a"` in German).
+  static String formatMajorKeyPair(
+    ChordsNotation notation,
+    MajorKey key, {
+    bool forceSharps = false,
+  }) {
+    final majorNote = forceSharps
+        ? convertToSharp(key.baseMajorNote, notation)
+        : key.baseMajorNote;
+    final minorNote = forceSharps
+        ? convertToSharp(key.baseMinorNote, notation)
+        : key.baseMinorNote;
+    final majorName = formatNoteName(notation, majorNote, minor: false);
+    final minorName = formatNoteName(notation, minorNote, minor: true);
+    return '$majorName / $minorName';
   }
 }

@@ -307,6 +307,7 @@ class LyricsCanvasWidget extends StatefulWidget {
     required this.fontFamily,
     required this.fontSize,
     required this.transposition,
+    this.officialKey,
     required this.forceSharps,
     this.trimWhitespaces = true,
     required this.horizontalScroll,
@@ -330,6 +331,7 @@ class LyricsCanvasWidget extends StatefulWidget {
   final FontFamilyPreference fontFamily;
   final double fontSize;
   final int transposition;
+  final int? officialKey;
   final bool forceSharps;
   final bool trimWhitespaces;
   final bool horizontalScroll;
@@ -621,6 +623,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
       fontFamily: widget.fontFamily,
       fontSize: (widget.fontSize * 10).round(),
       transposition: widget.transposition,
+      officialKey: widget.officialKey,
       forceSharps: widget.forceSharps,
       trimWhitespaces: widget.trimWhitespaces,
       horizontalScroll: widget.horizontalScroll,
@@ -645,6 +648,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
       screenWRelative: screenWRelative,
       measurer: measurer,
       transposition: widget.transposition,
+      officialKey: widget.officialKey,
       forceSharps: widget.forceSharps,
       trimWhitespaces: widget.trimWhitespaces,
       horizontalScroll: widget.horizontalScroll,
@@ -1292,6 +1296,7 @@ class _ArrangeKey {
     required this.fontFamily,
     required this.fontSize,
     required this.transposition,
+    this.officialKey,
     required this.forceSharps,
     required this.trimWhitespaces,
     required this.horizontalScroll,
@@ -1306,6 +1311,7 @@ class _ArrangeKey {
   final FontFamilyPreference fontFamily;
   final int fontSize;
   final int transposition;
+  final int? officialKey;
   final bool forceSharps;
   final bool trimWhitespaces;
   final bool horizontalScroll;
@@ -1323,6 +1329,7 @@ class _ArrangeKey {
           fontFamily == other.fontFamily &&
           fontSize == other.fontSize &&
           transposition == other.transposition &&
+          officialKey == other.officialKey &&
           forceSharps == other.forceSharps &&
           trimWhitespaces == other.trimWhitespaces &&
           horizontalScroll == other.horizontalScroll &&
@@ -1338,6 +1345,7 @@ class _ArrangeKey {
     fontFamily,
     fontSize,
     transposition,
+    officialKey,
     forceSharps,
     trimWhitespaces,
     horizontalScroll,

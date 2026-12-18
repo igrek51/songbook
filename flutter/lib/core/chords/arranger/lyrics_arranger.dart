@@ -186,6 +186,7 @@ class ArrangedLyricsResult {
     required this.arranged,
     required this.transposed,
     required this.detectedKey,
+    this.isOfficialKey = false,
     required this.uniqueChordNames,
     required this.unknownChords,
   });
@@ -193,6 +194,7 @@ class ArrangedLyricsResult {
   final LyricsModel arranged;
   final LyricsModel transposed;
   final MajorKey detectedKey;
+  final bool isOfficialKey;
   final Set<String> uniqueChordNames;
   final Set<String> unknownChords;
 }
@@ -211,6 +213,7 @@ class LyricsPipeline {
     required TextWidthMeasurer measurer,
     String? separateTabs,
     int transposition = 0,
+    int? officialKey,
     bool forceSharps = false,
     bool trimWhitespaces = true,
     bool horizontalScroll = false,
@@ -224,14 +227,18 @@ class LyricsPipeline {
       extracted,
       transposition,
     );
-    final detectedKey = const KeyDetector().detectKey(transposed);
+    final hasOfficialKey =
+        officialKey != null && officialKey >= 0 && officialKey <= 11;
+    final effectiveKey = hasOfficialKey
+        ? MajorKey.fromTonic(moveNote(officialKey, transposition))
+        : const KeyDetector().detectKey(transposed);
 
     final keepOriginalModifiers =
         transposition == 0 && sourceNotation == targetNotation;
 
     ChordsRenderer(
       toNotation: targetNotation,
-      key: detectedKey,
+      key: effectiveKey,
       forceSharps: forceSharps,
     ).formatLyrics(
       transposed,
@@ -252,7 +259,8 @@ class LyricsPipeline {
     return ArrangedLyricsResult(
       arranged: arranged,
       transposed: transposed,
-      detectedKey: detectedKey,
+      detectedKey: effectiveKey,
+      isOfficialKey: hasOfficialKey,
       uniqueChordNames: uniqueChords,
       unknownChords: unknowns,
     );

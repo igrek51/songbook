@@ -322,7 +322,8 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= kWideLayoutBreakpoint;
     final currentTabLabel = _tabLabel(s, navigationShell.currentIndex);
-    final showLangFilter = navigationShell.currentIndex == 0;
+    final showLangFilter =
+        navigationShell.currentIndex == 0 || navigationShell.currentIndex == 1;
     final showClearHistory =
         navigationShell.currentIndex == 4 && library.history.isNotEmpty;
     final excludedCount = library.excludedLanguages.length;

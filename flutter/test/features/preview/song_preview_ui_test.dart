@@ -210,6 +210,30 @@ Future<SongbookDatabase> _pumpPreviewApp(
           ),
         ],
       ),
+      Song(
+        id: 'uuid-official-meta',
+        legacyId: 45,
+        title: 'Official Key & Capo',
+        rank: 4.5,
+        artists: const [Artist(id: 'art-pf', name: 'Pink Floyd')],
+        defaultVersionId: 'ver-meta-1',
+        versions: [
+          SongVersion(
+            id: 'ver-meta-1',
+            songId: 'uuid-official-meta',
+            versionNumber: 1,
+            isDefault: true,
+            language: 'en',
+            // Chords alone would auto-detect G / Em, but official key 0 overrides to C / Am.
+            content: '[G]Hello [Em]world [G]again',
+            metadata: const {
+              'chords_notation': 3,
+              'key': 0,
+              'capo': 4,
+            },
+          ),
+        ],
+      ),
     ],
     artists: const [
       Artist(id: 'art-pf', name: 'Pink Floyd'),
@@ -955,6 +979,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Capo 3'), findsNothing);
+      // Falls back to official song metadata capo (Fret 2 on ver-1).
+      expect(find.text('Capo 2'), findsOneWidget);
       expect(
         await userStore.getTweak(
           const SongRef(songId: 'uuid-wish', isCustom: false),
@@ -1193,6 +1219,79 @@ void main() {
       expect(find.text('Transpose'), findsOneWidget);
       expect(find.text('Manage playlists'), findsOneWidget);
       expect(find.text('Quick settings'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Official song metadata key (0..11) overrides auto-detection and official capo is overridden by user preference (including Off)',
+    (tester) async {
+      final db = await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-official-meta',
+      );
+      final userStore = DriftUserDataStore(db);
+
+      // Official Capo 4 badge appears automatically without user preferences (and no Preferences banner).
+      expect(find.text('Capo 4'), findsOneWidget);
+      expect(find.textContaining('Preferences:'), findsNothing);
+
+      // Open Transpose panel: official key 0 overrides auto-detection -> shows "Key: C / Am".
+      await tester.tap(find.byTooltip('Transpose'));
+      await tester.pumpAndSettle();
+      expect(find.text('Key: C / Am'), findsOneWidget);
+      expect(find.textContaining('Detected Key:'), findsNothing);
+      expect(find.text('Fret 4'), findsOneWidget);
+
+      // Transposing +1 twice shifts official key 0 -> 2 ("Key: D / Bm").
+      await tester.tap(find.widgetWithText(FilledButton, '+1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '+1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Key: D / Bm'), findsOneWidget);
+
+      // Tapping "Fret 4" pill clears capo to Off (0), overriding official Capo 4!
+      await tester.tap(find.text('Fret 4'));
+      await tester.pumpAndSettle();
+      expect(find.text('Capo 4'), findsNothing);
+      expect(find.text('Off'), findsOneWidget);
+
+      final savedTweak = await userStore.getTweak(
+        const SongRef(songId: 'uuid-official-meta', isCustom: false),
+      );
+      expect(savedTweak?.transposition, 2);
+      expect(savedTweak?.capo, 0);
+
+      // Open Song Info: shows official Key and song Capo alongside user preference.
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Song info'));
+      await tester.pumpAndSettle();
+      expect(find.text('Key'), findsOneWidget);
+      expect(find.text('D / Bm'), findsOneWidget);
+      expect(find.text('Capo (song)'), findsOneWidget);
+      expect(find.text('Fret 4'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+      await tester.pumpAndSettle();
+
+      // Reset all song preferences -> restores official Capo 4 badge and removes Drift row.
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Song preferences'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Song default: Fret 4'), findsOneWidget);
+      await tester.tap(find.text('Reset all preferences for this song'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.text('Song Preferences'))).pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Capo 4'), findsOneWidget);
+      expect(find.text('Key: C / Am'), findsOneWidget);
+      expect(
+        await userStore.getTweak(
+          const SongRef(songId: 'uuid-official-meta', isCustom: false),
+        ),
+        isNull,
+      );
     },
   );
 }

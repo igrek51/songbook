@@ -223,7 +223,7 @@ void main() {
     },
   );
 
-  testWidgets('Search folds Polish diacritics and supports Tabs filter', (
+  testWidgets('Search folds Polish diacritics and clears query', (
     tester,
   ) async {
     await _pumpCatalogApp(tester, initialLocation: AppRoutes.search);
@@ -238,10 +238,8 @@ void main() {
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Tabs'));
-    await tester.pumpAndSettle();
     expect(find.text('Wish You Were Here'), findsOneWidget);
-    expect(find.text('Żółta Łódź Podwodna'), findsNothing);
+    expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
   });
 
   testWidgets(
@@ -478,35 +476,40 @@ void main() {
   });
 
   testWidgets(
-    'Search language chip overrides excludedLanguages and Lyrics chip updates hint (no Key filter chip)',
+    'Search tab has no filter chips and shares persisted top-right language filter with Top tab',
     (tester) async {
-      final (db, _) = await _pumpCatalogApp(
+      final (db, router) = await _pumpCatalogApp(
         tester,
         initialLocation: AppRoutes.search,
       );
       final userStore = DriftUserDataStore(db);
-      await userStore.saveSettings(AppSettings(excludedLanguages: const ['de']));
 
-      // Reload via toggling Lyrics chip off -> hint updates without "or lyrics".
-      await tester.tap(find.widgetWithText(FilterChip, 'Lyrics'));
-      await tester.pumpAndSettle();
-      expect(find.text('Search songs or artists...'), findsOneWidget);
+      // No inline filter chips (Lyrics, Tabs, Strumming, Tag, or language ChoiceChips).
+      expect(find.byType(FilterChip), findsNothing);
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.byType(InputChip), findsNothing);
 
-      // Explicitly selecting DE chip shows German song even when DE is excluded.
-      final chipScrollable = find.descendant(
-        of: find.byType(ListView).first,
-        matching: find.byType(Scrollable),
-      );
-      await tester.scrollUntilVisible(
-        find.widgetWithText(ChoiceChip, 'DE'),
-        120,
-        scrollable: chipScrollable,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'DE'));
-      await tester.pumpAndSettle();
+      // Top-right language filter button is visible on Search tab.
+      expect(find.byTooltip('Filter languages'), findsOneWidget);
       expect(find.text('Anonymous Folk'), findsOneWidget);
-      expect(find.widgetWithText(InputChip, 'Key'), findsNothing);
+
+      // Exclude DE from the top-right language filter sheet on Search tab.
+      await tester.tap(find.byTooltip('Filter languages'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('German (DE)'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.text('Filter by language'))).pop();
+      await tester.pumpAndSettle();
+
+      // Persisted in settings and immediately hides DE songs on Search tab.
+      expect((await userStore.getSettings()).excludedLanguages, ['de']);
+      expect(find.text('Anonymous Folk'), findsNothing);
+
+      // Switching to Top tab remembers the exact same language filter.
+      router.go(AppRoutes.top);
+      await tester.pumpAndSettle();
+      expect(find.text('Anonymous Folk'), findsNothing);
+      expect(find.byTooltip('Filter languages'), findsOneWidget);
     },
   );
 

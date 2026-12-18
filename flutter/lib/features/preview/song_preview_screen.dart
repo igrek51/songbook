@@ -31,13 +31,22 @@ import 'strumming_bar.dart';
 
 enum _DockedPanel { none, transpose, autoscroll, cast }
 
-/// Detects the song's display key label (accurately distinguishing major vs
-/// relative minor such as `C` vs `Am`) from the transposed lyrics pipeline result.
+/// Formats the song's display key label from the transposed lyrics pipeline
+/// result. When [ArrangedLyricsResult.isOfficialKey] is true (official key
+/// integer `0..11` in song metadata), returns the major / relative-minor pair
+/// (e.g. `C / Am`); otherwise auto-detects major vs relative minor from chords.
 String? detectDisplayKeyLabel(
   ArrangedLyricsResult result, {
   required ChordsNotation notation,
   required bool forceSharps,
 }) {
+  if (result.isOfficialKey) {
+    return ChordNames.formatMajorKeyPair(
+      notation,
+      result.detectedKey,
+      forceSharps: forceSharps,
+    );
+  }
   if (result.uniqueChordNames.isEmpty) return null;
   final key = result.detectedKey;
   final minorDominantPc = moveNote(key.submediant, 7);
@@ -143,7 +152,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   Future<void> _tweakWriteQueue = Future<void>.value();
 
   int _transposition = 0;
-  int _capo = 0;
+  int? _userCapo;
   double? _savedCustomSpeed;
   int _selectedVersionIndex = 0;
   bool _isFullscreen = false;
@@ -151,6 +160,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   _DockedPanel _activePanel = _DockedPanel.none;
   List<String> _uniqueChords = const [];
   String? _detectedKeyLabel;
+  bool _isOfficialKey = false;
   ArrangedLyricsResult? _lastPipelineResult;
   bool _presenterBroadcastedInitial = false;
   double _lastAppliedCastScrollStart = -1;
@@ -248,11 +258,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       _appliedPrefsTimer?.cancel();
       _appliedPrefsBanner = null;
       _transposition = 0;
-      _capo = 0;
+      _userCapo = null;
       _savedCustomSpeed = null;
       _selectedVersionIndex = 0;
       _uniqueChords = const [];
       _detectedKeyLabel = null;
+      _isOfficialKey = false;
       _lastPipelineResult = null;
       _presenterBroadcastedInitial = false;
       _lastAppliedCastScrollStart = -1;
@@ -743,7 +754,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         nextTransposition = tweak.transposition.remainder(12);
         restoredTransposition = true;
       }
-      if (!_userEditedCapo && tweak.capo != null && tweak.capo! > 0) {
+      if (!_userEditedCapo && tweak.capo != null) {
         nextCapo = tweak.capo!.clamp(0, 12);
         restoredCapo = true;
       }
@@ -762,7 +773,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         if (restoredTransposition && nextTransposition != null)
           nextTransposition > 0 ? '+$nextTransposition' : '$nextTransposition',
         if (restoredCapo && nextCapo != null)
-          s.t('Capo $nextCapo', 'Kapo $nextCapo'),
+          nextCapo > 0
+              ? s.t('Capo $nextCapo', 'Kapo $nextCapo')
+              : s.t('Capo Off', 'Bez kapo'),
         if (appliedCustomSpeed && nextCustomSpeed != null)
           '${nextCustomSpeed.toStringAsFixed(2)} /s',
       ];
@@ -773,7 +786,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       _appliedPrefsTimer?.cancel();
       setState(() {
         if (nextTransposition != null) _transposition = nextTransposition;
-        if (nextCapo != null) _capo = nextCapo;
+        if (nextCapo != null) _userCapo = nextCapo;
         if (nextCustomSpeed != null) _savedCustomSpeed = nextCustomSpeed;
         _appliedPrefsBanner = summary;
       });
@@ -838,15 +851,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   }) {
     final targetRef = songRef ?? _songRef;
     final fallbackTransposition = _transposition;
-    final fallbackCapo = _capo > 0 ? _capo : null;
+    final fallbackCapo = _userCapo;
     final next = _tweakWriteQueue.then((_) async {
       final existing = await _userDataStore.getTweak(targetRef);
       final resolvedCapo = clearCapo
           ? null
           : (capo ?? existing?.capo ?? fallbackCapo);
-      final normalizedCapo = (resolvedCapo != null && resolvedCapo > 0)
-          ? resolvedCapo.clamp(1, 12)
-          : null;
+      final normalizedCapo = resolvedCapo?.clamp(0, 12);
       await _userDataStore.upsertTweak(
         SongTweak(
           songRef: targetRef,
@@ -869,18 +880,21 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final tweak = SongTweak(
       songRef: _songRef,
       transposition: _transposition,
-      capo: _capo > 0 ? _capo : null,
+      capo: _userCapo,
       autoscrollSpeed: _savedCustomSpeed,
     );
     return tweak.isDefault ? null : tweak;
   }
 
-  void _applyCapo(int next, {bool showHud = true}) {
+  void _applyCapo(int next, {int? officialCapo, bool showHud = true}) {
     _userEditedCapo = true;
     _appliedPrefsTimer?.cancel();
     final clamped = next.clamp(0, 12);
+    final defaultCapo =
+        (officialCapo != null && officialCapo > 0) ? officialCapo : 0;
+    final matchesDefault = clamped == defaultCapo;
     setState(() {
-      _capo = clamped;
+      _userCapo = matchesDefault ? null : clamped;
       _appliedPrefsBanner = null;
     });
     if (showHud) {
@@ -894,8 +908,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     if (!widget.isCastLive) {
       unawaited(
         _persistSongTweak(
-          capo: clamped > 0 ? clamped : null,
-          clearCapo: clamped == 0,
+          capo: matchesDefault ? null : clamped,
+          clearCapo: matchesDefault,
         ),
       );
     }
@@ -926,7 +940,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     _autoscrollController.setSpeed(defaultSpeed, notifyPersistence: false);
     setState(() {
       _transposition = 0;
-      _capo = 0;
+      _userCapo = null;
       _savedCustomSpeed = null;
       _appliedPrefsBanner = null;
     });
@@ -958,19 +972,28 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         .read(libraryControllerProvider)
         .settings
         .autoscrollSpeed;
+    final versions = item.publicSong?.versions ?? const <SongVersion>[];
+    final version = versions.isNotEmpty
+        ? versions[_selectedVersionIndex.clamp(0, versions.length - 1)]
+        : null;
+    final officialCapo =
+        version?.capo ?? item.publicSong?.capo ?? item.customSong?.capo;
     unawaited(
       showSongPreferencesSheet(
         context,
         songTitle: item.title,
         getTransposition: () => _transposition,
-        getCapo: () => _capo,
+        getCapo: () => _userCapo ?? officialCapo ?? 0,
+        officialCapo: officialCapo,
+        hasUserCapo: () => _userCapo != null,
         getDetectedKeyLabel: () => _detectedKeyLabel,
         autoscrollController: _autoscrollController,
         defaultAutoscrollSpeed: defaultSpeed,
         hasCustomSpeed: () => _savedCustomSpeed != null,
         onTranspositionChanged: (next) =>
             _applyTransposition(next, showHud: false),
-        onCapoChanged: (next) => _applyCapo(next, showHud: false),
+        onCapoChanged: (next) =>
+            _applyCapo(next, officialCapo: officialCapo, showHud: false),
         onSpeedChanged: (next) {
           _userEditedSpeed = true;
           _autoscrollController.setSpeed(next, notifyPersistence: false);
@@ -1404,7 +1427,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         version?.strummingPattern ?? item.customSong?.strummingPattern;
     final tempoBpm = version?.tempoBpm ?? item.customSong?.tempoBpm;
     final metre = version?.metre ?? item.customSong?.metre;
-    final int? songCapo = (!widget.isCastLive && _capo > 0) ? _capo : null;
+    final int? officialKey =
+        version?.key ?? item.publicSong?.key ?? item.customSong?.key;
+    final int? officialCapo =
+        version?.capo ?? item.publicSong?.capo ?? item.customSong?.capo;
+    final int effectiveCapo = widget.isCastLive
+        ? (officialCapo ?? 0)
+        : (_userCapo ?? officialCapo ?? 0);
+    final int? songCapo = effectiveCapo > 0 ? effectiveCapo : null;
     final strummingPattern =
         (strummingRaw != null && strummingRaw.trim().isNotEmpty)
         ? StrummingPattern.parse(
@@ -1646,6 +1676,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                             item,
                                             activeVersion: version,
                                             detectedKey: _detectedKeyLabel,
+                                            isOfficialKey: _isOfficialKey,
                                             userPreferences:
                                                 _currentSongTweak(),
                                           ),
@@ -1911,6 +1942,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                           fontFamily: settings.fontFamily,
                           fontSize: _liveFontSize ?? settings.fontSize,
                           transposition: _transposition,
+                          officialKey: officialKey,
                           forceSharps: settings.forceSharpNotes,
                           trimWhitespaces: settings.trimWhitespaces,
                           horizontalScroll: settings.horizontalScroll,
@@ -1970,10 +2002,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                             );
                             if (!mounted) return;
                             if (_detectedKeyLabel != key ||
+                                _isOfficialKey != result.isOfficialKey ||
                                 !listEquals(_uniqueChords, unique)) {
                               setState(() {
                                 _uniqueChords = unique;
                                 _detectedKeyLabel = key;
+                                _isOfficialKey = result.isOfficialKey;
                               });
                             }
                           },
@@ -2154,10 +2188,15 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                   TransposeDockedPanel(
                     transposition: _transposition,
                     detectedKeyLabel: _detectedKeyLabel,
+                    isOfficialKey: _isOfficialKey,
                     capo: songCapo,
                     onCapoChanged: widget.isCastLive
                         ? null
-                        : (c) => _applyCapo(c, showHud: false),
+                        : (c) => _applyCapo(
+                            c,
+                            officialCapo: officialCapo,
+                            showHud: false,
+                          ),
                     onTransposeDelta: (d) =>
                         _applyTransposition(_transposition + d, showHud: false),
                     onReset: () => _applyTransposition(0, showHud: false),

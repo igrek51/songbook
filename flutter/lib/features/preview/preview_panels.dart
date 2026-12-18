@@ -149,6 +149,7 @@ class TransposeDockedPanel extends StatelessWidget {
     required this.onReset,
     required this.onClose,
     this.detectedKeyLabel,
+    this.isOfficialKey = false,
     this.capo,
     this.onCapoChanged,
   });
@@ -158,6 +159,7 @@ class TransposeDockedPanel extends StatelessWidget {
   final VoidCallback onReset;
   final VoidCallback onClose;
   final String? detectedKeyLabel;
+  final bool isOfficialKey;
   final int? capo;
   final ValueChanged<int>? onCapoChanged;
 
@@ -228,10 +230,15 @@ class TransposeDockedPanel extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
-                        s.t(
-                          'Detected Key: $detectedKeyLabel',
-                          'Wykryta tonacja: $detectedKeyLabel',
-                        ),
+                        isOfficialKey
+                            ? s.t(
+                                'Key: $detectedKeyLabel',
+                                'Tonacja: $detectedKeyLabel',
+                              )
+                            : s.t(
+                                'Detected Key: $detectedKeyLabel',
+                                'Wykryta tonacja: $detectedKeyLabel',
+                              ),
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: colorScheme.onSecondaryContainer,
                         ),
@@ -1084,6 +1091,8 @@ Future<void> showSongPreferencesSheet(
   required String songTitle,
   required int Function() getTransposition,
   required int Function() getCapo,
+  int? officialCapo,
+  bool Function()? hasUserCapo,
   required String? Function() getDetectedKeyLabel,
   required AutoscrollController autoscrollController,
   required double defaultAutoscrollSpeed,
@@ -1112,7 +1121,9 @@ Future<void> showSongPreferencesSheet(
               final detectedKey = getDetectedKeyLabel();
               final speed = autoscrollController.speed;
               final customSpeed = hasCustomSpeed();
-              final hasAnyPref = transposition != 0 || capo > 0 || customSpeed;
+              final userCapoOverride = hasUserCapo?.call() ?? (capo > 0);
+              final hasAnyPref =
+                  transposition != 0 || userCapoOverride || customSpeed;
               final offsetLabel = transposition == 0
                   ? '0'
                   : (transposition > 0 ? '+$transposition' : '$transposition');
@@ -1277,10 +1288,15 @@ Future<void> showSongPreferencesSheet(
                         ],
                       ),
                       Text(
-                        s.t(
-                          'Independent fret reminder badge. Does not shift displayed chords.',
-                          'Niezależne przypomnienie progu. Nie zmienia wyświetlanych akordów.',
-                        ),
+                        officialCapo != null && officialCapo > 0
+                            ? s.t(
+                                'Song default: Fret $officialCapo. Your choice here takes precedence.',
+                                'Domyślny dla piosenki: próg $officialCapo. Twój wybór ma pierwszeństwo.',
+                              )
+                            : s.t(
+                                'Independent fret reminder badge. Does not shift displayed chords.',
+                                'Niezależne przypomnienie progu. Nie zmienia wyświetlanych akordów.',
+                              ),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),

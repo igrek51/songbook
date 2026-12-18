@@ -344,7 +344,17 @@ Future<void> showLanguageFilterSheet(
                         ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
+                  Text(
+                    s.t(
+                      'Applied across Top, Search, Artists, Latest, and Random.',
+                      'Działa w Top, Szukaj, Artystach, Najnowszych i Losowej.',
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   if (languages.isEmpty)
                     Text(
                       s.t(
@@ -795,12 +805,14 @@ Future<void> showSongDetailsDialog(
   SongListItem item, {
   SongVersion? activeVersion,
   String? detectedKey,
+  bool isOfficialKey = false,
   SongTweak? userPreferences,
 }) async {
   final s = AppStrings.of(context);
   final song = item.publicSong;
   final custom = item.customSong;
   final ver = activeVersion ?? song?.defaultVersion;
+  final officialCapo = ver?.capo ?? song?.capo ?? custom?.capo;
 
   final rows = <(String, String)>[
     (s.t('Title', 'Tytuł'), item.title),
@@ -825,7 +837,17 @@ Future<void> showSongDetailsDialog(
     if (item.languages.isNotEmpty)
       (s.t('Languages', 'Języki'), item.languages.join(', ').toUpperCase()),
     if (detectedKey != null && detectedKey.trim().isNotEmpty)
-      (s.t('Detected key', 'Wykryta tonacja'), detectedKey.trim()),
+      (
+        isOfficialKey
+            ? s.t('Key', 'Tonacja')
+            : s.t('Detected key', 'Wykryta tonacja'),
+        detectedKey.trim(),
+      ),
+    if (officialCapo != null && officialCapo > 0)
+      (
+        s.t('Capo (song)', 'Kapodaster (piosenka)'),
+        s.t('Fret $officialCapo', 'Próg $officialCapo'),
+      ),
     if (ver?.tempoBpm != null)
       (s.t('Tempo', 'Tempo'), '${ver!.tempoBpm} BPM'),
     if (custom?.tempoBpm != null)
@@ -846,10 +868,15 @@ Future<void> showSongDetailsDialog(
               ? '+${userPreferences.transposition}'
               : '${userPreferences.transposition}',
         ),
-      if (userPreferences.capo != null && userPreferences.capo! > 0)
+      if (userPreferences.capo != null)
         (
           s.t('Capo', 'Kapodaster'),
-          s.t('Fret ${userPreferences.capo}', 'Próg ${userPreferences.capo}'),
+          userPreferences.capo! > 0
+              ? s.t(
+                  'Fret ${userPreferences.capo}',
+                  'Próg ${userPreferences.capo}',
+                )
+              : s.t('Off', 'Brak'),
         ),
       if (userPreferences.autoscrollSpeed != null)
         (

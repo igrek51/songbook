@@ -5,6 +5,8 @@ import 'package:archive/archive.dart';
 
 import '../../models/enums.dart';
 import '../../models/user_models.dart';
+import '../parser/chord_parser.dart';
+import '../syntax/major_scales.dart';
 
 /// Extended `.txt` / `.cho` / `.chordpro` codec supporting Songbook v2
 /// structured metadata headers (`{title}`, `{artist}`, `{chords_notation}`,
@@ -36,6 +38,12 @@ abstract final class SongTextCodec {
     }
     if (song.chordsNotation != null) {
       buf.writeln('{chords_notation: ${song.chordsNotation!.legacyName}}');
+    }
+    if (song.key != null) {
+      buf.writeln('{key: ${song.key}}');
+    }
+    if (song.capo != null) {
+      buf.writeln('{capo: ${song.capo}}');
     }
     if (song.tempoBpm != null && song.tempoBpm! > 0) {
       buf.writeln('{tempo_bpm: ${song.tempoBpm}}');
@@ -114,9 +122,14 @@ abstract final class SongTextCodec {
               notation =
                   ChordsNotation.fromLegacyName(value) ??
                   ChordsNotation.fromId(int.tryParse(value));
-            case 'key' || 'capo':
-              // Silently ignore legacy key/capo directives.
-              break;
+            case 'key':
+              final parsedKey = _parseKeyDirective(value, notation);
+              if (parsedKey != null) metadata['key'] = parsedKey;
+            case 'capo':
+              final capo = int.tryParse(value);
+              if (capo != null && capo >= 1 && capo <= 12) {
+                metadata['capo'] = capo;
+              }
             case 'tempo_bpm' || 'tempo':
               final bpm = int.tryParse(value);
               if (bpm != null && bpm > 0) metadata['tempo_bpm'] = bpm;
@@ -387,5 +400,31 @@ abstract final class SongTextCodec {
       }
     }
     return (null, cleaned);
+  }
+
+  static int? _parseKeyDirective(String raw, ChordsNotation? notation) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final asInt = int.tryParse(trimmed);
+    if (asInt != null && asInt >= 0 && asInt <= 11) {
+      return asInt;
+    }
+    final firstToken = trimmed.split(RegExp(r'[\s/]+')).first.trim();
+    if (firstToken.isEmpty) return null;
+    final notations = <ChordsNotation>[
+      ?notation,
+      ChordsNotation.english,
+      ChordsNotation.german,
+    ];
+    for (final n in notations) {
+      final parsed = ChordParser(n).parseGeneralChord(firstToken);
+      final chord = parsed?.baseChord;
+      if (chord != null) {
+        return chord.minor
+            ? moveNote(chord.noteIndex, 3)
+            : moveNote(chord.noteIndex, 0);
+      }
+    }
+    return null;
   }
 }

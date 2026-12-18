@@ -62,7 +62,10 @@ class LibraryState {
   final List<SongListItem> allItems;
   final Set<String> favouriteKeys;
 
-  Set<String> get excludedLanguages => settings.excludedLanguages.toSet();
+  Set<String> get excludedLanguages => settings.excludedLanguages
+      .map((e) => e.trim().toLowerCase())
+      .where((e) => e.isNotEmpty)
+      .toSet();
 
   bool isFavourite(SongRef ref) => favouriteKeys.contains(ref.storageKey);
 

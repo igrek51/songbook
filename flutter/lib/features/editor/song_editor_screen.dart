@@ -350,6 +350,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   CustomSong? _editingSong;
   ChordsNotation _notation = ChordsNotation.english;
   String? _folder;
+  int? _key;
+  int? _capo;
   DateTime? _driveModifiedTime;
   bool _showMobilePreview = false;
   ChordsDisplayStyle? _previewStyleOverride;
@@ -369,6 +371,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     'language': _languageController.text,
     'comment': _commentController.text,
     'folder': _folder ?? '',
+    'key': _key?.toString() ?? '',
+    'capo': _capo?.toString() ?? '',
     'notation': _notation.name,
   };
 
@@ -413,6 +417,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _lyricsController.text = song.content;
     _notation = song.chordsNotation ?? fallbackNotation;
     _folder = song.folder;
+    _key = song.key;
+    _capo = song.capo;
     _tempoController.text = song.tempoBpm?.toString() ?? '';
     _metreController.text = song.metre ?? '';
     _strummingController.text = song.strummingPattern ?? '';
@@ -888,7 +894,16 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     } else {
       metadata.remove('strumming_pattern');
     }
-    metadata.remove('capo');
+    if (_key != null && _key! >= 0 && _key! <= 11) {
+      metadata['key'] = _key;
+    } else {
+      metadata.remove('key');
+    }
+    if (_capo != null && _capo! >= 1 && _capo! <= 12) {
+      metadata['capo'] = _capo;
+    } else {
+      metadata.remove('capo');
+    }
     final comment = _commentController.text.trim();
     if (comment.isNotEmpty) {
       metadata['comment'] = comment;
@@ -1395,6 +1410,17 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   List<String> _metadataSummaryParts(AppStrings s, LibraryState library) {
     final parts = <String>[];
+    if (_key != null && _key! >= 0 && _key! <= 11) {
+      final keyLabel = ChordNames.formatMajorKeyPair(
+        library.settings.chordsNotation,
+        MajorKey.fromTonic(_key!),
+        forceSharps: library.settings.forceSharpNotes,
+      );
+      parts.add(s.t('Key: $keyLabel', 'Tonacja: $keyLabel'));
+    }
+    if (_capo != null && _capo! >= 1 && _capo! <= 12) {
+      parts.add(s.t('Capo $_capo', 'Kapo $_capo'));
+    }
     final tempo = _tempoController.text.trim();
     if (tempo.isNotEmpty) {
       parts.add('$tempo BPM');
@@ -1461,6 +1487,88 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    Builder(
+                      builder: (ctx) {
+                        final libSettings = ref
+                            .read(libraryControllerProvider)
+                            .settings;
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<int?>(
+                                initialValue: _key,
+                                isExpanded: true,
+                                decoration: InputDecoration(
+                                  labelText: s.t('Key', 'Tonacja'),
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: [
+                                  DropdownMenuItem<int?>(
+                                    value: null,
+                                    child: Text(
+                                      s.t('Auto-detect', 'Automatyczna'),
+                                    ),
+                                  ),
+                                  for (var i = 0; i < 12; i++)
+                                    DropdownMenuItem<int?>(
+                                      value: i,
+                                      child: Text(
+                                        ChordNames.formatMajorKeyPair(
+                                          libSettings.chordsNotation,
+                                          MajorKey.fromTonic(i),
+                                          forceSharps:
+                                              libSettings.forceSharpNotes,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (v) {
+                                  setState(() {
+                                    _key = v;
+                                    _isDirty = _hasFieldChanges();
+                                  });
+                                  sheetSetState(() {});
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: DropdownButtonFormField<int?>(
+                                initialValue: _capo,
+                                isExpanded: true,
+                                decoration: InputDecoration(
+                                  labelText: s.t('Capo', 'Kapodaster'),
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: [
+                                  DropdownMenuItem<int?>(
+                                    value: null,
+                                    child: Text(s.t('None', 'Brak')),
+                                  ),
+                                  for (var fret = 1; fret <= 12; fret++)
+                                    DropdownMenuItem<int?>(
+                                      value: fret,
+                                      child: Text(
+                                        s.t('Fret $fret', 'Próg $fret'),
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (v) {
+                                  setState(() {
+                                    _capo = v;
+                                    _isDirty = _hasFieldChanges();
+                                  });
+                                  sheetSetState(() {});
+                                },
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -1863,8 +1971,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                     metadataParts.isNotEmpty
                         ? metadataParts.join(' · ')
                         : s.t(
-                            'Add tempo, metre, strumming, folder...',
-                            'Dodaj tempo, metrum, bicie, folder...',
+                            'Add key, capo, tempo, metre, strumming, folder...',
+                            'Dodaj tonację, kapodaster, tempo, metrum, bicie...',
                           ),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: metadataParts.isNotEmpty
@@ -2235,6 +2343,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   fontFamily: library.settings.fontFamily,
                   fontSize: library.settings.fontSize,
                   transposition: 0,
+                  officialKey: _key,
                   forceSharps: library.settings.forceSharpNotes,
                   horizontalScroll: library.settings.horizontalScroll,
                   showEyeFocus: false,
