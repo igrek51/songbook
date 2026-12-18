@@ -507,7 +507,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
             label: s.openLabel,
             onPressed: () {
               if (!mounted) return;
-              unawaited(context.push(AppRoutes.playlists));
+              context.go(AppRoutes.playlists);
             },
           ),
         ),

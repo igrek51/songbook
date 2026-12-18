@@ -116,6 +116,12 @@ abstract interface class UserDataStore {
 
   Future<List<HistoryEntry>> getHistory();
   Future<void> recordSongOpen(SongRef ref, int timestampMs, {int maxEntries = 50});
+  Future<void> recordArtistOpen(
+    String artistName,
+    int timestampMs, {
+    int maxEntries = 50,
+  });
+  Future<void> removeHistoryEntry(String storageKey);
   Future<void> clearHistory();
 
   Future<List<SongTweak>> getAllTweaks();

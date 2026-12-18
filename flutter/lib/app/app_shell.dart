@@ -49,22 +49,22 @@ const List<_PrimaryTab> _primaryTabs = [
     selectedIcon: Icons.search,
   ),
   _PrimaryTab(
-    label: 'Artists',
-    route: AppRoutes.artists,
-    icon: Icons.people_outline,
-    selectedIcon: Icons.people,
-  ),
-  _PrimaryTab(
-    label: 'Latest',
-    route: AppRoutes.latest,
-    icon: Icons.new_releases_outlined,
-    selectedIcon: Icons.new_releases,
-  ),
-  _PrimaryTab(
     label: 'My Songs',
     route: AppRoutes.customSongs,
     icon: Icons.library_music_outlined,
     selectedIcon: Icons.library_music,
+  ),
+  _PrimaryTab(
+    label: 'Playlists',
+    route: AppRoutes.playlists,
+    icon: Icons.queue_music_outlined,
+    selectedIcon: Icons.queue_music,
+  ),
+  _PrimaryTab(
+    label: 'History',
+    route: AppRoutes.history,
+    icon: Icons.history_outlined,
+    selectedIcon: Icons.history,
   ),
 ];
 
@@ -80,23 +80,24 @@ class _DrawerEntry {
   final String route;
 }
 
-const List<_DrawerEntry> _libraryEntries = [
+const List<_DrawerEntry> _browseSecondaryEntries = [
   _DrawerEntry(
-    label: 'Playlists',
-    icon: Icons.queue_music_outlined,
-    route: AppRoutes.playlists,
+    label: 'Latest',
+    icon: Icons.new_releases_outlined,
+    route: AppRoutes.latest,
   ),
   _DrawerEntry(
-    label: 'Favourites',
-    icon: Icons.star_outline,
-    route: AppRoutes.favourites,
-  ),
-  _DrawerEntry(
-    label: 'History',
-    icon: Icons.history,
-    route: AppRoutes.history,
+    label: 'Artists',
+    icon: Icons.people_outline,
+    route: AppRoutes.artists,
   ),
 ];
+
+const _DrawerEntry _favouritesDrawerEntry = _DrawerEntry(
+  label: 'Favourites',
+  icon: Icons.star_outline,
+  route: AppRoutes.favourites,
+);
 
 const List<_DrawerEntry> _toolEntries = [
   _DrawerEntry(
@@ -110,14 +111,14 @@ const List<_DrawerEntry> _toolEntries = [
     route: AppRoutes.chordDiagrams,
   ),
   _DrawerEntry(
-    label: 'Feedback',
-    icon: Icons.forum_outlined,
-    route: AppRoutes.feedback,
-  ),
-  _DrawerEntry(
     label: 'Settings',
     icon: Icons.settings_outlined,
     route: AppRoutes.settings,
+  ),
+  _DrawerEntry(
+    label: 'Feedback',
+    icon: Icons.forum_outlined,
+    route: AppRoutes.feedback,
   ),
 ];
 
@@ -187,22 +188,26 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
           break;
         case HomeScreenPreference.songSearch:
           _onSelectTab(1);
-        case HomeScreenPreference.songTree:
-          _onSelectTab(2);
-        case HomeScreenPreference.latestSongs:
-          _onSelectTab(3);
         case HomeScreenPreference.customSongs:
-          _onSelectTab(4);
+          _onSelectTab(2);
         case HomeScreenPreference.playlists:
-          unawaited(context.push(AppRoutes.playlists));
-        case HomeScreenPreference.favourites:
-          unawaited(context.push(AppRoutes.favourites));
+          _onSelectTab(3);
         case HomeScreenPreference.history:
-          unawaited(context.push(AppRoutes.history));
+          _onSelectTab(4);
+        case HomeScreenPreference.songTree:
+          unawaited(context.push(AppRoutes.artists));
+        case HomeScreenPreference.latestSongs:
+          unawaited(context.push(AppRoutes.latest));
+        case HomeScreenPreference.favourites:
+          _onSelectTab(3);
+          unawaited(context.push(AppRoutes.favourites));
         case HomeScreenPreference.lastSong:
-          if (library.history.isNotEmpty) {
+          final lastSong = library.history
+              .where((h) => !h.isArtist)
+              .firstOrNull;
+          if (lastSong != null) {
             unawaited(
-              context.push(songPreviewPath(library.history.first.songRef)),
+              context.push(songPreviewPath(lastSong.songRef)),
             );
           }
       }
@@ -215,9 +220,6 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
       index,
       initialLocation: alreadyOnTab,
     );
-    if (index == 2 && alreadyOnTab) {
-      ref.read(selectedArtistProvider.notifier).clear();
-    }
     if (index == 1 && alreadyOnTab) {
       ref.read(searchFocusRequestProvider.notifier).requestFocus();
     } else if (index != 1) {
@@ -290,9 +292,9 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     return switch (index) {
       0 => s.tabTop,
       1 => s.tabSearch,
-      2 => s.tabArtists,
-      3 => s.tabLatest,
-      4 => s.tabMySongs,
+      2 => s.tabMySongs,
+      3 => s.tabPlaylists,
+      4 => s.tabHistory,
       _ => _primaryTabs[index].label,
     };
   }
@@ -320,10 +322,9 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= kWideLayoutBreakpoint;
     final currentTabLabel = _tabLabel(s, navigationShell.currentIndex);
-    final showLangFilter =
-        navigationShell.currentIndex == 0 ||
-        navigationShell.currentIndex == 2 ||
-        navigationShell.currentIndex == 3;
+    final showLangFilter = navigationShell.currentIndex == 0;
+    final showClearHistory =
+        navigationShell.currentIndex == 4 && library.history.isNotEmpty;
     final excludedCount = library.excludedLanguages.length;
     final cast = ref.watch(castControllerProvider);
     final unreadFeedback = ref.watch(unreadFeedbackCountProvider);
@@ -459,11 +460,6 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
           return;
         }
         if (navigationShell.currentIndex == 2 &&
-            ref.read(selectedArtistProvider) != null) {
-          ref.read(selectedArtistProvider.notifier).clear();
-          return;
-        }
-        if (navigationShell.currentIndex == 4 &&
             (ref.read(customSongsBackHandlerProvider)?.call() ?? false)) {
           return;
         }
@@ -512,6 +508,13 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                     onPressed: () =>
                         unawaited(showLanguageFilterSheet(context, ref)),
                   ),
+                if (showClearHistory)
+                  IconButton(
+                    tooltip: s.t('Clear history', 'Wyczyść historię'),
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    onPressed: () =>
+                        unawaited(confirmClearHistoryDialog(context, ref)),
+                  ),
                 IconButton(
                   tooltip: s.tooltipRandomSong,
                   icon: const Icon(Icons.shuffle),
@@ -553,24 +556,40 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                                   ),
                                   const SizedBox(height: 6),
                                   IconButton(
-                                    tooltip: s.drawerPlaylists,
+                                    tooltip: s.tabLatest,
                                     icon: const Icon(
-                                      Icons.queue_music_outlined,
+                                      Icons.new_releases_outlined,
                                     ),
                                     onPressed: () =>
-                                        unawaited(context.push(AppRoutes.playlists)),
+                                        unawaited(context.push(AppRoutes.latest)),
+                                  ),
+                                  IconButton(
+                                    tooltip: s.tabArtists,
+                                    icon: const Icon(Icons.people_outline),
+                                    onPressed: () {
+                                      ref
+                                          .read(selectedArtistProvider.notifier)
+                                          .clear();
+                                      unawaited(
+                                        context.push(AppRoutes.artists),
+                                      );
+                                    },
                                   ),
                                   IconButton(
                                     tooltip: s.drawerFavourites,
                                     icon: const Icon(Icons.star_outline),
-                                    onPressed: () =>
-                                        unawaited(context.push(AppRoutes.favourites)),
+                                    onPressed: () {
+                                      _onSelectTab(3);
+                                      unawaited(
+                                        context.push(AppRoutes.favourites),
+                                      );
+                                    },
                                   ),
                                   IconButton(
-                                    tooltip: s.drawerHistory,
-                                    icon: const Icon(Icons.history),
+                                    tooltip: s.drawerSettings,
+                                    icon: const Icon(Icons.settings_outlined),
                                     onPressed: () =>
-                                        unawaited(context.push(AppRoutes.history)),
+                                        unawaited(context.push(AppRoutes.settings)),
                                   ),
                                   IconButton(
                                     tooltip: s.drawerFeedback,
@@ -580,12 +599,6 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                                     ),
                                     onPressed: () =>
                                         unawaited(context.push(AppRoutes.feedback)),
-                                  ),
-                                  IconButton(
-                                    tooltip: s.drawerSettings,
-                                    icon: const Icon(Icons.settings_outlined),
-                                    onPressed: () =>
-                                        unawaited(context.push(AppRoutes.settings)),
                                   ),
                                 ],
                               ),
@@ -629,22 +642,24 @@ class SongbookDrawer extends ConsumerWidget {
       return switch (index) {
         0 => s.tabTop,
         1 => s.tabSearch,
-        2 => s.tabArtists,
-        3 => s.tabLatest,
-        4 => s.tabMySongs,
+        2 => s.tabMySongs,
+        3 => s.tabPlaylists,
+        4 => s.tabHistory,
         _ => _primaryTabs[index].label,
       };
     }
 
     String drawerLabel(String route, String fallback) {
       return switch (route) {
+        AppRoutes.latest => s.tabLatest,
+        AppRoutes.artists => s.tabArtists,
         AppRoutes.playlists => s.drawerPlaylists,
         AppRoutes.favourites => s.drawerFavourites,
         AppRoutes.history => s.drawerHistory,
         AppRoutes.cast => s.drawerSongCast,
         AppRoutes.chordDiagrams => s.drawerChordDiagrams,
-        AppRoutes.feedback => s.drawerFeedback,
         AppRoutes.settings => s.drawerSettings,
+        AppRoutes.feedback => s.drawerFeedback,
         AppRoutes.admin => s.drawerAdmin,
         _ => fallback,
       };
@@ -694,7 +709,11 @@ class SongbookDrawer extends ConsumerWidget {
       );
     }
 
-    Widget buildTile(_DrawerEntry entry, {int badgeCount = 0}) {
+    Widget buildTile(
+      _DrawerEntry entry, {
+      int badgeCount = 0,
+      VoidCallback? onTapOverride,
+    }) {
       final selected = location == entry.route;
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
@@ -715,7 +734,14 @@ class SongbookDrawer extends ConsumerWidget {
           selected: selected,
           onTap: () {
             Scaffold.maybeOf(context)?.closeDrawer();
+            if (onTapOverride != null) {
+              onTapOverride();
+              return;
+            }
             if (!selected) {
+              if (entry.route == AppRoutes.artists) {
+                ref.read(selectedArtistProvider.notifier).clear();
+              }
               unawaited(context.push(entry.route));
             }
           },
@@ -798,11 +824,28 @@ class SongbookDrawer extends ConsumerWidget {
               ),
             ),
           ),
-          buildSectionHeader(s.drawerSectionSongs),
-          for (var i = 0; i < _primaryTabs.length; i++) buildTabTile(i),
+          buildSectionHeader(s.drawerSectionBrowse),
+          buildTabTile(0), // Top
+          buildTabTile(1), // Search
+          for (final entry in _browseSecondaryEntries) buildTile(entry), // Latest, Artists
           const Divider(height: 8),
           buildSectionHeader(s.drawerSectionLibrary),
-          for (final entry in _libraryEntries) buildTile(entry),
+          buildTabTile(2), // My Songs
+          buildTabTile(3), // Playlists
+          buildTile(
+            _favouritesDrawerEntry,
+            onTapOverride: () {
+              if (onSelectTab != null) {
+                onSelectTab!(3);
+              } else {
+                context.go(AppRoutes.playlists);
+              }
+              if (location != AppRoutes.favourites) {
+                unawaited(context.push(AppRoutes.favourites));
+              }
+            },
+          ),
+          buildTabTile(4), // History
           const Divider(height: 8),
           buildSectionHeader(s.drawerSectionTools),
           for (final entry in _toolEntries)

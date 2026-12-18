@@ -217,11 +217,18 @@ class PortableBackupService {
     ];
     final historyByKey = <String, HistoryEntry>{};
     for (final entry in snapshot.history) {
+      if (entry.isArtist) {
+        final prev = historyByKey[entry.storageKey];
+        if (prev == null || entry.timestampMs > prev.timestampMs) {
+          historyByKey[entry.storageKey] = entry;
+        }
+        continue;
+      }
       final m = remapRef(entry.songRef);
       final next = HistoryEntry(songRef: m, timestampMs: entry.timestampMs);
-      final prev = historyByKey[m.storageKey];
+      final prev = historyByKey[next.storageKey];
       if (prev == null || next.timestampMs > prev.timestampMs) {
-        historyByKey[m.storageKey] = next;
+        historyByKey[next.storageKey] = next;
       }
     }
     final tweaksByKey = <String, SongTweak>{};
@@ -473,12 +480,12 @@ class PortableBackupService {
     }
 
     final historyByKey = <String, HistoryEntry>{
-      for (final h in existing.history) h.songRef.storageKey: h,
+      for (final h in existing.history) h.storageKey: h,
     };
     for (final h in incoming.history) {
-      final current = historyByKey[h.songRef.storageKey];
+      final current = historyByKey[h.storageKey];
       if (current == null || h.timestampMs > current.timestampMs) {
-        historyByKey[h.songRef.storageKey] = h;
+        historyByKey[h.storageKey] = h;
       }
     }
     final mergedHistory = historyByKey.values.toList()

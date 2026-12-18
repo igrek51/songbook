@@ -469,6 +469,21 @@ class LibraryController extends Notifier<LibraryState> {
     state = state.copyWith(history: updated);
   }
 
+  Future<void> recordArtistOpen(String artistName) async {
+    final clean = artistName.trim();
+    if (clean.isEmpty) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    await ref.read(userDataStoreProvider).recordArtistOpen(clean, nowMs);
+    final updated = await ref.read(userDataStoreProvider).getHistory();
+    state = state.copyWith(history: updated);
+  }
+
+  Future<void> removeHistoryEntry(String storageKey) async {
+    await ref.read(userDataStoreProvider).removeHistoryEntry(storageKey);
+    final updated = await ref.read(userDataStoreProvider).getHistory();
+    state = state.copyWith(history: updated);
+  }
+
   Future<void> clearHistory() async {
     await ref.read(userDataStoreProvider).clearHistory();
     state = state.copyWith(history: const []);

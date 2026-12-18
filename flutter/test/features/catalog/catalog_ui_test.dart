@@ -246,7 +246,7 @@ void main() {
         findsOneWidget,
       );
 
-      // Tap matching Artist -> switches to Artists tab showing that artist's songs and hides keyboard.
+      // Tap matching Artist -> pushes ArtistsScreen showing that artist's songs, records History, and hides keyboard.
       await tester.tap(artistRow);
       await tester.pumpAndSettle();
       expect(
@@ -260,12 +260,36 @@ void main() {
       expect(find.text('Wish You Were Here'), findsOneWidget);
       expect(searchField.focusNode?.hasFocus, isFalse);
 
-      // Go back to all artists list.
+      // Go back to all artists list via the All artists action.
       await tester.tap(find.byTooltip('All artists'));
       await tester.pumpAndSettle();
       expect(find.text('The Beatles'), findsOneWidget);
 
-      // Switch to Search tab -> re-focuses automatically.
+      // Pop back to Search tab -> re-focuses or remains on Search cleanly.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Search'),
+        ),
+        findsOneWidget,
+      );
+
+      // Switch to History tab -> Pink Floyd appears as an Artist history entry.
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pink Floyd'), findsOneWidget);
+      expect(find.text('Artist · 1 song'), findsOneWidget);
+
+      // Tapping Pink Floyd in History re-opens Pink Floyd's songs directly.
+      await tester.tap(find.text('Pink Floyd'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      // Switch back to Search tab -> re-focuses automatically.
       await tester.tap(find.text('Search'));
       await tester.pumpAndSettle();
       expect(searchField.focusNode?.hasFocus, isTrue);
@@ -335,10 +359,52 @@ void main() {
     );
   });
 
-  testWidgets('Playlists screen handles unavailable songs and PlaylistFill toggles songs', (
+  testWidgets('Playlists screen pins non-deletable Favourites at top, handles unavailable songs, and PlaylistFill toggles songs', (
     tester,
   ) async {
     await _pumpCatalogApp(tester, initialLocation: AppRoutes.playlists);
+
+    // Automatic Favourites playlist is pinned above user playlists with no menu or drag handle.
+    final pinnedFav = find.byKey(
+      const ValueKey<String>('pinned-favourites-playlist'),
+    );
+    expect(pinnedFav, findsOneWidget);
+    expect(
+      find.descendant(of: pinnedFav, matching: find.text('Favourites')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: pinnedFav,
+        matching: find.textContaining('Automatic playlist'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: pinnedFav, matching: find.byType(PopupMenuButton<String>)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: pinnedFav, matching: find.byIcon(Icons.drag_handle)),
+      findsNothing,
+    );
+    expect(
+      tester.getTopLeft(pinnedFav).dy,
+      lessThan(tester.getTopLeft(find.text('Campfire Set')).dy),
+    );
+
+    // Tapping pinned Favourites opens FavouritesScreen.
+    await tester.tap(pinnedFav);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Favourites'),
+      ),
+      findsOneWidget,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     expect(find.text('Campfire Set'), findsOneWidget);
     await tester.tap(find.text('Campfire Set'));

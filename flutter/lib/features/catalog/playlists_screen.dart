@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,7 +14,9 @@ import 'library_controller.dart';
 import 'song_actions.dart';
 
 class PlaylistsScreen extends ConsumerWidget {
-  const PlaylistsScreen({super.key});
+  const PlaylistsScreen({super.key, this.embeddedInShell = false});
+
+  final bool embeddedInShell;
 
   Future<void> _confirmDeletePlaylist(
     BuildContext context,
@@ -55,23 +58,79 @@ class PlaylistsScreen extends ConsumerWidget {
     }
   }
 
+  Widget _buildPinnedFavouritesHeader(
+    BuildContext context,
+    WidgetRef ref,
+    AppStrings s,
+    LibraryState library,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final playableFavs = [
+      for (final favRef in library.favourites)
+        if (library.resolveRef(favRef) != null) library.resolveRef(favRef)!,
+    ];
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(
+          key: const ValueKey<String>('pinned-favourites-playlist'),
+          leading: Icon(Icons.star, color: colorScheme.primary),
+          title: Text(s.drawerFavourites),
+          subtitle: Text(
+            '${_formatSongCount(s, library.favourites.length)} · '
+            '${s.t('Automatic playlist', 'Automatyczna playlista')}',
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (playableFavs.isNotEmpty)
+                IconButton(
+                  tooltip: s.t('Shuffle favourites', 'Losuj z ulubionych'),
+                  icon: const Icon(Icons.shuffle),
+                  onPressed: () {
+                    final picked =
+                        playableFavs[math.Random().nextInt(
+                          playableFavs.length,
+                        )];
+                    unawaited(openSong(context, ref, picked.ref));
+                  },
+                ),
+              Icon(Icons.chevron_right, color: colorScheme.onSurfaceVariant),
+            ],
+          ),
+          onTap: () => unawaited(context.push(AppRoutes.favourites)),
+        ),
+        const Divider(height: 1),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final playlists = library.playlists;
+    final pinnedFavourites = _buildPinnedFavouritesHeader(
+      context,
+      ref,
+      s,
+      library,
+    );
 
     return Scaffold(
-      appBar: AppBar(
-        leading: context.canPop()
-            ? null
-            : IconButton(
-                tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
-                icon: const Icon(Icons.home_outlined),
-                onPressed: () => context.go(AppRoutes.top),
-              ),
-        title: Text(s.drawerPlaylists),
-      ),
+      appBar: embeddedInShell
+          ? null
+          : AppBar(
+              leading: context.canPop()
+                  ? null
+                  : IconButton(
+                      tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
+                      icon: const Icon(Icons.home_outlined),
+                      onPressed: () => context.go(AppRoutes.top),
+                    ),
+              title: Text(s.drawerPlaylists),
+            ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           final name = await showPlaylistNameDialog(
@@ -90,15 +149,24 @@ class PlaylistsScreen extends ConsumerWidget {
       body: library.isLoading
           ? const Center(child: CircularProgressIndicator())
           : playlists.isEmpty
-          ? EmptyStateView(
-              icon: Icons.queue_music_outlined,
-              title: s.t('No playlists yet', 'Brak playlist'),
-              subtitle: s.t(
-                'Group songs for rehearsals, gigs, or campfire sessions.',
-                'Grupuj piosenki na próby, koncerty lub ogniska.',
-              ),
+          ? Column(
+              children: [
+                pinnedFavourites,
+                Expanded(
+                  child: EmptyStateView(
+                    icon: Icons.queue_music_outlined,
+                    title: s.t('No custom playlists yet', 'Brak własnych playlist'),
+                    subtitle: s.t(
+                      'Group songs for rehearsals, gigs, or campfire sessions.',
+                      'Grupuj piosenki na próby, koncerty lub ogniska.',
+                    ),
+                  ),
+                ),
+              ],
             )
           : ReorderableListView.builder(
+              key: const PageStorageKey<String>('tab_playlists_list'),
+              header: pinnedFavourites,
               buildDefaultDragHandles: false,
               padding: const EdgeInsets.only(bottom: 88),
               itemCount: playlists.length,

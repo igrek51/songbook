@@ -136,16 +136,23 @@ void main() {
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
 
-    await tester.tap(find.text('Artists'));
+    await tester.tap(find.text('Playlists'));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: find.byType(AppBar), matching: find.text('Artists')),
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Playlists'),
+      ),
       findsOneWidget,
     );
     // Secondary quick-access buttons appear in NavigationRail trailing area.
     final rail = find.byType(NavigationRail);
     expect(
-      find.descendant(of: rail, matching: find.byTooltip('Playlists')),
+      find.descendant(of: rail, matching: find.byTooltip('Latest')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rail, matching: find.byTooltip('Artists')),
       findsOneWidget,
     );
     expect(
@@ -153,15 +160,11 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: rail, matching: find.byTooltip('History')),
+      find.descendant(of: rail, matching: find.byTooltip('Settings')),
       findsOneWidget,
     );
     expect(
       find.descendant(of: rail, matching: find.byTooltip('Feedback')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: rail, matching: find.byTooltip('Settings')),
       findsOneWidget,
     );
   });
@@ -230,7 +233,7 @@ void main() {
   });
 
   testWidgets(
-    'blue AppBar accent, drawer Songs tabs navigation, and Polish localization',
+    'blue AppBar accent, drawer Browse/Library/Tools sections, Favourites shortcut, and Polish localization',
     (tester) async {
       await pumpApp(tester);
 
@@ -253,7 +256,24 @@ void main() {
       expect(find.byIcon(Icons.music_note_outlined), findsWidgets);
       expect(find.byType(CircleAvatar), findsNothing);
 
-      // Open drawer and verify Songs section lists all 5 primary tabs and grid icon.
+      // Verify 5 primary bottom tabs: Top, Search, My Songs, Playlists, History.
+      final navBar = find.byType(NavigationBar);
+      for (final label in ['Top', 'Search', 'My Songs', 'Playlists', 'History']) {
+        expect(
+          find.descendant(of: navBar, matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.descendant(of: navBar, matching: find.text('Artists')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: navBar, matching: find.text('Latest')),
+        findsNothing,
+      );
+
+      // Open drawer and verify Browse / Library / Tools sections and Feedback last.
       await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
 
@@ -263,7 +283,7 @@ void main() {
         matching: find.byType(Scrollable),
       );
       expect(
-        find.descendant(of: drawerFinder, matching: find.text('Songs')),
+        find.descendant(of: drawerFinder, matching: find.text('Browse')),
         findsOneWidget,
       );
       expect(
@@ -271,15 +291,70 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.descendant(of: drawerFinder, matching: find.text('Latest')),
+        findsOneWidget,
+      );
+      expect(
         find.descendant(of: drawerFinder, matching: find.text('Artists')),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: drawerFinder, matching: find.text('My Songs')),
+        find.descendant(of: drawerFinder, matching: find.text('Library')),
         findsOneWidget,
       );
 
-      // Tap Artists from inside the drawer -> switches tab cleanly and shows person icon.
+      // Scroll to bottom of Tools section to verify Chord Diagrams grid icon & Feedback after Settings.
+      await tester.scrollUntilVisible(
+        find.descendant(of: drawerFinder, matching: find.text('Feedback')),
+        200,
+        scrollable: drawerScroll,
+      );
+      expect(
+        find.descendant(of: drawerFinder, matching: find.byIcon(Icons.grid_on)),
+        findsOneWidget,
+      );
+      final settingsY = tester
+          .getTopLeft(
+            find.descendant(of: drawerFinder, matching: find.text('Settings')),
+          )
+          .dy;
+      final feedbackY = tester
+          .getTopLeft(
+            find.descendant(of: drawerFinder, matching: find.text('Feedback')),
+          )
+          .dy;
+      expect(feedbackY, greaterThan(settingsY));
+
+      // Tap Favourites from Drawer -> opens Favourites on top of Playlists tab.
+      await tester.scrollUntilVisible(
+        find.descendant(of: drawerFinder, matching: find.text('Favourites')),
+        -200,
+        scrollable: drawerScroll,
+      );
+      await tester.tap(
+        find.descendant(of: drawerFinder, matching: find.text('Favourites')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Favourites'),
+        ),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Playlists'),
+        ),
+        findsOneWidget,
+      );
+
+      // Tap Artists from inside the drawer -> pushes ArtistsScreen with person icons.
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(of: drawerFinder, matching: find.text('Artists')),
       );
@@ -292,19 +367,12 @@ void main() {
         findsOneWidget,
       );
       expect(find.byIcon(Icons.person_outline), findsWidgets);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
 
       // Switch app language to Polish in Settings and verify full PL rendering.
       await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.descendant(of: drawerFinder, matching: find.byIcon(Icons.grid_on)),
-        200,
-        scrollable: drawerScroll,
-      );
-      expect(
-        find.descendant(of: drawerFinder, matching: find.byIcon(Icons.grid_on)),
-        findsOneWidget,
-      );
       await tester.scrollUntilVisible(
         find.descendant(of: drawerFinder, matching: find.text('Settings')),
         200,
@@ -336,14 +404,14 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(AppBar),
-          matching: find.text('Artyści'),
+          matching: find.text('Playlisty'),
         ),
         findsOneWidget,
       );
       await tester.tap(find.byIcon(Icons.menu));
       await tester.pumpAndSettle();
       expect(
-        find.descendant(of: drawerFinder, matching: find.text('Piosenki')),
+        find.descendant(of: drawerFinder, matching: find.text('Przeglądaj')),
         findsOneWidget,
       );
       expect(
@@ -358,6 +426,11 @@ void main() {
       expect(
         find.descendant(of: drawerFinder, matching: find.text('Narzędzia')),
         findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.descendant(of: drawerFinder, matching: find.text('Własne')),
+        -200,
+        scrollable: drawerScroll,
       );
       expect(
         find.descendant(of: drawerFinder, matching: find.text('Własne')),
@@ -440,12 +513,12 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.tap(find.text('Artists'));
+      await tester.tap(find.text('History'));
       await tester.pumpAndSettle();
       expect(
         find.descendant(
           of: find.byType(AppBar),
-          matching: find.text('Artists'),
+          matching: find.text('History'),
         ),
         findsOneWidget,
       );

@@ -156,6 +156,41 @@ void main() {
       expect(history.last.songRef.songId, 'song-10');
     });
 
+    test('history records and deduplicates songs and artists keeping newest visit', () async {
+      const songA = SongRef(songId: 'song-a', isCustom: false);
+      await userStore.recordSongOpen(songA, 1000);
+      await userStore.recordArtistOpen('Pink Floyd', 2000);
+      await userStore.recordSongOpen(songA, 3000);
+      await userStore.recordArtistOpen('pink floyd', 4000);
+      await userStore.recordArtistOpen('The Beatles', 3500);
+
+      final history = await userStore.getHistory();
+      expect(history.length, 3);
+      expect(history[0].isArtist, isTrue);
+      expect(history[0].artistName, 'pink floyd');
+      expect(history[0].timestampMs, 4000);
+      expect(history[1].isArtist, isTrue);
+      expect(history[1].artistName, 'The Beatles');
+      expect(history[1].timestampMs, 3500);
+      expect(history[2].isArtist, isFalse);
+      expect(history[2].songRef, songA);
+      expect(history[2].timestampMs, 3000);
+
+      // JSON round-trip and snapshot import preserve and deduplicate artist entries.
+      final jsonRoundTrip = HistoryEntry.fromJson(history[0].toJson());
+      expect(jsonRoundTrip, history[0]);
+      final exported = await userStore.exportSnapshot();
+      await userStore.clearHistory();
+      await userStore.importSnapshot(exported, replace: true);
+      final reloaded = await userStore.getHistory();
+      expect(reloaded, history);
+
+      await userStore.removeHistoryEntry(history[1].storageKey);
+      final afterRemove = await userStore.getHistory();
+      expect(afterRemove.length, 2);
+      expect(afterRemove.any((e) => e.artistName == 'The Beatles'), isFalse);
+    });
+
     test('settings recovers from backup slot if primary slot is corrupted', () async {
       final original = AppSettings(
         appLanguage: 'pl',

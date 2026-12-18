@@ -462,7 +462,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Drawer), findsOneWidget);
       expect(
-        find.descendant(of: find.byType(Drawer), matching: find.text('Songs')),
+        find.descendant(of: find.byType(Drawer), matching: find.text('Browse')),
         findsOneWidget,
       );
     },

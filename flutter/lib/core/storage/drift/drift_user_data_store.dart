@@ -176,15 +176,42 @@ class DriftUserDataStore implements UserDataStore {
     )..orderBy([(t) => OrderingTerm.desc(t.timestampMs)])).get();
     return [
       for (final row in rows)
-        HistoryEntry(
-          songRef: SongRef(
-            songId: row.songId,
-            isCustom: row.isCustom,
-            legacyPublicId: row.legacyPublicId,
+        if (row.storageKey.startsWith('artist:'))
+          HistoryEntry.artist(
+            artistName: row.songId,
+            timestampMs: row.timestampMs,
+          )
+        else
+          HistoryEntry(
+            songRef: SongRef(
+              songId: row.songId,
+              isCustom: row.isCustom,
+              legacyPublicId: row.legacyPublicId,
+            ),
+            timestampMs: row.timestampMs,
           ),
-          timestampMs: row.timestampMs,
-        ),
     ];
+  }
+
+  Future<void> _trimHistoryOverflow(int maxEntries) async {
+    final all = await (_db.select(
+      _db.historyTable,
+    )..orderBy([(t) => OrderingTerm.desc(t.timestampMs)])).get();
+    if (all.length > maxEntries) {
+      final overflowKeys = all
+          .skip(maxEntries)
+          .map((e) => e.storageKey)
+          .toList(growable: false);
+      const chunkSize = 500;
+      for (var i = 0; i < overflowKeys.length; i += chunkSize) {
+        final end = (i + chunkSize < overflowKeys.length)
+            ? i + chunkSize
+            : overflowKeys.length;
+        await (_db.delete(
+          _db.historyTable,
+        )..where((t) => t.storageKey.isIn(overflowKeys.sublist(i, end)))).go();
+      }
+    }
   }
 
   @override
@@ -205,25 +232,43 @@ class DriftUserDataStore implements UserDataStore {
               timestampMs: timestampMs,
             ),
           );
-      final all = await (_db.select(
-        _db.historyTable,
-      )..orderBy([(t) => OrderingTerm.desc(t.timestampMs)])).get();
-      if (all.length > maxEntries) {
-        final overflowKeys = all
-            .skip(maxEntries)
-            .map((e) => e.storageKey)
-            .toList(growable: false);
-        const chunkSize = 500;
-        for (var i = 0; i < overflowKeys.length; i += chunkSize) {
-          final end = (i + chunkSize < overflowKeys.length)
-              ? i + chunkSize
-              : overflowKeys.length;
-          await (_db.delete(
-            _db.historyTable,
-          )..where((t) => t.storageKey.isIn(overflowKeys.sublist(i, end)))).go();
-        }
-      }
+      await _trimHistoryOverflow(maxEntries);
     });
+  }
+
+  @override
+  Future<void> recordArtistOpen(
+    String artistName,
+    int timestampMs, {
+    int maxEntries = 50,
+  }) async {
+    final clean = artistName.trim();
+    if (clean.isEmpty) return;
+    final entry = HistoryEntry.artist(
+      artistName: clean,
+      timestampMs: timestampMs,
+    );
+    await _db.transaction(() async {
+      await _db
+          .into(_db.historyTable)
+          .insertOnConflictUpdate(
+            HistoryTableCompanion.insert(
+              storageKey: entry.storageKey,
+              songId: clean,
+              isCustom: false,
+              legacyPublicId: const Value(null),
+              timestampMs: timestampMs,
+            ),
+          );
+      await _trimHistoryOverflow(maxEntries);
+    });
+  }
+
+  @override
+  Future<void> removeHistoryEntry(String storageKey) async {
+    await (_db.delete(
+      _db.historyTable,
+    )..where((t) => t.storageKey.equals(storageKey))).go();
   }
 
   @override
@@ -472,16 +517,27 @@ class DriftUserDataStore implements UserDataStore {
       }
 
       if (snapshot.history.isNotEmpty) {
-        final cappedHistory = List<HistoryEntry>.of(snapshot.history)
+        final dedupedHistory = <String, HistoryEntry>{};
+        for (final entry in snapshot.history) {
+          final prev = dedupedHistory[entry.storageKey];
+          if (prev == null || entry.timestampMs > prev.timestampMs) {
+            dedupedHistory[entry.storageKey] = entry;
+          }
+        }
+        final cappedHistory = dedupedHistory.values.toList()
           ..sort((a, b) => b.timestampMs.compareTo(a.timestampMs));
         await _db.batch((batch) {
           batch.insertAllOnConflictUpdate(_db.historyTable, [
             for (final entry in cappedHistory.take(50))
               HistoryTableCompanion.insert(
-                storageKey: entry.songRef.storageKey,
-                songId: entry.songRef.songId,
-                isCustom: entry.songRef.isCustom,
-                legacyPublicId: Value(entry.songRef.legacyPublicId),
+                storageKey: entry.storageKey,
+                songId: entry.isArtist
+                    ? entry.artistName!.trim()
+                    : entry.songRef.songId,
+                isCustom: entry.isArtist ? false : entry.songRef.isCustom,
+                legacyPublicId: Value(
+                  entry.isArtist ? null : entry.songRef.legacyPublicId,
+                ),
                 timestampMs: entry.timestampMs,
               ),
           ]);
@@ -599,15 +655,20 @@ class DriftUserDataStore implements UserDataStore {
       var historyChanged = false;
       final historyByKey = <String, HistoryEntry>{};
       for (final entry in history) {
-        final mapped = remapRef(entry.songRef);
-        if (mapped != entry.songRef) historyChanged = true;
-        final candidate = HistoryEntry(
-          songRef: mapped,
-          timestampMs: entry.timestampMs,
-        );
-        final existing = historyByKey[mapped.storageKey];
+        final HistoryEntry candidate;
+        if (entry.isArtist) {
+          candidate = entry;
+        } else {
+          final mapped = remapRef(entry.songRef);
+          if (mapped != entry.songRef) historyChanged = true;
+          candidate = HistoryEntry(
+            songRef: mapped,
+            timestampMs: entry.timestampMs,
+          );
+        }
+        final existing = historyByKey[candidate.storageKey];
         if (existing == null || candidate.timestampMs > existing.timestampMs) {
-          historyByKey[mapped.storageKey] = candidate;
+          historyByKey[candidate.storageKey] = candidate;
         }
       }
       if (historyChanged) {
@@ -616,10 +677,14 @@ class DriftUserDataStore implements UserDataStore {
           batch.insertAllOnConflictUpdate(_db.historyTable, [
             for (final entry in historyByKey.values)
               HistoryTableCompanion.insert(
-                storageKey: entry.songRef.storageKey,
-                songId: entry.songRef.songId,
-                isCustom: entry.songRef.isCustom,
-                legacyPublicId: Value(entry.songRef.legacyPublicId),
+                storageKey: entry.storageKey,
+                songId: entry.isArtist
+                    ? entry.artistName!.trim()
+                    : entry.songRef.songId,
+                isCustom: entry.isArtist ? false : entry.songRef.isCustom,
+                legacyPublicId: Value(
+                  entry.isArtist ? null : entry.songRef.legacyPublicId,
+                ),
                 timestampMs: entry.timestampMs,
               ),
           ]);

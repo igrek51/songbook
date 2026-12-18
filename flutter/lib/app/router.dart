@@ -94,22 +94,6 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: AppRoutes.artists,
-                builder: (context, state) => const ArtistsScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: AppRoutes.latest,
-                builder: (context, state) => const LatestSongsScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
                 path: AppRoutes.customSongs,
                 builder: (context, state) => CustomSongsScreen(
                   initialCrossTrackSessionId:
@@ -118,19 +102,37 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
               ),
             ],
           ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.playlists,
+                builder: (context, state) =>
+                    const PlaylistsScreen(embeddedInShell: true),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.history,
+                builder: (context, state) =>
+                    const OpenHistoryScreen(embeddedInShell: true),
+              ),
+            ],
+          ),
         ],
       ),
       GoRoute(
-        path: AppRoutes.playlists,
-        builder: (context, state) => const PlaylistsScreen(),
+        path: AppRoutes.latest,
+        builder: (context, state) => const LatestSongsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.artists,
+        builder: (context, state) => const ArtistsScreen(),
       ),
       GoRoute(
         path: AppRoutes.favourites,
         builder: (context, state) => const FavouritesScreen(),
-      ),
-      GoRoute(
-        path: AppRoutes.history,
-        builder: (context, state) => const OpenHistoryScreen(),
       ),
       GoRoute(
         path: AppRoutes.cast,

@@ -80,7 +80,10 @@ class AppStrings {
   String get tabArtists => _t('Artists', 'Artyści');
   String get tabLatest => _t('Latest', 'Najnowsze');
   String get tabMySongs => _t('My Songs', 'Własne');
+  String get tabPlaylists => _t('Playlists', 'Playlisty');
+  String get tabHistory => _t('History', 'Historia');
 
+  String get drawerSectionBrowse => _t('Browse', 'Przeglądaj');
   String get drawerSectionSongs => _t('Songs', 'Piosenki');
   String get drawerSectionLibrary => _t('Library', 'Biblioteka');
   String get drawerSectionTools => _t('Tools', 'Narzędzia');

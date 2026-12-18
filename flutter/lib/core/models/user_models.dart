@@ -460,35 +460,55 @@ class Playlist {
 
 @immutable
 class HistoryEntry {
-  const HistoryEntry({required this.songRef, required this.timestampMs});
+  const HistoryEntry({
+    required this.songRef,
+    required this.timestampMs,
+    this.artistName,
+  });
+
+  const HistoryEntry.artist({
+    required String this.artistName,
+    required this.timestampMs,
+  }) : songRef = const SongRef(songId: '', isCustom: false);
 
   final SongRef songRef;
+  final String? artistName;
   final int timestampMs;
 
+  bool get isArtist => artistName != null && artistName!.trim().isNotEmpty;
+
+  String get storageKey =>
+      isArtist ? 'artist:${artistName!.trim().toLowerCase()}' : songRef.storageKey;
+
   factory HistoryEntry.fromJson(Map<String, Object?> json) {
+    final rawArtist = (json['artist_name'] as String?)?.trim();
+    final ts = (json['timestamp_ms'] as num?)?.toInt() ?? 0;
+    if (rawArtist != null && rawArtist.isNotEmpty) {
+      return HistoryEntry.artist(artistName: rawArtist, timestampMs: ts);
+    }
     final refMap = json['song_ref'];
     return HistoryEntry(
       songRef: refMap is Map
           ? SongRef.fromJson(refMap.map((k, v) => MapEntry(k.toString(), v)))
           : const SongRef(songId: '', isCustom: false),
-      timestampMs: (json['timestamp_ms'] as num?)?.toInt() ?? 0,
+      timestampMs: ts,
     );
   }
 
-  Map<String, Object?> toJson() => {
-    'song_ref': songRef.toJson(),
-    'timestamp_ms': timestampMs,
-  };
+  Map<String, Object?> toJson() => isArtist
+      ? {'artist_name': artistName!.trim(), 'timestamp_ms': timestampMs}
+      : {'song_ref': songRef.toJson(), 'timestamp_ms': timestampMs};
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is HistoryEntry &&
           songRef == other.songRef &&
+          artistName == other.artistName &&
           timestampMs == other.timestampMs;
 
   @override
-  int get hashCode => Object.hash(songRef, timestampMs);
+  int get hashCode => Object.hash(songRef, artistName, timestampMs);
 }
 
 @immutable
