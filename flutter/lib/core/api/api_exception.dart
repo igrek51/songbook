@@ -39,13 +39,18 @@ class ApiException implements Exception {
     final data = response?.data;
 
     if (data is Map) {
-      final serverMessage = data['error']?.toString();
+      final serverMessage =
+          _extractNonEmptyString(data['error']) ??
+          _extractNonEmptyString(data['detail']) ??
+          _extractNonEmptyString(data['message']);
       final serverType = data['type']?.toString();
       final serverCode = data['code']?.toString();
       return ApiException(
-        message: (serverMessage != null && serverMessage.isNotEmpty)
-            ? serverMessage
-            : (error.message ?? 'API request failed ($statusCode)'),
+        message:
+            serverMessage ??
+            (statusCode != null
+                ? 'Server returned HTTP $statusCode'
+                : (error.message ?? 'API request failed')),
         statusCode: statusCode,
         code: serverCode ?? _defaultCodeForStatus(statusCode),
         errorType: serverType,
@@ -62,13 +67,23 @@ class ApiException implements Exception {
     return ApiException(
       message: isTransportFailure
           ? 'Network unavailable (${error.type.name})'
-          : (error.message ?? 'API request failed'),
+          : (statusCode != null
+                ? 'Server returned HTTP $statusCode'
+                : (error.message ?? 'API request failed')),
       statusCode: statusCode,
       code: isTransportFailure
           ? 'network_error'
           : _defaultCodeForStatus(statusCode),
       cause: error,
     );
+  }
+
+  static String? _extractNonEmptyString(Object? value) {
+    if (value is String) {
+      final trimmed = value.trim();
+      if (trimmed.isNotEmpty) return trimmed;
+    }
+    return null;
   }
 
   static String _defaultCodeForStatus(int? statusCode) {

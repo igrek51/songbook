@@ -15,7 +15,7 @@ class FretboardDiagramWidget extends StatelessWidget {
     super.key,
     required this.voicing,
     required this.spec,
-    this.style = ChordDiagramStyle.vertical,
+    this.style = ChordDiagramStyle.horizontal,
     this.width,
     this.height,
   });

@@ -11,7 +11,7 @@ class AppSettings {
     this.pureBlackDarkTheme = false,
     this.chordsInstrument = ChordsInstrument.guitar,
     this.chordsDisplayStyle = ChordsDisplayStyle.chordsAbove,
-    this.chordDiagramStyle = ChordDiagramStyle.vertical,
+    this.chordDiagramStyle = ChordDiagramStyle.horizontal,
     this.fontFamily = FontFamilyPreference.sans,
     this.editorFontFamily = FontFamilyPreference.monospace,
     this.fontSize = 20.0,

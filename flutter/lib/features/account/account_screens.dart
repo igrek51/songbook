@@ -2228,6 +2228,38 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
 }
 
 String _formatAccountError(AppStrings s, Object error) {
+  if (error is ApiException) {
+    if (error.isNetworkError) {
+      return s.t(
+        'Unable to reach server. Check your internet connection.',
+        'Brak połączenia z serwerem. Sprawdź połączenie z internetem.',
+      );
+    }
+    if (error.isRateLimited) {
+      return s.t(
+        'Too many requests. Please wait a moment and try again.',
+        'Zbyt wiele zapytań. Poczekaj chwilę i spróbuj ponownie.',
+      );
+    }
+    final status = error.statusCode;
+    final msg = error.message.trim();
+    if (status != null && status >= 500) {
+      return s.t(
+        'Server returned an error (HTTP $status).',
+        'Serwer zwrócił błąd (HTTP $status).',
+      );
+    }
+    if (msg.isNotEmpty) {
+      return msg;
+    }
+    if (status != null) {
+      return s.t(
+        'Server returned an error (HTTP $status).',
+        'Serwer zwrócił błąd (HTTP $status).',
+      );
+    }
+    return s.t('Unexpected error occurred.', 'Wystąpił nieoczekiwany błąd.');
+  }
   if (error is DioException) {
     switch (error.type) {
       case DioExceptionType.connectionTimeout:

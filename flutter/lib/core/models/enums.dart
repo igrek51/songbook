@@ -95,7 +95,7 @@ enum ChordDiagramStyle {
     for (final value in values) {
       if (value.id == id) return value;
     }
-    return ChordDiagramStyle.vertical;
+    return ChordDiagramStyle.horizontal;
   }
 }
 

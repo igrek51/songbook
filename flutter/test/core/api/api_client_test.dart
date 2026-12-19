@@ -148,4 +148,41 @@ void main() {
       ),
     );
   });
+
+  test('extracts FastAPI detail and omits verbose Dio boilerplate on 404', () async {
+    final adapter = _FakeHttpAdapter((options) async {
+      if (options.path == '/missing-json') {
+        return _jsonResponse({'detail': 'Not Found'}, statusCode: 404);
+      }
+      return ResponseBody.fromString(
+        '<html>404</html>',
+        404,
+        headers: const {
+          Headers.contentTypeHeader: ['text/html'],
+        },
+      );
+    });
+    final dio = createSongbookDio(
+      identityService: identity,
+      httpClientAdapter: adapter,
+    );
+
+    await expectLater(
+      () => runApiRequest(() => dio.get<Object?>('/missing-json')),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 404)
+            .having((e) => e.message, 'message', 'Not Found'),
+      ),
+    );
+
+    await expectLater(
+      () => runApiRequest(() => dio.get<Object?>('/missing-html')),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 404)
+            .having((e) => e.message, 'message', 'Server returned HTTP 404'),
+      ),
+    );
+  });
 }

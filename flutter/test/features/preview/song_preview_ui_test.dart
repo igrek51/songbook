@@ -1176,6 +1176,16 @@ void main() {
       // Home button visible when cannot pop.
       expect(find.byTooltip('Back to Songbook'), findsOneWidget);
 
+      // Default diagram orientation is horizontal -> shows horizontal icon.
+      expect(find.byIcon(Icons.stay_current_landscape_outlined), findsOneWidget);
+      expect(find.byTooltip('Switch to vertical fretboard'), findsOneWidget);
+
+      // Tapping orientation button switches to vertical -> shows vertical icon.
+      await tester.tap(find.byTooltip('Switch to vertical fretboard'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.stay_current_portrait_outlined), findsOneWidget);
+      expect(find.byTooltip('Switch to horizontal fretboard'), findsOneWidget);
+
       // Constituent notes shown below default C chord diagram (C · E · G).
       expect(find.text('C · E · G'), findsOneWidget);
 
@@ -1191,10 +1201,29 @@ void main() {
       expect(find.widgetWithText(ChoiceChip, 'Cmaj7'), findsOneWidget);
 
       // Switch to Detector tab on wide layout -> no overflow, both Open all & Mute all visible.
+      // Orientation is currently vertical (toggled above) -> Detector renders vertical fretboard.
       await tester.tap(find.text('Detector'));
       await tester.pumpAndSettle();
       expect(find.text('Open all'), findsOneWidget);
       expect(find.text('Mute all'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('detector_fretboard_vertical')),
+        findsOneWidget,
+      );
+
+      // Toggle back to horizontal -> Detector switches to horizontal fretboard sharing the same setting.
+      await tester.tap(find.byTooltip('Switch to horizontal fretboard'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.stay_current_landscape_outlined), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('detector_fretboard_horizontal')),
+        findsOneWidget,
+      );
+
+      // Interactive fret tapping works in horizontal detector (C major -> lift fret 1 on B string -> Cmaj7).
+      await tester.tap(find.byKey(const ValueKey<String>('detector_cell_4_1')));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ActionChip, 'Cmaj7'), findsWidgets);
     },
   );
 

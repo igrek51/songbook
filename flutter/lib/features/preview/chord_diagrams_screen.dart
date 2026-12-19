@@ -313,7 +313,8 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                               'Przełącz na pionowy gryf',
                             ),
                       icon: Icon(
-                        settings.chordDiagramStyle == ChordDiagramStyle.vertical
+                        settings.chordDiagramStyle ==
+                                ChordDiagramStyle.horizontal
                             ? Icons.stay_current_landscape_outlined
                             : Icons.stay_current_portrait_outlined,
                       ),
@@ -487,77 +488,109 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
 /// Full-featured Chord Diagrams screen with two tabs:
 /// 1. Browse all chords by instrument, root note, and variant suffix
 /// 2. Interactive fretboard Chord Detector
-class ChordDiagramsScreen extends ConsumerWidget {
+class ChordDiagramsScreen extends ConsumerStatefulWidget {
   const ChordDiagramsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ChordDiagramsScreen> createState() =>
+      _ChordDiagramsScreenState();
+}
+
+class _ChordDiagramsScreenState extends ConsumerState<ChordDiagramsScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this)
+      ..addListener(_handleTabChange);
+  }
+
+  void _handleTabChange() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController
+      ..removeListener(_handleTabChange)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final settings = ref.watch(
       libraryControllerProvider.select((st) => st.settings),
     );
+    final showOrientationToggle =
+        _tabController.index == 1 ||
+        settings.chordsInstrument != ChordsInstrument.piano;
 
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          leading: Navigator.of(context).canPop()
-              ? null
-              : IconButton(
-                  tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
-                  icon: const Icon(Icons.home_outlined),
-                  onPressed: () => context.go(AppRoutes.top),
-                ),
-          title: Text(s.drawerChordDiagrams),
-          actions: [
-            if (settings.chordsInstrument != ChordsInstrument.piano)
-              IconButton(
-                tooltip:
-                    settings.chordDiagramStyle == ChordDiagramStyle.vertical
-                    ? s.t(
-                        'Switch to horizontal fretboard',
-                        'Przełącz na poziomy gryf',
-                      )
-                    : s.t(
-                        'Switch to vertical fretboard',
-                        'Przełącz na pionowy gryf',
-                      ),
-                icon: Icon(
+    return Scaffold(
+      appBar: AppBar(
+        leading: Navigator.of(context).canPop()
+            ? null
+            : IconButton(
+                tooltip: s.t('Back to Songbook', 'Wróć do Songbook'),
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go(AppRoutes.top),
+              ),
+        title: Text(s.drawerChordDiagrams),
+        actions: [
+          if (showOrientationToggle)
+            IconButton(
+              tooltip:
                   settings.chordDiagramStyle == ChordDiagramStyle.vertical
-                      ? Icons.stay_current_landscape_outlined
-                      : Icons.stay_current_portrait_outlined,
-                ),
-                onPressed: () {
-                  final nextStyle =
-                      settings.chordDiagramStyle == ChordDiagramStyle.vertical
-                      ? ChordDiagramStyle.horizontal
-                      : ChordDiagramStyle.vertical;
-                  unawaited(
-                    ref
-                        .read(libraryControllerProvider.notifier)
-                        .updateSettings(
-                          settings.copyWith(chordDiagramStyle: nextStyle),
-                        ),
-                  );
-                },
+                  ? s.t(
+                      'Switch to horizontal fretboard',
+                      'Przełącz na poziomy gryf',
+                    )
+                  : s.t(
+                      'Switch to vertical fretboard',
+                      'Przełącz na pionowy gryf',
+                    ),
+              icon: Icon(
+                settings.chordDiagramStyle == ChordDiagramStyle.horizontal
+                    ? Icons.stay_current_landscape_outlined
+                    : Icons.stay_current_portrait_outlined,
               ),
+              onPressed: () {
+                final nextStyle =
+                    settings.chordDiagramStyle == ChordDiagramStyle.vertical
+                    ? ChordDiagramStyle.horizontal
+                    : ChordDiagramStyle.vertical;
+                unawaited(
+                  ref
+                      .read(libraryControllerProvider.notifier)
+                      .updateSettings(
+                        settings.copyWith(chordDiagramStyle: nextStyle),
+                      ),
+                );
+              },
+            ),
+        ],
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: [
+            Tab(
+              icon: const Icon(Icons.grid_on),
+              text: s.t('Browse', 'Przeglądaj'),
+            ),
+            Tab(
+              icon: const Icon(Icons.touch_app_outlined),
+              text: s.t('Detector', 'Wykrywacz'),
+            ),
           ],
-          bottom: TabBar(
-            tabs: [
-              Tab(
-                icon: const Icon(Icons.grid_on),
-                text: s.t('Browse', 'Przeglądaj'),
-              ),
-              Tab(
-                icon: const Icon(Icons.touch_app_outlined),
-                text: s.t('Detector', 'Wykrywacz'),
-              ),
-            ],
-          ),
         ),
-        body: const TabBarView(
-          children: [_ChordBrowserTab(), _ChordDetectorTab()],
-        ),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: const [_ChordBrowserTab(), _ChordDetectorTab()],
       ),
     );
   }
@@ -1036,6 +1069,465 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
       ),
     );
 
+    final isHorizontal =
+        settings.chordDiagramStyle == ChordDiagramStyle.horizontal;
+
+    Widget buildVerticalFretboard() => Column(
+      key: const ValueKey<String>('detector_fretboard_vertical'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // String open/muted toggle row + out-of-window indicators
+        Row(
+          children: [
+            const SizedBox(width: 34),
+            for (var str = 0; str < spec.stringCount; str++)
+              Expanded(
+                child: Builder(
+                  builder: (context) {
+                    final fret = _frets[str];
+                    final isAboveWindow = fret > 0 && fret < _startFret;
+                    final isBelowWindow = fret > endFret;
+                    final indicatorText = fret < 0
+                        ? '×'
+                        : (fret == 0
+                              ? '○'
+                              : (isAboveWindow
+                                    ? '↑$fret'
+                                    : (isBelowWindow ? '$fret↓' : '$fret')));
+                    return Tooltip(
+                      message: isAboveWindow
+                          ? s.t(
+                              'Fretted at fret $fret (above visible frets)',
+                              'Próg $fret (powyżej widocznych progów)',
+                            )
+                          : (isBelowWindow
+                                ? s.t(
+                                    'Fretted at fret $fret (below visible frets)',
+                                    'Próg $fret (poniżej widocznych progów)',
+                                  )
+                                : s.t(
+                                    'Toggle open / muted',
+                                    'Przełącz pustą / wytłumioną strunę',
+                                  )),
+                      child: InkWell(
+                        key: ValueKey<String>('detector_string_open_$str'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => _toggleOpenMuted(str),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Column(
+                            children: [
+                              Text(
+                                indicatorText,
+                                style: TextStyle(
+                                  fontSize: (isAboveWindow || isBelowWindow)
+                                      ? 14
+                                      : 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: fret < 0
+                                      ? colorScheme.outline
+                                      : (fret > 0
+                                            ? dotColor
+                                            : colorScheme.onSurface),
+                                ),
+                              ),
+                              Text(
+                                spec.stringLabels[str],
+                                style: Theme.of(context).textTheme.labelSmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+        // Nut / top bar
+        Container(
+          margin: const EdgeInsets.only(left: 34),
+          height: _startFret == 1 ? 4 : 1.5,
+          color: colorScheme.onSurface,
+        ),
+        // Interactive fret rows with subtle inlays on frets 3, 5, 7, 9, 12
+        for (var row = 0; row < _visibleFrets; row++)
+          Builder(
+            builder: (context) {
+              final fretNum = _startFret + row;
+              final isSingleInlay = _singleInlayFrets.contains(fretNum);
+              final isDoubleInlay = fretNum == 12;
+              final inlayColor = colorScheme.outlineVariant.withValues(
+                alpha: 0.35,
+              );
+              return Container(
+                height: 52,
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: colorScheme.outlineVariant),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 34,
+                      child: Center(
+                        child: Text(
+                          '$fretNum',
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          if (isSingleInlay)
+                            IgnorePointer(
+                              child: Container(
+                                width: 11,
+                                height: 11,
+                                decoration: BoxDecoration(
+                                  color: inlayColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            )
+                          else if (isDoubleInlay)
+                            IgnorePointer(
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceEvenly,
+                                children: [
+                                  Container(
+                                    width: 11,
+                                    height: 11,
+                                    decoration: BoxDecoration(
+                                      color: inlayColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  Container(
+                                    width: 11,
+                                    height: 11,
+                                    decoration: BoxDecoration(
+                                      color: inlayColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          Row(
+                            children: [
+                              for (var str = 0; str < spec.stringCount; str++)
+                                Expanded(
+                                  child: InkWell(
+                                    key: ValueKey<String>(
+                                      'detector_cell_${str}_$fretNum',
+                                    ),
+                                    onTap: () => _toggleFret(str, fretNum),
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        Container(
+                                          width: 1.8,
+                                          color: colorScheme.outlineVariant,
+                                        ),
+                                        if (_frets[str] == fretNum)
+                                          Container(
+                                            width: 26,
+                                            height: 26,
+                                            decoration: BoxDecoration(
+                                              color: dotColor,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            alignment: Alignment.center,
+                                            child: Text(
+                                              '$fretNum',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
+    );
+
+    Widget buildHorizontalFretboard() {
+      const openColWidth = 56.0;
+      const rowHeight = 42.0;
+      final nutWidth = _startFret == 1 ? 4.0 : 1.5;
+      final totalHeight = spec.stringCount * rowHeight;
+      final inlayColor = colorScheme.outlineVariant.withValues(alpha: 0.35);
+
+      return Column(
+        key: const ValueKey<String>('detector_fretboard_horizontal'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Fret number header row
+          Row(
+            children: [
+              SizedBox(width: openColWidth + nutWidth),
+              for (var col = 0; col < _visibleFrets; col++)
+                Expanded(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        '${_startFret + col}',
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(color: colorScheme.onSurfaceVariant),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          SizedBox(
+            height: totalHeight,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Left column: string labels + open/muted toggles (highest string on top)
+                SizedBox(
+                  width: openColWidth,
+                  child: Column(
+                    children: [
+                      for (var row = 0; row < spec.stringCount; row++)
+                        SizedBox(
+                          height: rowHeight,
+                          child: Builder(
+                            builder: (context) {
+                              final str = spec.stringCount - 1 - row;
+                              final fret = _frets[str];
+                              final isLeftOfWindow =
+                                  fret > 0 && fret < _startFret;
+                              final isRightOfWindow = fret > endFret;
+                              final indicatorText = fret < 0
+                                  ? '×'
+                                  : (fret == 0
+                                        ? '○'
+                                        : (isLeftOfWindow
+                                              ? '←$fret'
+                                              : (isRightOfWindow
+                                                    ? '$fret→'
+                                                    : '$fret')));
+                              return Tooltip(
+                                message: isLeftOfWindow
+                                    ? s.t(
+                                        'Fretted at fret $fret (left of visible frets)',
+                                        'Próg $fret (na lewo od widocznych progów)',
+                                      )
+                                    : (isRightOfWindow
+                                          ? s.t(
+                                              'Fretted at fret $fret (right of visible frets)',
+                                              'Próg $fret (na prawo od widocznych progów)',
+                                            )
+                                          : s.t(
+                                              'Toggle open / muted',
+                                              'Przełącz pustą / wytłumioną strunę',
+                                            )),
+                                child: InkWell(
+                                  key: ValueKey<String>(
+                                    'detector_string_open_$str',
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () => _toggleOpenMuted(str),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        SizedBox(
+                                          width: 18,
+                                          child: Text(
+                                            spec.stringLabels[str],
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.labelSmall,
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: Text(
+                                            indicatorText,
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize:
+                                                  (isLeftOfWindow ||
+                                                      isRightOfWindow)
+                                                  ? 13
+                                                  : 16,
+                                              fontWeight: FontWeight.bold,
+                                              color: fret < 0
+                                                  ? colorScheme.outline
+                                                  : (fret > 0
+                                                        ? dotColor
+                                                        : colorScheme
+                                                              .onSurface),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                // Vertical nut / left bar
+                Container(
+                  width: nutWidth,
+                  color: colorScheme.onSurface,
+                ),
+                // Interactive fret columns with inlays on frets 3, 5, 7, 9, 12
+                for (var col = 0; col < _visibleFrets; col++)
+                  Expanded(
+                    child: Builder(
+                      builder: (context) {
+                        final fretNum = _startFret + col;
+                        final isSingleInlay = _singleInlayFrets.contains(
+                          fretNum,
+                        );
+                        final isDoubleInlay = fretNum == 12;
+                        return Container(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              right: BorderSide(
+                                color: colorScheme.outlineVariant,
+                              ),
+                            ),
+                          ),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              if (isSingleInlay)
+                                IgnorePointer(
+                                  child: Container(
+                                    width: 11,
+                                    height: 11,
+                                    decoration: BoxDecoration(
+                                      color: inlayColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                )
+                              else if (isDoubleInlay)
+                                IgnorePointer(
+                                  child: Column(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceEvenly,
+                                    children: [
+                                      Container(
+                                        width: 11,
+                                        height: 11,
+                                        decoration: BoxDecoration(
+                                          color: inlayColor,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      Container(
+                                        width: 11,
+                                        height: 11,
+                                        decoration: BoxDecoration(
+                                          color: inlayColor,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              Column(
+                                children: [
+                                  for (
+                                    var row = 0;
+                                    row < spec.stringCount;
+                                    row++
+                                  )
+                                    SizedBox(
+                                      height: rowHeight,
+                                      child: Builder(
+                                        builder: (context) {
+                                          final str =
+                                              spec.stringCount - 1 - row;
+                                          return InkWell(
+                                            key: ValueKey<String>(
+                                              'detector_cell_${str}_$fretNum',
+                                            ),
+                                            onTap: () =>
+                                                _toggleFret(str, fretNum),
+                                            child: Stack(
+                                              alignment: Alignment.center,
+                                              children: [
+                                                Container(
+                                                  height: 1.8,
+                                                  color: colorScheme
+                                                      .outlineVariant,
+                                                ),
+                                                if (_frets[str] == fretNum)
+                                                  Container(
+                                                    width: 26,
+                                                    height: 26,
+                                                    decoration: BoxDecoration(
+                                                      color: dotColor,
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                    alignment: Alignment.center,
+                                                    child: Text(
+                                                      '$fretNum',
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
     Widget buildFretboardSection() => ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 420),
       child: Column(
@@ -1077,198 +1569,10 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
             ],
           ),
           const SizedBox(height: 4),
-          // String open/muted toggle row + out-of-window indicators
-          Row(
-            children: [
-              const SizedBox(width: 34),
-              for (var str = 0; str < spec.stringCount; str++)
-                Expanded(
-                  child: Builder(
-                    builder: (context) {
-                      final fret = _frets[str];
-                      final isAboveWindow = fret > 0 && fret < _startFret;
-                      final isBelowWindow = fret > endFret;
-                      final indicatorText = fret < 0
-                          ? '×'
-                          : (fret == 0
-                                ? '○'
-                                : (isAboveWindow
-                                      ? '↑$fret'
-                                      : (isBelowWindow ? '$fret↓' : '$fret')));
-                      return Tooltip(
-                        message: isAboveWindow
-                            ? s.t(
-                                'Fretted at fret $fret (above visible frets)',
-                                'Próg $fret (powyżej widocznych progów)',
-                              )
-                            : (isBelowWindow
-                                  ? s.t(
-                                      'Fretted at fret $fret (below visible frets)',
-                                      'Próg $fret (poniżej widocznych progów)',
-                                    )
-                                  : s.t(
-                                      'Toggle open / muted',
-                                      'Przełącz pustą / wytłumioną strunę',
-                                    )),
-                        child: InkWell(
-                          key: ValueKey<String>('detector_string_open_$str'),
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => _toggleOpenMuted(str),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Column(
-                              children: [
-                                Text(
-                                  indicatorText,
-                                  style: TextStyle(
-                                    fontSize: (isAboveWindow || isBelowWindow)
-                                        ? 14
-                                        : 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: fret < 0
-                                        ? colorScheme.outline
-                                        : (fret > 0
-                                              ? dotColor
-                                              : colorScheme.onSurface),
-                                  ),
-                                ),
-                                Text(
-                                  spec.stringLabels[str],
-                                  style: Theme.of(context).textTheme.labelSmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-          // Nut / top bar
-          Container(
-            margin: const EdgeInsets.only(left: 34),
-            height: _startFret == 1 ? 4 : 1.5,
-            color: colorScheme.onSurface,
-          ),
-          // Interactive fret rows with subtle inlays on frets 3, 5, 7, 9, 12
-          for (var row = 0; row < _visibleFrets; row++)
-            Builder(
-              builder: (context) {
-                final fretNum = _startFret + row;
-                final isSingleInlay = _singleInlayFrets.contains(fretNum);
-                final isDoubleInlay = fretNum == 12;
-                final inlayColor = colorScheme.outlineVariant.withValues(
-                  alpha: 0.35,
-                );
-                return Container(
-                  height: 52,
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: colorScheme.outlineVariant),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 34,
-                        child: Center(
-                          child: Text(
-                            '$fretNum',
-                            style: Theme.of(context).textTheme.labelMedium
-                                ?.copyWith(color: colorScheme.onSurfaceVariant),
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            if (isSingleInlay)
-                              IgnorePointer(
-                                child: Container(
-                                  width: 11,
-                                  height: 11,
-                                  decoration: BoxDecoration(
-                                    color: inlayColor,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                              )
-                            else if (isDoubleInlay)
-                              IgnorePointer(
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceEvenly,
-                                  children: [
-                                    Container(
-                                      width: 11,
-                                      height: 11,
-                                      decoration: BoxDecoration(
-                                        color: inlayColor,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    Container(
-                                      width: 11,
-                                      height: 11,
-                                      decoration: BoxDecoration(
-                                        color: inlayColor,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            Row(
-                              children: [
-                                for (var str = 0; str < spec.stringCount; str++)
-                                  Expanded(
-                                    child: InkWell(
-                                      key: ValueKey<String>(
-                                        'detector_cell_${str}_$fretNum',
-                                      ),
-                                      onTap: () => _toggleFret(str, fretNum),
-                                      child: Stack(
-                                        alignment: Alignment.center,
-                                        children: [
-                                          Container(
-                                            width: 1.8,
-                                            color: colorScheme.outlineVariant,
-                                          ),
-                                          if (_frets[str] == fretNum)
-                                            Container(
-                                              width: 26,
-                                              height: 26,
-                                              decoration: BoxDecoration(
-                                                color: dotColor,
-                                                shape: BoxShape.circle,
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                '$fretNum',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
+          if (isHorizontal)
+            buildHorizontalFretboard()
+          else
+            buildVerticalFretboard(),
         ],
       ),
     );

@@ -202,11 +202,20 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   ),
   _SearchableSettingEntry(
     keyId: 'instrument',
-    title: 'Instrument & fretboard diagrams',
-    titlePl: 'Instrument i diagramy chwytów',
-    subtitle: 'Guitar, ukulele, mandolin, piano, vertical or horizontal',
-    subtitlePl: 'Gitara, ukulele, mandolina, pianino, pionowe lub poziome',
-    keywords: 'guitar ukulele mandolin piano diagrams orientation gitara pianino diagramy',
+    title: 'Instrument',
+    titlePl: 'Instrument',
+    subtitle: 'Guitar, ukulele, mandolin, or piano',
+    subtitlePl: 'Gitara, ukulele, mandolina lub pianino',
+    keywords: 'guitar ukulele mandolin piano instrument gitara pianino',
+    category: _SettingsCategory.chords,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'chord_diagram_orientation',
+    title: 'Chord diagram orientation',
+    titlePl: 'Orientacja diagramów chwytów',
+    subtitle: 'Horizontal or vertical fretboard in diagrams and detector',
+    subtitlePl: 'Poziomy lub pionowy gryf w diagramach i wykrywaczu',
+    keywords: 'chord diagram detector orientation horizontal vertical fretboard diagramy wykrywacz orientacja pozioma pionowa',
     category: _SettingsCategory.chords,
   ),
   _SearchableSettingEntry(
@@ -1149,29 +1158,32 @@ class _ChordsSettingsBody extends ConsumerWidget {
         const Divider(),
         wrap(
           'instrument',
+          ListTile(
+            title: Text(s.t('Instrument', 'Instrument')),
+            subtitle: Text(instrumentLabel(settings.chordsInstrument, s)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              final picked = await _showOptionPickerSheet<ChordsInstrument>(
+                context: context,
+                title: s.t('Instrument', 'Instrument'),
+                options: ChordsInstrument.values,
+                selected: settings.chordsInstrument,
+                labelBuilder: (inst) => instrumentLabel(inst, s),
+              );
+              if (picked != null) {
+                save(settings.copyWith(chordsInstrument: picked));
+              }
+            },
+          ),
+        ),
+        wrap(
+          'chord_diagram_orientation',
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
-                title: Text(s.t('Instrument', 'Instrument')),
-                subtitle: Text(instrumentLabel(settings.chordsInstrument, s)),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () async {
-                  final picked = await _showOptionPickerSheet<ChordsInstrument>(
-                    context: context,
-                    title: s.t('Instrument', 'Instrument'),
-                    options: ChordsInstrument.values,
-                    selected: settings.chordsInstrument,
-                    labelBuilder: (inst) => instrumentLabel(inst, s),
-                  );
-                  if (picked != null) {
-                    save(settings.copyWith(chordsInstrument: picked));
-                  }
-                },
-              ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
                 child: Text(
                   s.t(
                     'Chord diagram orientation',
@@ -1181,18 +1193,30 @@ class _ChordsSettingsBody extends ConsumerWidget {
                 ),
               ),
               Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Text(
+                  s.t(
+                    'Applies to chord diagrams and chord detector fretboard',
+                    'Dotyczy diagramów chwytów oraz gryfu w wykrywaczu chwytów',
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                 child: SegmentedButton<ChordDiagramStyle>(
                   segments: [
                     ButtonSegment(
-                      value: ChordDiagramStyle.vertical,
-                      icon: const Icon(Icons.view_agenda_outlined),
-                      label: Text(s.t('Vertical', 'Pionowa')),
+                      value: ChordDiagramStyle.horizontal,
+                      icon: const Icon(Icons.stay_current_landscape_outlined),
+                      label: Text(s.t('Horizontal', 'Pozioma')),
                     ),
                     ButtonSegment(
-                      value: ChordDiagramStyle.horizontal,
-                      icon: const Icon(Icons.view_week_outlined),
-                      label: Text(s.t('Horizontal', 'Pozioma')),
+                      value: ChordDiagramStyle.vertical,
+                      icon: const Icon(Icons.stay_current_portrait_outlined),
+                      label: Text(s.t('Vertical', 'Pionowa')),
                     ),
                   ],
                   selected: {settings.chordDiagramStyle},
