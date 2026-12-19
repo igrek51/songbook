@@ -67,6 +67,7 @@ class AdminProposal {
     this.artist,
     this.language,
     Map<String, Object?> metadata = const {},
+    this.reviewerNote,
     this.submittedBy,
     this.submittedAt,
     this.updatedAt,
@@ -81,6 +82,7 @@ class AdminProposal {
   final String? language;
   final Map<String, Object?> metadata;
   final String status;
+  final String? reviewerNote;
   final String source;
   final String? submittedBy;
   final DateTime? submittedAt;
@@ -102,12 +104,83 @@ class AdminProposal {
           ? meta.map((k, v) => MapEntry(k.toString(), v))
           : const {},
       status: (json['status'] as String?) ?? 'proposed',
+      reviewerNote: json['reviewer_note'] as String?,
       source: (json['source'] as String?) ?? 'user',
       submittedBy: json['submitted_by'] as String?,
       submittedAt: _parseDate(json['submitted_at']),
       updatedAt: _parseDate(json['updated_at']),
       reviewedAt: _parseDate(json['reviewed_at']),
       originalSongId: json['original_song_id'] as String?,
+    );
+  }
+}
+
+@immutable
+class AdminSongHistoryEntry {
+  AdminSongHistoryEntry({
+    required this.id,
+    required this.songId,
+    required this.action,
+    this.catalogRevision,
+    this.adminTokenName,
+    this.changeNote = '',
+    Map<String, Object?>? beforeSnapshot,
+    Map<String, Object?> afterSnapshot = const {},
+    this.createdAt,
+  }) : beforeSnapshot = beforeSnapshot == null
+           ? null
+           : Map<String, Object?>.unmodifiable(beforeSnapshot),
+       afterSnapshot = Map<String, Object?>.unmodifiable(afterSnapshot);
+
+  final String id;
+  final String songId;
+  final String action;
+  final int? catalogRevision;
+  final String? adminTokenName;
+  final String changeNote;
+  final Map<String, Object?>? beforeSnapshot;
+  final Map<String, Object?> afterSnapshot;
+  final DateTime? createdAt;
+
+  String? get beforeContent => _extractDefaultContent(beforeSnapshot);
+  String? get afterContent => _extractDefaultContent(afterSnapshot);
+  String? get beforeTitle => beforeSnapshot?['title']?.toString();
+  String? get afterTitle => afterSnapshot['title']?.toString();
+
+  static String? _extractDefaultContent(Map<String, Object?>? snapshot) {
+    if (snapshot == null) return null;
+    final versions = snapshot['versions'];
+    if (versions is! List || versions.isEmpty) return null;
+    final defaultId = snapshot['default_version_id']?.toString();
+    Map<Object?, Object?>? fallback;
+    for (final raw in versions) {
+      if (raw is! Map) continue;
+      fallback ??= raw;
+      if (raw['is_default'] == true ||
+          (defaultId != null && raw['id']?.toString() == defaultId)) {
+        return raw['content']?.toString();
+      }
+    }
+    return fallback?['content']?.toString();
+  }
+
+  factory AdminSongHistoryEntry.fromJson(Map<String, Object?> json) {
+    final beforeRaw = json['before_snapshot'];
+    final afterRaw = json['after_snapshot'];
+    return AdminSongHistoryEntry(
+      id: (json['id'] as String?) ?? '',
+      songId: (json['song_id'] as String?) ?? '',
+      action: (json['action'] as String?) ?? 'update',
+      catalogRevision: (json['catalog_revision'] as num?)?.toInt(),
+      adminTokenName: json['admin_token_name'] as String?,
+      changeNote: (json['change_note'] as String?) ?? '',
+      beforeSnapshot: beforeRaw is Map
+          ? beforeRaw.map((k, v) => MapEntry(k.toString(), v))
+          : null,
+      afterSnapshot: afterRaw is Map
+          ? afterRaw.map((k, v) => MapEntry(k.toString(), v))
+          : const {},
+      createdAt: _parseDate(json['created_at']),
     );
   }
 }
@@ -250,35 +323,142 @@ class AdminService {
     });
   }
 
-  Future<void> approveProposal(
+  Future<AdminProposal> updateProposal(
     String id, {
     String? title,
     String? artist,
+    String? content,
     String? language,
     Map<String, Object?>? metadata,
+    String? reviewerNote,
+    String? originalSongId,
   }) {
     return _runAdmin(() async {
-      await _dio.post<Object?>(
+      final response = await _dio.put<Object?>(
+        '/admin/proposals/$id',
+        data: <String, Object?>{
+          'title': ?title,
+          'artist': ?artist,
+          'content': ?content,
+          'language': ?language,
+          'metadata': ?metadata,
+          'reviewer_note': ?reviewerNote,
+          'original_song_id': ?originalSongId,
+        },
+      );
+      return AdminProposal.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<AdminProposal> approveProposal(
+    String id, {
+    String? title,
+    String? artist,
+    List<String>? artistIds,
+    String? content,
+    String? language,
+    double? rank,
+    Map<String, Object?>? metadata,
+    String? reviewerNote,
+    String? targetSongId,
+    String versionMode = 'new_version',
+  }) {
+    return _runAdmin(() async {
+      final response = await _dio.post<Object?>(
         '/admin/proposals/$id/approve',
         data: <String, Object?>{
           'title': ?title,
           'artist': ?artist,
+          'artist_ids': ?artistIds,
+          'content': ?content,
           'language': ?language,
+          'rank': ?rank,
           'metadata': ?metadata,
+          'reviewer_note': ?reviewerNote,
+          'target_song_id': ?targetSongId,
+          'version_mode': versionMode,
         },
       );
+      return AdminProposal.fromJson(_asJsonMap(response.data));
     });
   }
 
-  Future<void> rejectProposal(String id) {
+  Future<AdminProposal> rejectProposal(String id, {String? reviewerNote}) {
     return _runAdmin(() async {
-      await _dio.post<Object?>('/admin/proposals/$id/reject');
+      final response = await _dio.post<Object?>(
+        '/admin/proposals/$id/reject',
+        data: <String, Object?>{'reviewer_note': ?reviewerNote},
+      );
+      return AdminProposal.fromJson(_asJsonMap(response.data));
     });
   }
 
   Future<void> deleteProposal(String id) {
     return _runAdmin(() async {
       await _dio.delete<Object?>('/admin/proposals/$id');
+    });
+  }
+
+  Future<List<MissingSongRequest>> listSongRequests({
+    String? status,
+    int limit = 100,
+  }) {
+    return _runAdmin(() async {
+      final response = await _dio.get<Object?>(
+        '/admin/song-requests',
+        queryParameters: <String, Object?>{
+          'status': ?status,
+          'limit': limit,
+        },
+      );
+      final map = _asJsonMap(response.data);
+      final raw = (map['requests'] as List<Object?>?) ?? const [];
+      return [
+        for (final item in raw)
+          if (item is Map)
+            MissingSongRequest.fromJson(
+              item.map((k, v) => MapEntry(k.toString(), v)),
+            ),
+      ];
+    });
+  }
+
+  Future<MissingSongRequest> updateSongRequestStatus(
+    String id,
+    String status,
+  ) {
+    return _runAdmin(() async {
+      final response = await _dio.put<Object?>(
+        '/admin/song-requests/$id',
+        data: <String, Object?>{'status': status},
+      );
+      return MissingSongRequest.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<Song> createSong({
+    required String title,
+    List<String> artistIds = const [],
+    double? rank,
+    Map<String, Object?> metadata = const {},
+    required List<Map<String, Object?>> versions,
+    String? changeNote,
+    String? fulfillRequestId,
+  }) {
+    return _runAdmin(() async {
+      final response = await _dio.post<Object?>(
+        '/admin/songs',
+        data: <String, Object?>{
+          'title': title,
+          'artist_ids': artistIds,
+          'rank': ?rank,
+          'metadata': metadata,
+          'versions': versions,
+          'change_note': ?changeNote,
+          'fulfill_request_id': ?fulfillRequestId,
+        },
+      );
+      return Song.fromJson(_asJsonMap(response.data));
     });
   }
 
@@ -289,6 +469,7 @@ class AdminService {
     List<String>? artistIds,
     Map<String, Object?>? metadata,
     List<Map<String, Object?>>? versions,
+    String? changeNote,
   }) {
     return _runAdmin(() async {
       final response = await _dio.put<Object?>(
@@ -299,6 +480,46 @@ class AdminService {
           'artist_ids': ?artistIds,
           'metadata': ?metadata,
           'versions': ?versions,
+          'change_note': ?changeNote,
+        },
+      );
+      return Song.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<List<AdminSongHistoryEntry>> listSongHistory(
+    String songId, {
+    int limit = 30,
+  }) {
+    return _runAdmin(() async {
+      final response = await _dio.get<Object?>(
+        '/admin/songs/$songId/history',
+        queryParameters: <String, Object?>{'limit': limit},
+      );
+      final map = _asJsonMap(response.data);
+      final raw = (map['entries'] as List<Object?>?) ?? const [];
+      return [
+        for (final item in raw)
+          if (item is Map)
+            AdminSongHistoryEntry.fromJson(
+              item.map((k, v) => MapEntry(k.toString(), v)),
+            ),
+      ];
+    });
+  }
+
+  Future<Song> revertSongToHistory(
+    String songId,
+    String historyId, {
+    String target = 'before',
+    String? changeNote,
+  }) {
+    return _runAdmin(() async {
+      final response = await _dio.post<Object?>(
+        '/admin/songs/$songId/revert/$historyId',
+        data: <String, Object?>{
+          'target': target,
+          'change_note': ?changeNote,
         },
       );
       return Song.fromJson(_asJsonMap(response.data));

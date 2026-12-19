@@ -1,11 +1,15 @@
 package dev.igrek.songbook
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -24,7 +28,10 @@ import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -33,15 +40,25 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val METHOD_CHANNEL = "dev.igrek.songbook/platform"
         private const val EVENT_CHANNEL = "dev.igrek.songbook/platform_events"
+        private const val MIC_PCM_EVENT_CHANNEL = "dev.igrek.songbook/mic_pcm"
 
         private const val REQ_PICK_SAF_FOLDER = 9101
         private const val REQ_OPEN_TEXT_FILE = 9102
         private const val REQ_SAVE_TEXT_FILE = 9103
         private const val REQ_OPEN_BINARY_FILE = 9104
         private const val REQ_SAVE_BINARY_FILE = 9105
+        private const val REQ_RECORD_AUDIO = 9106
     }
 
     private var eventSink: EventChannel.EventSink? = null
+    @Volatile
+    private var micPcmSink: EventChannel.EventSink? = null
+    private val micRunning = AtomicBoolean(false)
+    private var micRecord: AudioRecord? = null
+    private var micThread: Thread? = null
+    private var pendingMicResult: MethodChannel.Result? = null
+    private var pendingMicSampleRate: Int = 44100
+    private var pendingMicHopSize: Int = 1024
     private var interceptVolumeKeys: Boolean = false
     private var interceptMediaButtons: Boolean = false
     private var initialDeepLink: String? = null
@@ -74,6 +91,17 @@ class MainActivity : FlutterActivity() {
 
                 override fun onCancel(arguments: Any?) {
                     eventSink = null
+                }
+            })
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, MIC_PCM_EVENT_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    micPcmSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    micPcmSink = null
                 }
             })
 
@@ -294,6 +322,17 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+            "startMicCapture" -> {
+                val sampleRate = call.argument<Int>("sampleRate") ?: 44100
+                val hopSize = call.argument<Int>("hopSize") ?: 1024
+                requestAndStartMicCapture(sampleRate, hopSize, result)
+            }
+
+            "stopMicCapture" -> {
+                stopMicCapture()
+                result.success(true)
+            }
+
             else -> result.notImplemented()
         }
     }
@@ -438,7 +477,159 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (requestCode == REQ_RECORD_AUDIO) {
+            val pending = pendingMicResult
+            pendingMicResult = null
+            if (pending != null) {
+                val granted = grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    startMicCaptureInternal(pendingMicSampleRate, pendingMicHopSize, pending)
+                } else {
+                    pending.success(mapOf("status" to "denied"))
+                }
+            }
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    private fun requestAndStartMicCapture(
+        sampleRate: Int,
+        hopSize: Int,
+        result: MethodChannel.Result
+    ) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startMicCaptureInternal(sampleRate, hopSize, result)
+            return
+        }
+        pendingMicResult?.success(mapOf("status" to "denied"))
+        pendingMicResult = result
+        pendingMicSampleRate = sampleRate
+        pendingMicHopSize = hopSize
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+    }
+
+    private fun startMicCaptureInternal(
+        sampleRate: Int,
+        hopSize: Int,
+        result: MethodChannel.Result
+    ) {
+        stopMicCapture()
+        try {
+            val minBuf = AudioRecord.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minBuf <= 0) {
+                result.success(mapOf("status" to "error", "message" to "Unsupported audio format"))
+                return
+            }
+            val bufferBytes = maxOf(minBuf * 2, hopSize * 4)
+            val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                listOf(MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.MIC)
+            } else {
+                listOf(MediaRecorder.AudioSource.MIC)
+            }
+            var recorder: AudioRecord? = null
+            for (src in sources) {
+                try {
+                    val candidate = AudioRecord(
+                        src,
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufferBytes
+                    )
+                    if (candidate.state == AudioRecord.STATE_INITIALIZED) {
+                        recorder = candidate
+                        break
+                    } else {
+                        candidate.release()
+                    }
+                } catch (_: SecurityException) {
+                    result.success(mapOf("status" to "denied"))
+                    return
+                } catch (_: Exception) {
+                }
+            }
+            if (recorder == null) {
+                result.success(mapOf("status" to "error", "message" to "Failed to initialize microphone"))
+                return
+            }
+
+            micRecord = recorder
+            micRunning.set(true)
+            recorder.startRecording()
+
+            val thread = Thread({
+                val shortBuf = ShortArray(hopSize)
+                while (micRunning.get()) {
+                    val read = try {
+                        recorder.read(shortBuf, 0, hopSize)
+                    } catch (_: Exception) {
+                        -1
+                    }
+                    if (read > 0) {
+                        val byteBuf = ByteBuffer.allocate(read * 2).order(ByteOrder.LITTLE_ENDIAN)
+                        for (i in 0 until read) {
+                            byteBuf.putShort(shortBuf[i])
+                        }
+                        val bytes = byteBuf.array()
+                        runOnUiThread {
+                            try {
+                                micPcmSink?.success(bytes)
+                            } catch (_: Exception) {
+                            }
+                        }
+                    } else if (read < 0) {
+                        break
+                    }
+                }
+            }, "SongbookMicCapture")
+            micThread = thread
+            thread.start()
+
+            result.success(mapOf("status" to "started", "sampleRate" to sampleRate))
+        } catch (e: Exception) {
+            stopMicCapture()
+            result.success(mapOf("status" to "error", "message" to (e.message ?: "Microphone error")))
+        }
+    }
+
+    private fun stopMicCapture() {
+        micRunning.set(false)
+        val rec = micRecord
+        micRecord = null
+        if (rec != null) {
+            try {
+                rec.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                rec.release()
+            } catch (_: Exception) {
+            }
+        }
+        val t = micThread
+        micThread = null
+        if (t != null) {
+            try {
+                t.interrupt()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     override fun onDestroy() {
+        stopMicCapture()
+        stopActiveChordTrack()
         updateMediaSession(false)
         ioExecutor.shutdownNow()
         audioExecutor.shutdownNow()

@@ -95,6 +95,7 @@ class AppStrings {
   String get drawerMyProposals => _t('My Proposals', 'Moje propozycje');
   String get drawerSongCast => _t('SongCast', 'SongCast');
   String get drawerChordDiagrams => _t('Chord Diagrams', 'Diagramy chwytów');
+  String get drawerTuner => _t('Tuner', 'Stroik');
   String get drawerFeedback => _t('Feedback', 'Kontakt');
   String get drawerSettings => _t('Settings', 'Ustawienia');
   String get drawerAdmin => _t('Admin', 'Panel admina');

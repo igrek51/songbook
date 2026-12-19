@@ -118,6 +118,11 @@ const List<_DrawerEntry> _toolEntries = [
     route: AppRoutes.chordDiagrams,
   ),
   _DrawerEntry(
+    label: 'Tuner',
+    icon: Icons.graphic_eq,
+    route: AppRoutes.tuner,
+  ),
+  _DrawerEntry(
     label: 'Settings',
     icon: Icons.settings_outlined,
     route: AppRoutes.settings,
@@ -662,6 +667,7 @@ class SongbookDrawer extends ConsumerWidget {
         AppRoutes.proposals => s.drawerMyProposals,
         AppRoutes.cast => s.drawerSongCast,
         AppRoutes.chordDiagrams => s.drawerChordDiagrams,
+        AppRoutes.tuner => s.drawerTuner,
         AppRoutes.settings => s.drawerSettings,
         AppRoutes.feedback => s.drawerFeedback,
         AppRoutes.admin => s.drawerAdmin,

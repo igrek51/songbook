@@ -3,13 +3,14 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
+import '../account/account_models.dart';
 import '../account/account_screens.dart';
-import '../account/line_diff_view.dart';
 import '../catalog/library_controller.dart';
+import 'admin_proposal_editor_screen.dart';
 import 'admin_service.dart';
+import 'admin_song_editor_screen.dart';
 
 /// Scoped Admin Panel for reviewing song proposals (with diff), editing catalog
 /// songs/artists, and replying to user feedback threads.
@@ -154,7 +155,13 @@ class _AuthenticatedAdminViewState
 
   bool _loadingProposals = true;
   String? _proposalsError;
+  String? _proposalStatusFilter = 'proposed';
   List<AdminProposal> _proposals = const [];
+
+  bool _loadingRequests = true;
+  String? _requestsError;
+  String? _requestStatusFilter = 'open';
+  List<MissingSongRequest> _songRequests = const [];
 
   bool _loadingFeedback = true;
   String? _feedbackError;
@@ -167,8 +174,9 @@ class _AuthenticatedAdminViewState
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     unawaited(_loadProposals());
+    unawaited(_loadSongRequests());
     unawaited(_loadFeedback());
   }
 
@@ -179,7 +187,10 @@ class _AuthenticatedAdminViewState
     super.dispose();
   }
 
+  int _proposalsRequestId = 0;
+
   Future<void> _loadProposals() async {
+    final reqId = ++_proposalsRequestId;
     setState(() {
       _loadingProposals = true;
       _proposalsError = null;
@@ -187,18 +198,74 @@ class _AuthenticatedAdminViewState
     try {
       final list = await ref
           .read(adminServiceProvider)
-          .listProposals(status: 'proposed');
-      if (!mounted) return;
+          .listProposals(status: _proposalStatusFilter);
+      if (!mounted || reqId != _proposalsRequestId) return;
       setState(() {
         _proposals = list;
         _loadingProposals = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || reqId != _proposalsRequestId) return;
       setState(() {
         _proposalsError = e.toString();
         _loadingProposals = false;
       });
+    }
+  }
+
+  int _songRequestsReqId = 0;
+
+  Future<void> _loadSongRequests() async {
+    final reqId = ++_songRequestsReqId;
+    setState(() {
+      _loadingRequests = true;
+      _requestsError = null;
+    });
+    try {
+      final list = await ref
+          .read(adminServiceProvider)
+          .listSongRequests(status: _requestStatusFilter);
+      if (!mounted || reqId != _songRequestsReqId) return;
+      setState(() {
+        _songRequests = list;
+        _loadingRequests = false;
+      });
+    } catch (e) {
+      if (!mounted || reqId != _songRequestsReqId) return;
+      setState(() {
+        _requestsError = e.toString();
+        _loadingRequests = false;
+      });
+    }
+  }
+
+  Future<void> _updateSongRequestStatus(
+    MissingSongRequest req,
+    String status,
+  ) async {
+    try {
+      await ref
+          .read(adminServiceProvider)
+          .updateSongRequestStatus(req.id, status);
+      if (!mounted) return;
+      await _loadSongRequests();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
+  }
+
+  Future<void> _createSongFromRequest(MissingSongRequest req) async {
+    final saved = await openAdminOfficialSongEditor(
+      context,
+      initialTitle: req.title,
+      initialArtist: req.artist,
+      fulfillRequestId: req.id,
+    );
+    if (saved != null && mounted) {
+      await _loadSongRequests();
     }
   }
 
@@ -235,14 +302,10 @@ class _AuthenticatedAdminViewState
         : library.publicSongs
               .where((s) => s.id == proposal.originalSongId)
               .firstOrNull;
-    final acted = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) => _AdminProposalReviewSheet(
-        proposal: proposal,
-        originalSong: original,
-      ),
+    final acted = await openAdminProposalReviewScreen(
+      context,
+      proposal: proposal,
+      originalSong: original,
     );
     if (acted == true && mounted) {
       await _loadProposals();
@@ -267,28 +330,28 @@ class _AuthenticatedAdminViewState
 
   Future<void> _editCatalogSong(Song song) async {
     final s = AppStrings.of(context);
-    final outcome = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => _AdminEditSongDialog(song: song),
+    var deleted = false;
+    await openAdminOfficialSongEditor(
+      context,
+      song: song,
+      onDeleted: () => deleted = true,
     );
-    if ((outcome == 'updated' || outcome == 'deleted') && mounted) {
+    if (deleted && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            outcome == 'deleted'
-                ? s.t(
-                    'Deleted "${song.title}" from server',
-                    'Usunięto "${song.title}" z serwera',
-                  )
-                : s.t(
-                    'Updated "${song.title}" on server',
-                    'Zaktualizowano "${song.title}" na serwerze',
-                  ),
+            s.t(
+              'Deleted "${song.title}" from server',
+              'Usunięto "${song.title}" z serwera',
+            ),
           ),
         ),
       );
-      unawaited(ref.read(libraryControllerProvider.notifier).syncCatalog());
     }
+  }
+
+  Future<void> _createCatalogSong() async {
+    await openAdminOfficialSongEditor(context);
   }
 
   Future<void> _addArtistDialog() async {
@@ -352,6 +415,7 @@ class _AuthenticatedAdminViewState
             icon: const Icon(Icons.refresh),
             onPressed: () {
               unawaited(_loadProposals());
+              unawaited(_loadSongRequests());
               unawaited(_loadFeedback());
             },
           ),
@@ -364,11 +428,19 @@ class _AuthenticatedAdminViewState
         ],
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: [
             Tab(
               text: s.t(
                 'Proposals (${_proposals.length})',
                 'Propozycje (${_proposals.length})',
+              ),
+            ),
+            Tab(
+              text: s.t(
+                'Requests (${_songRequests.length})',
+                'Prośby (${_songRequests.length})',
               ),
             ),
             Tab(text: s.t('Catalog', 'Katalog')),
@@ -418,6 +490,7 @@ class _AuthenticatedAdminViewState
               controller: _tabController,
               children: [
                 _buildProposalsTab(colorScheme),
+                _buildRequestsTab(colorScheme),
                 _buildCatalogTab(colorScheme),
                 _buildFeedbackTab(colorScheme),
               ],
@@ -430,55 +503,251 @@ class _AuthenticatedAdminViewState
 
   Widget _buildProposalsTab(ColorScheme colorScheme) {
     final s = AppStrings.of(context);
+    final filterBar = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Wrap(
+        spacing: 8,
+        children: [
+          for (final entry in [
+            ('proposed', s.t('Pending', 'Oczekujące')),
+            ('approved', s.t('Approved', 'Zatwierdzone')),
+            ('rejected', s.t('Rejected', 'Odrzucone')),
+            (null, s.t('All', 'Wszystkie')),
+          ])
+            ChoiceChip(
+              label: Text(entry.$2),
+              selected: _proposalStatusFilter == entry.$1,
+              onSelected: (_) {
+                if (_proposalStatusFilter == entry.$1) return;
+                setState(() => _proposalStatusFilter = entry.$1);
+                unawaited(_loadProposals());
+              },
+            ),
+        ],
+      ),
+    );
     if (_loadingProposals) {
-      return const Center(child: CircularProgressIndicator());
+      return Column(
+        children: [
+          filterBar,
+          const Expanded(child: Center(child: CircularProgressIndicator())),
+        ],
+      );
     }
     if (_proposalsError != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(_proposalsError!, textAlign: TextAlign.center),
-        ),
+      return Column(
+        children: [
+          filterBar,
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(_proposalsError!, textAlign: TextAlign.center),
+              ),
+            ),
+          ),
+        ],
       );
     }
     if (_proposals.isEmpty) {
-      return Center(
-        child: Text(
-          s.t(
-            'No pending song proposals in the queue.',
-            'Brak oczekujących propozycji w kolejce.',
+      return Column(
+        children: [
+          filterBar,
+          Expanded(
+            child: Center(
+              child: Text(
+                s.t(
+                  'No song proposals matching this filter.',
+                  'Brak propozycji dla tego filtra.',
+                ),
+              ),
+            ),
           ),
-        ),
+        ],
       );
     }
-    return ListView.separated(
-      itemCount: _proposals.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, idx) {
-        final p = _proposals[idx];
-        return ListTile(
-          leading: Icon(
-            p.originalSongId != null
-                ? Icons.difference_outlined
-                : Icons.queue_music_outlined,
-            color: colorScheme.primary,
+    return Column(
+      children: [
+        filterBar,
+        const Divider(height: 1),
+        Expanded(
+          child: ListView.separated(
+            itemCount: _proposals.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, idx) {
+              final p = _proposals[idx];
+              return ListTile(
+                leading: Icon(
+                  p.originalSongId != null
+                      ? Icons.difference_outlined
+                      : Icons.queue_music_outlined,
+                  color: colorScheme.primary,
+                ),
+                title: Text(
+                  p.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  [
+                    if (p.artist != null && p.artist!.isNotEmpty) p.artist!,
+                    if (p.language != null && p.language!.isNotEmpty)
+                      p.language!.toUpperCase(),
+                    if (p.originalSongId != null) s.t('Update', 'Poprawka'),
+                    if (!p.isPending) p.status.toUpperCase(),
+                    if (p.submittedAt != null) formatShortDateTime(p.submittedAt),
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => unawaited(_reviewProposal(p)),
+              );
+            },
           ),
-          title: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-            [
-              if (p.artist != null && p.artist!.isNotEmpty) p.artist!,
-              if (p.language != null && p.language!.isNotEmpty)
-                p.language!.toUpperCase(),
-              if (p.originalSongId != null) s.t('Update', 'Poprawka'),
-              if (p.submittedAt != null) formatShortDateTime(p.submittedAt),
-            ].join(' · '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRequestsTab(ColorScheme colorScheme) {
+    final s = AppStrings.of(context);
+    final filterBar = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Wrap(
+        spacing: 8,
+        children: [
+          for (final entry in [
+            ('open', s.t('Open', 'Otwarte')),
+            ('fulfilled', s.t('Fulfilled', 'Dodane')),
+            ('dismissed', s.t('Dismissed', 'Odrzucone')),
+            (null, s.t('All', 'Wszystkie')),
+          ])
+            ChoiceChip(
+              label: Text(entry.$2),
+              selected: _requestStatusFilter == entry.$1,
+              onSelected: (_) {
+                if (_requestStatusFilter == entry.$1) return;
+                setState(() => _requestStatusFilter = entry.$1);
+                unawaited(_loadSongRequests());
+              },
+            ),
+        ],
+      ),
+    );
+    if (_loadingRequests) {
+      return Column(
+        children: [
+          filterBar,
+          const Expanded(child: Center(child: CircularProgressIndicator())),
+        ],
+      );
+    }
+    if (_requestsError != null) {
+      return Column(
+        children: [
+          filterBar,
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(_requestsError!, textAlign: TextAlign.center),
+              ),
+            ),
           ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => unawaited(_reviewProposal(p)),
-        );
-      },
+        ],
+      );
+    }
+    if (_songRequests.isEmpty) {
+      return Column(
+        children: [
+          filterBar,
+          Expanded(
+            child: Center(
+              child: Text(
+                s.t(
+                  'No missing song requests matching this filter.',
+                  'Brak próśb o piosenki dla tego filtra.',
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        filterBar,
+        const Divider(height: 1),
+        Expanded(
+          child: ListView.separated(
+            itemCount: _songRequests.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, idx) {
+              final req = _songRequests[idx];
+              return ListTile(
+                leading: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: colorScheme.primaryContainer,
+                  child: Text(
+                    '${req.requestCount}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+                title: Text(
+                  req.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  [
+                    req.artist,
+                    req.status,
+                    if (req.lastRequestedAt != null)
+                      formatShortDateTime(req.lastRequestedAt),
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: Wrap(
+                  spacing: 4,
+                  children: [
+                    if (req.status == 'open')
+                      FilledButton.tonalIcon(
+                        key: ValueKey<String>('admin_req_create_${req.id}'),
+                        onPressed: () =>
+                            unawaited(_createSongFromRequest(req)),
+                        icon: const Icon(Icons.add, size: 16),
+                        label: Text(s.t('Create', 'Dodaj')),
+                      ),
+                    PopupMenuButton<String>(
+                      onSelected: (status) =>
+                          unawaited(_updateSongRequestStatus(req, status)),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'fulfilled',
+                          child: Text(s.t('Mark fulfilled', 'Oznacz jako dodane')),
+                        ),
+                        PopupMenuItem(
+                          value: 'dismissed',
+                          child: Text(s.t('Dismiss', 'Odrzuć')),
+                        ),
+                        PopupMenuItem(
+                          value: 'open',
+                          child: Text(s.t('Reopen', 'Otwórz ponownie')),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -523,6 +792,13 @@ class _AuthenticatedAdminViewState
                 onPressed: _addArtistDialog,
                 icon: const Icon(Icons.person_add_outlined, size: 18),
                 label: Text(s.t('Artist', 'Artysta')),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                key: const ValueKey<String>('admin_new_official_song_btn'),
+                onPressed: () => unawaited(_createCatalogSong()),
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(s.t('Song', 'Piosenka')),
               ),
             ],
           ),
@@ -675,581 +951,17 @@ class _AuthenticatedAdminViewState
   }
 }
 
-class _AdminProposalReviewSheet extends ConsumerStatefulWidget {
-  const _AdminProposalReviewSheet({
-    required this.proposal,
-    this.originalSong,
-  });
-
-  final AdminProposal proposal;
-  final Song? originalSong;
-
-  @override
-  ConsumerState<_AdminProposalReviewSheet> createState() =>
-      _AdminProposalReviewSheetState();
-}
-
-class _AdminProposalReviewSheetState
-    extends ConsumerState<_AdminProposalReviewSheet> {
-  late final TextEditingController _titleCtrl;
-  late final TextEditingController _artistCtrl;
-  late final TextEditingController _langCtrl;
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _titleCtrl = TextEditingController(text: widget.proposal.title);
-    _artistCtrl = TextEditingController(text: widget.proposal.artist ?? '');
-    _langCtrl = TextEditingController(text: widget.proposal.language ?? '');
-  }
-
-  @override
-  void dispose() {
-    _titleCtrl.dispose();
-    _artistCtrl.dispose();
-    _langCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _runAction(Future<void> Function() action) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await action();
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = e.toString();
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppStrings.of(context);
-    final p = widget.proposal;
-    final originalContent = widget.originalSong?.defaultVersion?.content;
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return SafeArea(
-      child: DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.85,
-        maxChildSize: 0.95,
-        builder: (context, scrollCtrl) => ListView(
-          controller: scrollCtrl,
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          children: [
-            Text(
-              s.t('Review Proposal', 'Przegląd propozycji'),
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _titleCtrl,
-              enabled: !_busy,
-              decoration: InputDecoration(
-                labelText: s.t('Title override', 'Nadpisany tytuł'),
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    controller: _artistCtrl,
-                    enabled: !_busy,
-                    decoration: InputDecoration(
-                      labelText: s.t('Artist', 'Artysta'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _langCtrl,
-                    enabled: !_busy,
-                    decoration: InputDecoration(
-                      labelText: s.t('Lang', 'Język'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (originalContent != null) ...[
-              Text(
-                s.t(
-                  'Diff vs "${widget.originalSong!.title}"',
-                  'Zmiany względem "${widget.originalSong!.title}"',
-                ),
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: 6),
-              LineDiffView(
-                oldText: originalContent,
-                newText: p.content,
-                maxHeight: 280,
-              ),
-            ] else ...[
-              Text(
-                s.t('Proposed lyrics & chords', 'Proponowany tekst i chwyty'),
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: 6),
-              Container(
-                constraints: const BoxConstraints(maxHeight: 280),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colorScheme.outlineVariant),
-                ),
-                child: SingleChildScrollView(
-                  child: SelectableText(
-                    p.content,
-                    style: const TextStyle(
-                      fontFamily: 'RobotoMono',
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Text(_error!, style: TextStyle(color: colorScheme.error)),
-            ],
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.end,
-              children: [
-                TextButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () => _runAction(
-                          () => ref
-                              .read(adminServiceProvider)
-                              .deleteProposal(p.id),
-                        ),
-                  icon: Icon(Icons.delete_outline, color: colorScheme.error),
-                  label: Text(
-                    s.deleteLabel,
-                    style: TextStyle(color: colorScheme.error),
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () => _runAction(
-                          () => ref
-                              .read(adminServiceProvider)
-                              .rejectProposal(p.id),
-                        ),
-                  icon: const Icon(Icons.close),
-                  label: Text(s.t('Reject', 'Odrzuć')),
-                ),
-                FilledButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () => _runAction(
-                          () => ref
-                              .read(adminServiceProvider)
-                              .approveProposal(
-                                p.id,
-                                title: _titleCtrl.text.trim().isEmpty
-                                    ? null
-                                    : _titleCtrl.text.trim(),
-                                artist: _artistCtrl.text.trim().isEmpty
-                                    ? null
-                                    : _artistCtrl.text.trim(),
-                                language: _langCtrl.text.trim().isEmpty
-                                    ? null
-                                    : _langCtrl.text.trim().toLowerCase(),
-                              ),
-                        ),
-                  icon: const Icon(Icons.check),
-                  label: Text(s.t('Approve', 'Zatwierdź')),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Launches the full Admin Catalog Song editor dialog (title, rank, language,
-/// lyrics/chords content, and song deletion). Returns `true` if mutated.
+/// Launches the full-screen Admin Official Song Editor (title, multi-artist,
+/// metadata, lyrics/chords with live preview, diff confirmation, update history,
+/// and deletion). Returns `true` if saved or deleted.
 Future<bool?> showAdminEditSongDialog(BuildContext context, Song song) async {
-  final outcome = await showDialog<String>(
-    context: context,
-    builder: (dialogContext) => _AdminEditSongDialog(song: song),
+  var deleted = false;
+  final saved = await openAdminOfficialSongEditor(
+    context,
+    song: song,
+    onDeleted: () => deleted = true,
   );
-  return outcome == 'updated' || outcome == 'deleted';
-}
-
-class _AdminEditSongDialog extends ConsumerStatefulWidget {
-  const _AdminEditSongDialog({required this.song});
-
-  final Song song;
-
-  @override
-  ConsumerState<_AdminEditSongDialog> createState() =>
-      _AdminEditSongDialogState();
-}
-
-class _AdminEditSongDialogState extends ConsumerState<_AdminEditSongDialog> {
-  late final TextEditingController _titleCtrl;
-  late final TextEditingController _rankCtrl;
-  late final TextEditingController _langCtrl;
-  late final TextEditingController _contentCtrl;
-  int? _key;
-  int? _capo;
-  bool _saving = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    final ver = widget.song.defaultVersion;
-    _titleCtrl = TextEditingController(text: widget.song.title);
-    _rankCtrl = TextEditingController(text: widget.song.rank?.toString() ?? '');
-    _langCtrl = TextEditingController(text: ver?.language ?? '');
-    _contentCtrl = TextEditingController(text: ver?.content ?? '');
-    _key = ver?.key ?? widget.song.key;
-    _capo = ver?.capo ?? widget.song.capo;
-  }
-
-  @override
-  void dispose() {
-    _titleCtrl.dispose();
-    _rankCtrl.dispose();
-    _langCtrl.dispose();
-    _contentCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    final s = AppStrings.of(context);
-    final trimmedTitle = _titleCtrl.text.trim();
-    if (trimmedTitle.isEmpty) {
-      setState(
-        () => _error = s.t('Title cannot be empty.', 'Tytuł nie może być pusty.'),
-      );
-      return;
-    }
-    final rawRank = _rankCtrl.text.trim().replaceAll(',', '.');
-    double? rank;
-    if (rawRank.isNotEmpty) {
-      rank = double.tryParse(rawRank);
-      if (rank == null) {
-        setState(
-          () => _error = s.t(
-            'Rank must be a valid number.',
-            'Ranking musi być poprawną liczbą.',
-          ),
-        );
-        return;
-      }
-    }
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      final ver = widget.song.defaultVersion;
-      final editedContent = _contentCtrl.text;
-      final editedLang = _langCtrl.text.trim().toLowerCase();
-      final initialKey = ver?.key ?? widget.song.key;
-      final initialCapo = ver?.capo ?? widget.song.capo;
-      final metaChanged = _key != initialKey || _capo != initialCapo;
-
-      List<Map<String, Object?>>? versionsPayload;
-      if (ver != null &&
-          (editedContent != ver.content ||
-              editedLang != (ver.language ?? '') ||
-              metaChanged)) {
-        final nextMeta = Map<String, Object?>.of(ver.metadata);
-        if (_key != null && _key! >= 0 && _key! <= 11) {
-          nextMeta['key'] = _key;
-        } else {
-          nextMeta.remove('key');
-        }
-        if (_capo != null && _capo! >= 1 && _capo! <= 12) {
-          nextMeta['capo'] = _capo;
-        } else {
-          nextMeta.remove('capo');
-        }
-        versionsPayload = [
-          for (final v in widget.song.versions)
-            if (v.id == ver.id)
-              {
-                'id': v.id,
-                'version_number': v.versionNumber,
-                'is_default': v.isDefault,
-                'content': editedContent,
-                if (editedLang.isNotEmpty) 'language': editedLang,
-                'metadata': nextMeta,
-              }
-            else
-              {
-                'id': v.id,
-                'version_number': v.versionNumber,
-                'is_default': v.isDefault,
-                'content': v.content,
-                if (v.language != null) 'language': v.language,
-                'metadata': v.metadata,
-              },
-        ];
-      }
-
-      await ref
-          .read(adminServiceProvider)
-          .updateSong(
-            widget.song.id,
-            title: trimmedTitle,
-            rank: rank,
-            versions: versionsPayload,
-          );
-      if (!mounted) return;
-      Navigator.of(context).pop('updated');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = e.toString();
-      });
-    }
-  }
-
-  Future<void> _deleteSong() async {
-    final s = AppStrings.of(context);
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          s.t('Delete catalog song?', 'Usunąć piosenkę z katalogu?'),
-        ),
-        content: Text(
-          s.t(
-            'Permanently delete "${widget.song.title}" from the public catalog?',
-            'Czy na pewno trwale usunąć "${widget.song.title}" z publicznego katalogu?',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(s.cancelLabel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(s.deleteLabel),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true || !mounted) return;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await ref.read(adminServiceProvider).deleteSong(widget.song.id);
-      if (!mounted) return;
-      Navigator.of(context).pop('deleted');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = e.toString();
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppStrings.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
-    return AlertDialog(
-      title: Text(s.t('Edit Catalog Song', 'Edytuj piosenkę katalogu')),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _titleCtrl,
-                enabled: !_saving,
-                decoration: InputDecoration(
-                  labelText: s.t('Title', 'Tytuł'),
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _rankCtrl,
-                      enabled: !_saving,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: s.t('Rank', 'Ranking'),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _langCtrl,
-                      enabled: !_saving,
-                      decoration: InputDecoration(
-                        labelText: s.t('Language', 'Język'),
-                        hintText: s.t('en', 'pl'),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Builder(
-                builder: (ctx) {
-                  final libSettings = ref
-                      .read(libraryControllerProvider)
-                      .settings;
-                  return Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<int?>(
-                          initialValue: _key,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: s.t('Key', 'Tonacja'),
-                            border: const OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: [
-                            DropdownMenuItem<int?>(
-                              value: null,
-                              child: Text(s.t('Auto', 'Auto')),
-                            ),
-                            for (var i = 0; i < 12; i++)
-                              DropdownMenuItem<int?>(
-                                value: i,
-                                child: Text(
-                                  ChordNames.formatMajorKeyPair(
-                                    libSettings.chordsNotation,
-                                    MajorKey.fromTonic(i),
-                                    forceSharps: libSettings.forceSharpNotes,
-                                  ),
-                                ),
-                              ),
-                          ],
-                          onChanged: _saving
-                              ? null
-                              : (v) => setState(() => _key = v),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DropdownButtonFormField<int?>(
-                          initialValue: _capo,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: s.t('Capo', 'Kapodaster'),
-                            border: const OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: [
-                            DropdownMenuItem<int?>(
-                              value: null,
-                              child: Text(s.t('None', 'Brak')),
-                            ),
-                            for (var fret = 1; fret <= 12; fret++)
-                              DropdownMenuItem<int?>(
-                                value: fret,
-                                child: Text(s.t('Fret $fret', 'Próg $fret')),
-                              ),
-                          ],
-                          onChanged: _saving
-                              ? null
-                              : (v) => setState(() => _capo = v),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _contentCtrl,
-                enabled: !_saving,
-                maxLines: 10,
-                style: const TextStyle(fontFamily: 'RobotoMono', fontSize: 13),
-                decoration: InputDecoration(
-                  labelText: s.t(
-                    'Lyrics & Chords (default version)',
-                    'Tekst i chwyty (wersja domyślna)',
-                  ),
-                  alignLabelWithHint: true,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _error!,
-                  style: TextStyle(color: colorScheme.error),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton.icon(
-          onPressed: _saving ? null : _deleteSong,
-          icon: Icon(Icons.delete_outline, color: colorScheme.error, size: 18),
-          label: Text(s.deleteLabel, style: TextStyle(color: colorScheme.error)),
-        ),
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-          child: Text(s.cancelLabel),
-        ),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: Text(s.saveLabel),
-        ),
-      ],
-    );
-  }
+  return saved != null || deleted;
 }
 
 class _AdminFeedbackThreadScreen extends ConsumerStatefulWidget {

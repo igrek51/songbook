@@ -544,8 +544,8 @@ Future<void> showSongContextMenu(
                   leading: const Icon(Icons.admin_panel_settings_outlined),
                   title: Text(
                     s.t(
-                      'Admin: Edit catalog song',
-                      'Admin: Edytuj piosenkę w katalogu',
+                      '[Admin] Edit official song',
+                      '[Admin] Edytuj oficjalną piosenkę',
                     ),
                   ),
                   onTap: () async {

@@ -400,6 +400,30 @@ class LibraryController extends Notifier<LibraryState> {
     }
   }
 
+  /// Optimistically persists an admin-created or admin-updated official song
+  /// into the local catalog store so Song Preview and Catalog lists update
+  /// immediately without waiting for an incremental sync roundtrip.
+  Future<void> applyOfficialSongUpsert(Song song) async {
+    final catalogStore = ref.read(catalogStoreProvider);
+    if (song.artists.isNotEmpty) {
+      await catalogStore.upsertArtists(song.artists);
+    }
+    await catalogStore.upsertSongs([song]);
+    await reloadFromStore();
+  }
+
+  Future<void> applyOfficialSongDelete(String songId) async {
+    final catalogStore = ref.read(catalogStoreProvider);
+    await catalogStore.deleteSong(songId);
+    await reloadFromStore();
+  }
+
+  Future<void> applyOfficialArtistUpsert(Artist artist) async {
+    final catalogStore = ref.read(catalogStoreProvider);
+    await catalogStore.upsertArtists([artist]);
+    await reloadFromStore();
+  }
+
   Future<void> toggleLanguageExclusion(String languageCode) async {
     final code = languageCode.toLowerCase();
     final next = Set<String>.of(state.settings.excludedLanguages);

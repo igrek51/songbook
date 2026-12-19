@@ -18,6 +18,8 @@ import '../../core/storage/user_data_store.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/chord_audio.dart';
 import '../../platform/platform_bridge.dart';
+import '../admin/admin_service.dart';
+import '../admin/admin_song_editor_screen.dart';
 import '../cast/cast_controller.dart';
 import '../cast/cast_preview_bar.dart';
 import '../catalog/catalog_search_engine.dart';
@@ -1394,6 +1396,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         library.playlists.any(
           (pl) => pl.songs.any((s) => s.storageKey == item.ref.storageKey),
         );
+    final isAdmin = ref.watch(adminAuthProvider.select((a) => a.isSignedIn));
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final appBarBg = theme.appBarTheme.backgroundColor ?? songbookAppBarBlue;
@@ -1611,6 +1614,19 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                             '${AppRoutes.editor}/${Uri.encodeComponent(item.customSong!.id)}',
                                           ),
                                         );
+                                      } else if (choice == 'admin_edit' &&
+                                          item.publicSong != null) {
+                                        unawaited(
+                                          openAdminOfficialSongEditor(
+                                            context,
+                                            song: item.publicSong!,
+                                            onDeleted: () {
+                                              if (mounted && context.canPop()) {
+                                                context.pop();
+                                              }
+                                            },
+                                          ),
+                                        );
                                       } else if (choice == 'copy' &&
                                           item.publicSong != null) {
                                         unawaited(
@@ -1672,6 +1688,23 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                               s.t(
                                                 'Edit song',
                                                 'Edytuj piosenkę',
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (item.publicSong != null && isAdmin)
+                                        PopupMenuItem<String>(
+                                          value: 'admin_edit',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: const Icon(
+                                              Icons.admin_panel_settings_outlined,
+                                            ),
+                                            title: Text(
+                                              s.t(
+                                                '[Admin] Edit official song',
+                                                '[Admin] Edytuj oficjalną piosenkę',
                                               ),
                                             ),
                                           ),

@@ -15,6 +15,7 @@ import '../features/preview/song_preview_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/shares/legacy_share_codec.dart';
 import '../features/shares/share_screens.dart';
+import '../features/tuner/tuner_screen.dart';
 import 'app_shell.dart';
 
 abstract final class AppRoutes {
@@ -28,6 +29,7 @@ abstract final class AppRoutes {
   static const String history = '/history';
   static const String cast = '/cast';
   static const String chordDiagrams = '/chord-diagrams';
+  static const String tuner = '/tuner';
   static const String proposals = '/proposals';
   static const String feedback = '/feedback';
   static const String settings = '/settings';
@@ -169,6 +171,10 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
       GoRoute(
         path: AppRoutes.chordDiagrams,
         builder: (context, state) => const ChordDiagramsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.tuner,
+        builder: (context, state) => const TunerScreen(),
       ),
       GoRoute(
         path: AppRoutes.proposals,

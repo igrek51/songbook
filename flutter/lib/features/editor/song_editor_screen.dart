@@ -2593,6 +2593,39 @@ class _ToolTile extends StatelessWidget {
   }
 }
 
+/// Opens the unified AI Chord Helper / AI Composer modal sheet so custom song
+/// editors and admin editors share the exact same AI formatting & composing tools.
+Future<void> showAiChordHelperSheet(
+  BuildContext context, {
+  required String title,
+  required String artist,
+  required String currentLyrics,
+  required ChordsNotation notation,
+  required bool forceSharps,
+  required void Function(
+    String formatted, {
+    String? warning,
+    bool showUndo,
+    String? composedTitle,
+    String? composedArtist,
+  })
+  onApplyFormatted,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) => _AiHelperSheet(
+      title: title,
+      artist: artist,
+      currentLyrics: currentLyrics,
+      notation: notation,
+      forceSharps: forceSharps,
+      onApplyFormatted: onApplyFormatted,
+    ),
+  );
+}
+
 class _AiHelperSheet extends ConsumerStatefulWidget {
   const _AiHelperSheet({
     required this.title,
