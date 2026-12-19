@@ -95,6 +95,38 @@ class AccountService {
     });
   }
 
+  Future<MissingSongRequestListPage> listMySongRequests({
+    String? cursor,
+    int limit = 50,
+  }) {
+    return runApiRequest(() async {
+      final response = await _dio.get<Object?>(
+        '/accounts/me/song-requests',
+        queryParameters: <String, Object?>{
+          'limit': limit,
+          'cursor': ?cursor,
+        },
+      );
+      return MissingSongRequestListPage.fromJson(_asJsonMap(response.data));
+    });
+  }
+
+  Future<MissingSongRequest> submitSongRequest({
+    required String title,
+    required String artist,
+  }) {
+    return runApiRequest(() async {
+      final response = await _dio.post<Object?>(
+        '/song-requests',
+        data: <String, Object?>{
+          'title': title.trim(),
+          'artist': artist.trim(),
+        },
+      );
+      return MissingSongRequest.fromJson(_asJsonMap(response.data));
+    });
+  }
+
   Future<FeedbackThreadListPage> listFeedbackThreads({
     String? cursor,
     int limit = 50,

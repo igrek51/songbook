@@ -353,20 +353,24 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                           'Try a different title, artist, or keyword.',
                           'Spróbuj innego tytułu, artysty lub słowa kluczowego.',
                         ),
-                  actionLabel: _filter.query.isNotEmpty
-                      ? s.t('Clear search', 'Wyczyść wyszukiwanie')
+                  actionLabel: _filter.query.trim().isNotEmpty
+                      ? s.t(
+                          'Propose a missing song',
+                          'Zaproponuj brakującą piosenkę',
+                        )
                       : (excludedLanguages.isNotEmpty
                             ? s.t('Filter languages', 'Filtruj języki')
                             : null),
-                  actionIcon: _filter.query.isNotEmpty
-                      ? Icons.clear
+                  actionIcon: _filter.query.trim().isNotEmpty
+                      ? Icons.playlist_add_outlined
                       : Icons.filter_list,
-                  onAction: _filter.query.isNotEmpty
+                  onAction: _filter.query.trim().isNotEmpty
                       ? () {
-                          _controller.clear();
-                          _debounce?.cancel();
-                          setState(
-                            () => _filter = _filter.copyWith(query: ''),
+                          final q = _filter.query.trim();
+                          unawaited(
+                            context.push(
+                              '${AppRoutes.proposals}?tab=requests&compose=1&q=${Uri.encodeQueryComponent(q)}',
+                            ),
                           );
                         }
                       : (excludedLanguages.isNotEmpty
@@ -374,6 +378,21 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
                                 showLanguageFilterSheet(context, ref),
                               )
                             : null),
+                  secondaryActionLabel: _filter.query.isNotEmpty
+                      ? s.t('Clear search', 'Wyczyść wyszukiwanie')
+                      : null,
+                  secondaryActionIcon: _filter.query.isNotEmpty
+                      ? Icons.clear
+                      : null,
+                  onSecondaryAction: _filter.query.isNotEmpty
+                      ? () {
+                          _controller.clear();
+                          _debounce?.cancel();
+                          setState(
+                            () => _filter = _filter.copyWith(query: ''),
+                          );
+                        }
+                      : null,
                 )
               : ListView.separated(
                   key: const PageStorageKey<String>('tab_search_list'),

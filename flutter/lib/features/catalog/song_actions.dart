@@ -81,6 +81,9 @@ class EmptyStateView extends StatelessWidget {
     this.actionLabel,
     this.actionIcon,
     this.onAction,
+    this.secondaryActionLabel,
+    this.secondaryActionIcon,
+    this.onSecondaryAction,
   });
 
   final IconData icon;
@@ -89,10 +92,16 @@ class EmptyStateView extends StatelessWidget {
   final String? actionLabel;
   final IconData? actionIcon;
   final VoidCallback? onAction;
+  final String? secondaryActionLabel;
+  final IconData? secondaryActionIcon;
+  final VoidCallback? onSecondaryAction;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final hasPrimary = actionLabel != null && onAction != null;
+    final hasSecondary =
+        secondaryActionLabel != null && onSecondaryAction != null;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -114,19 +123,37 @@ class EmptyStateView extends StatelessWidget {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            if (actionLabel != null && onAction != null) ...[
+            if (hasPrimary || hasSecondary) ...[
               const SizedBox(height: 16),
-              if (actionIcon != null)
-                FilledButton.tonalIcon(
-                  onPressed: onAction,
-                  icon: Icon(actionIcon, size: 18),
-                  label: Text(actionLabel!),
-                )
-              else
-                FilledButton.tonal(
-                  onPressed: onAction,
-                  child: Text(actionLabel!),
-                ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (hasPrimary)
+                    actionIcon != null
+                        ? FilledButton.tonalIcon(
+                            onPressed: onAction,
+                            icon: Icon(actionIcon, size: 18),
+                            label: Text(actionLabel!),
+                          )
+                        : FilledButton.tonal(
+                            onPressed: onAction,
+                            child: Text(actionLabel!),
+                          ),
+                  if (hasSecondary)
+                    secondaryActionIcon != null
+                        ? OutlinedButton.icon(
+                            onPressed: onSecondaryAction,
+                            icon: Icon(secondaryActionIcon, size: 18),
+                            label: Text(secondaryActionLabel!),
+                          )
+                        : OutlinedButton(
+                            onPressed: onSecondaryAction,
+                            child: Text(secondaryActionLabel!),
+                          ),
+                ],
+              ),
             ],
           ],
         ),

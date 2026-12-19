@@ -2620,11 +2620,11 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
         ),
         ListTile(
           leading: const Icon(Icons.forum_outlined),
-          title: Text(s.t('Feedback & Proposals', 'Kontakt i propozycje')),
+          title: Text(s.t('Feedback', 'Kontakt')),
           subtitle: Text(
             s.t(
-              'Report issues, request songs, or track submissions',
-              'Zgłoś błąd, poproś o piosenkę lub śledź swoje propozycje',
+              'Report issues or send anonymous feedback',
+              'Zgłoś błąd lub wyślij anonimową opinię',
             ),
           ),
           trailing: const Icon(Icons.chevron_right),

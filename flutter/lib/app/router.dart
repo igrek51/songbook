@@ -28,6 +28,7 @@ abstract final class AppRoutes {
   static const String history = '/history';
   static const String cast = '/cast';
   static const String chordDiagrams = '/chord-diagrams';
+  static const String proposals = '/proposals';
   static const String feedback = '/feedback';
   static const String settings = '/settings';
   static const String admin = '/admin';
@@ -170,10 +171,20 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
         builder: (context, state) => const ChordDiagramsScreen(),
       ),
       GoRoute(
-        path: AppRoutes.feedback,
-        builder: (context, state) => FeedbackInboxScreen(
-          initialTab: state.uri.queryParameters['tab'] == 'proposals' ? 1 : 0,
+        path: AppRoutes.proposals,
+        builder: (context, state) => MyProposalsScreen(
+          initialTab: state.uri.queryParameters['tab'] == 'requests' ? 1 : 0,
+          autoOpenRequestDialog: state.uri.queryParameters['compose'] == '1',
+          initialRequestQuery: state.uri.queryParameters['q'],
         ),
+      ),
+      GoRoute(
+        path: AppRoutes.feedback,
+        redirect: (_, state) =>
+            state.uri.queryParameters['tab'] == 'proposals'
+            ? AppRoutes.proposals
+            : null,
+        builder: (context, state) => const FeedbackInboxScreen(),
       ),
       GoRoute(
         path: AppRoutes.settings,

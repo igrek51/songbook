@@ -89,11 +89,135 @@ void main() {
     );
 
     expect(arranged.lines.single.fragments, [
-      LyricsFragment.text('bb', x: 0, width: 2),
-      LyricsFragment.text('bb', x: 3, width: 3),
+      LyricsFragment.text('bb bb', x: 0, width: 5),
       LyricsFragment.chords('a F', x: 94, width: 3),
-      LyricsFragment.chords(' C', x: 97, width: 2),
+      LyricsFragment.chords('C', x: 98, width: 1),
     ]);
+  });
+
+  test('ChordsAlignedRight wraps long lyrics paired with their matching chords and places wrap arrow right after text', () {
+    final result = const LyricsPipeline().process(
+      content:
+          "Oh can't you [C]see, you belong to [G]me\n"
+          'How my poor heart [A]aches, with every step you [D]take',
+      sourceNotation: ChordsNotation.english,
+      targetNotation: ChordsNotation.english,
+      displayStyle: ChordsDisplayStyle.chordsAlignedRight,
+      screenWRelative: 48.0,
+      measurer: measurer,
+    );
+
+    // Line 1 fits on a single row: lyrics on left, "C G" right-aligned at x..47.
+    // Line 2 overflows (49 chars of text + chords > 48) -> breaks cleanly at
+    // the comma clause boundary, pairing "A" with row 1 and "D" with row 2!
+    expect(result.arranged.lines.length, 3);
+
+    final row0 = result.arranged.lines[0];
+    expect(
+      row0.fragments
+          .where((f) => f.type == LyricsTextType.regularText)
+          .map((f) => f.text)
+          .join(),
+      "Oh can't you see, you belong to me",
+    );
+    expect(
+      row0.fragments
+          .where((f) => f.type == LyricsTextType.chords)
+          .map((f) => f.text)
+          .toList(),
+      ['C', 'G'],
+    );
+    expect(
+      row0.fragments.where((f) => f.type == LyricsTextType.lineWrapper),
+      isEmpty,
+    );
+
+    final row1 = result.arranged.lines[1];
+    final row1Text = row1.fragments.firstWhere(
+      (f) => f.type == LyricsTextType.regularText,
+    );
+    final row1Wrap = row1.fragments.firstWhere(
+      (f) => f.type == LyricsTextType.lineWrapper,
+    );
+    final row1Chords = row1.fragments
+        .where((f) => f.type == LyricsTextType.chords)
+        .toList();
+    expect(row1Text.text, 'How my poor heart aches,');
+    expect(row1Chords.map((c) => c.text).toList(), ['A']);
+    // Wrap arrow sits immediately after the wrapped lyrics text, well left of chord A!
+    expect(row1Wrap.x, greaterThan(row1Text.x + row1Text.width));
+    expect(row1Wrap.x + row1Wrap.width, lessThan(row1Chords.first.x));
+    expect(row1Chords.last.x + row1Chords.last.width, closeTo(47.0, 1e-6));
+
+    final row2 = result.arranged.lines[2];
+    final row2Text = row2.fragments.firstWhere(
+      (f) => f.type == LyricsTextType.regularText,
+    );
+    final row2Chords = row2.fragments
+        .where((f) => f.type == LyricsTextType.chords)
+        .toList();
+    expect(row2Text.text, 'with every step you take');
+    expect(row2Chords.map((c) => c.text).toList(), ['D']);
+    expect(
+      row2.fragments.where((f) => f.type == LyricsTextType.lineWrapper),
+      isEmpty,
+    );
+    // Row 2 chord aligns with the exact same right edge as row 0 and row 1.
+    expect(row2Chords.last.x + row2Chords.last.width, closeTo(47.0, 1e-6));
+  });
+
+  test('ChordsAlignedRight keeps trailing chord groups intact and does not split mid-word chords', () {
+    // Trailing chords stay together on the final wrapped row instead of splitting A / D.
+    final trailing = const LyricsPipeline().process(
+      content: 'How my poor heart aches, with every step you take [A D]',
+      sourceNotation: ChordsNotation.english,
+      targetNotation: ChordsNotation.english,
+      displayStyle: ChordsDisplayStyle.chordsAlignedRight,
+      screenWRelative: 45.0,
+      measurer: measurer,
+    );
+    expect(trailing.arranged.lines.length, 2);
+    expect(
+      trailing.arranged.lines[0].fragments
+          .where((f) => f.type == LyricsTextType.chords),
+      isEmpty,
+    );
+    expect(
+      trailing.arranged.lines[1].fragments
+          .where((f) => f.type == LyricsTextType.chords)
+          .map((f) => f.text)
+          .toList(),
+      ['A D'],
+    );
+
+    // Mid-word chord keeps "belong" unbroken and attaches G to that row.
+    final midWord = const LyricsPipeline().process(
+      content: 'Oh can you be[G]long to me right now',
+      sourceNotation: ChordsNotation.english,
+      targetNotation: ChordsNotation.english,
+      displayStyle: ChordsDisplayStyle.chordsAlignedRight,
+      screenWRelative: 24.0,
+      measurer: measurer,
+    );
+    final allText = midWord.arranged.lines
+        .map(
+          (l) => l.fragments
+              .where((f) => f.type == LyricsTextType.regularText)
+              .map((f) => f.text)
+              .join(),
+        )
+        .toList();
+    expect(allText.any((t) => t.contains('belong')), isTrue);
+    final belongRow = midWord.arranged.lines.firstWhere(
+      (l) => l.fragments.any((f) => f.text.contains('belong')),
+    );
+    expect(
+      belongRow.fragments
+          .where((f) => f.type == LyricsTextType.chords)
+          .map((f) => f.text)
+          .toList(),
+      ['G'],
+    );
   });
 
   test('ChordsAbove positions chords above lyrics, prevents overlaps, and aligns single trailing chord left', () {

@@ -7,13 +7,59 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
+import '../../core/api/api_exception.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
 import '../catalog/library_controller.dart';
+import '../catalog/song_actions.dart';
+import '../catalog/string_simplifier.dart';
 import 'account_models.dart';
 import 'account_service.dart';
 import 'line_diff_view.dart';
+
+String _normalizeCatalogMatchKey(String value) {
+  return StringSimplifier.simplify(
+    value.trim().replaceAll(RegExp(r'\s+'), ' '),
+  );
+}
+
+/// Checks only the official public catalog (ignoring local My Songs) to see if
+/// a song with the same normalized title and artist already exists.
+Song? findOfficialCatalogSongMatch(
+  List<Song> publicSongs, {
+  required String title,
+  required String artist,
+}) {
+  final normTitle = _normalizeCatalogMatchKey(title);
+  final normArtist = _normalizeCatalogMatchKey(artist);
+  if (normTitle.isEmpty || normArtist.isEmpty) return null;
+  for (final song in publicSongs) {
+    if (_normalizeCatalogMatchKey(song.title) != normTitle) continue;
+    if (_normalizeCatalogMatchKey(song.artistsDisplay) == normArtist) {
+      return song;
+    }
+    for (final a in song.artists) {
+      if (_normalizeCatalogMatchKey(a.name) == normArtist) {
+        return song;
+      }
+    }
+  }
+  return null;
+}
+
+({String title, String artist}) parseInitialSongRequestQuery(String? query) {
+  final trimmed = (query ?? '').trim();
+  if (trimmed.isEmpty) return (title: '', artist: '');
+  final sep = trimmed.indexOf(' - ');
+  if (sep > 0 && sep + 3 < trimmed.length) {
+    return (
+      artist: trimmed.substring(0, sep).trim(),
+      title: trimmed.substring(sep + 3).trim(),
+    );
+  }
+  return (title: trimmed, artist: '');
+}
 
 String formatShortDateTime(DateTime? dt) {
   if (dt == null) return '';
@@ -22,55 +68,25 @@ String formatShortDateTime(DateTime? dt) {
   return '${local.year}-${two(local.month)}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
 }
 
-/// Two-tab screen for Feedback Inbox (2-way admin chat threads) and My Proposals
-/// (submitted songs with status + diff against the original catalog song).
+/// Feedback screen showing the anonymous 2-way Inbox and allowing users to send
+/// feedback messages or bug reports.
 class FeedbackInboxScreen extends ConsumerStatefulWidget {
-  const FeedbackInboxScreen({super.key, this.initialTab = 0});
-
-  final int initialTab;
+  const FeedbackInboxScreen({super.key});
 
   @override
   ConsumerState<FeedbackInboxScreen> createState() =>
       _FeedbackInboxScreenState();
 }
 
-class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
-
+class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen> {
   bool _loadingInbox = true;
   String? _inboxError;
   List<FeedbackThreadSummary> _threads = const [];
-  int _unreadTotal = 0;
-
-  bool _loadingProposals = true;
-  String? _proposalsError;
-  List<SongProposal> _proposals = const [];
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(
-      length: 2,
-      vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 1),
-    )..addListener(_onTabChanged);
     unawaited(_loadInbox());
-    unawaited(_loadProposals());
-  }
-
-  void _onTabChanged() {
-    if (mounted) {
-      setState(() {});
-    }
-  }
-
-  @override
-  void dispose() {
-    _tabController
-      ..removeListener(_onTabChanged)
-      ..dispose();
-    super.dispose();
   }
 
   Future<void> _loadInbox() async {
@@ -85,7 +101,6 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
       if (!mounted) return;
       setState(() {
         _threads = page.threads;
-        _unreadTotal = page.unreadTotal;
         _loadingInbox = false;
       });
       ref
@@ -97,28 +112,6 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
       setState(() {
         _inboxError = _formatAccountError(s, e);
         _loadingInbox = false;
-      });
-    }
-  }
-
-  Future<void> _loadProposals() async {
-    setState(() {
-      _loadingProposals = true;
-      _proposalsError = null;
-    });
-    try {
-      final page = await ref.read(accountServiceProvider).listMyProposals();
-      if (!mounted) return;
-      setState(() {
-        _proposals = page.proposals;
-        _loadingProposals = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      final s = AppStrings.of(context);
-      setState(() {
-        _proposalsError = _formatAccountError(s, e);
-        _loadingProposals = false;
       });
     }
   }
@@ -151,6 +144,393 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
     );
     if (!mounted) return;
     await _loadInbox();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        leading: context.canPop()
+            ? null
+            : IconButton(
+                tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
+                icon: const Icon(Icons.home_outlined),
+                onPressed: () => context.go(AppRoutes.top),
+              ),
+        title: Text(s.t('Feedback', 'Kontakt')),
+        actions: [
+          IconButton(
+            tooltip: s.t('Refresh', 'Odśwież'),
+            icon: const Icon(Icons.refresh),
+            onPressed: () => unawaited(_loadInbox()),
+          ),
+        ],
+      ),
+      body: _buildInboxBody(colorScheme),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openNewThreadDialog,
+        icon: const Icon(Icons.edit_outlined),
+        label: Text(s.t('New message', 'Nowa wiadomość')),
+      ),
+    );
+  }
+
+  Widget _buildInboxBody(ColorScheme colorScheme) {
+    final s = AppStrings.of(context);
+    if (_loadingInbox) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_inboxError != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.cloud_off_outlined,
+                size: 44,
+                color: colorScheme.outline,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                s.t('Could not load inbox', 'Nie udało się wczytać wiadomości'),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _inboxError!,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: _loadInbox,
+                icon: const Icon(Icons.refresh),
+                label: Text(s.retryLabel),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        Material(
+          color: colorScheme.surfaceContainerLow,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.shield_outlined,
+                  size: 18,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    s.t(
+                      'Messages are anonymous. No email needed. Replies arrive right here and inactive threads are automatically deleted after 90 days.',
+                      'Wiadomości są anonimowe. Bez podawania e-maila. Odpowiedzi pojawiają się tutaj, a nieaktywne wątki są automatycznie usuwane po 90 dniach.',
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _loadInbox,
+            child: _threads.isEmpty
+                ? LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
+                        ),
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.forum_outlined,
+                                  size: 48,
+                                  color: colorScheme.outline,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  s.t('No conversations yet', 'Brak rozmów'),
+                                  style: Theme.of(context).textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  s.t(
+                                    'Report a bug or send anonymous feedback. You can read replies right here.',
+                                    'Zgłoś błąd lub wyślij anonimową opinię. Odpowiedzi przeczytasz tutaj.',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.only(bottom: 84),
+                    itemCount: _threads.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, idx) {
+                      final thread = _threads[idx];
+                      return ListTile(
+                        leading: Badge(
+                          isLabelVisible: thread.unreadCount > 0,
+                          label: Text('${thread.unreadCount}'),
+                          child: Icon(
+                            thread.isClosed
+                                ? Icons.mark_chat_read_outlined
+                                : Icons.chat_bubble_outline,
+                            color: thread.unreadCount > 0
+                                ? colorScheme.primary
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        title: Text(
+                          thread.subject.isEmpty
+                              ? _categoryLabel(s, thread.category)
+                              : thread.subject,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: thread.unreadCount > 0
+                              ? const TextStyle(fontWeight: FontWeight.w600)
+                              : null,
+                        ),
+                        subtitle: Text(
+                          thread.lastMessagePreview?.isNotEmpty == true
+                              ? thread.lastMessagePreview!
+                              : '${_categoryLabel(s, thread.category)} · ${_threadStatusLabel(s, thread.status)}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              formatShortDateTime(
+                                thread.updatedAt ?? thread.createdAt,
+                              ),
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                            if (thread.isClosed)
+                              Text(
+                                s.t('Closed', 'Zamknięty'),
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(color: colorScheme.outline),
+                              ),
+                          ],
+                        ),
+                        onTap: () => unawaited(_openThread(thread)),
+                      );
+                    },
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Two-tab screen for "My Proposals" (full song submissions/edits) and
+/// "My Requests" (missing song requests by title & artist).
+class MyProposalsScreen extends ConsumerStatefulWidget {
+  const MyProposalsScreen({
+    super.key,
+    this.initialTab = 0,
+    this.autoOpenRequestDialog = false,
+    this.initialRequestQuery,
+  });
+
+  final int initialTab;
+  final bool autoOpenRequestDialog;
+  final String? initialRequestQuery;
+
+  @override
+  ConsumerState<MyProposalsScreen> createState() => _MyProposalsScreenState();
+}
+
+class _MyProposalsScreenState extends ConsumerState<MyProposalsScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+
+  bool _loadingProposals = true;
+  String? _proposalsError;
+  List<SongProposal> _proposals = const [];
+
+  bool _loadingRequests = true;
+  String? _requestsError;
+  List<MissingSongRequest> _requests = const [];
+
+  bool _autoOpened = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 1),
+    )..addListener(_onTabChanged);
+    unawaited(_loadProposals());
+    unawaited(_loadRequests());
+    if (widget.autoOpenRequestDialog) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _autoOpened) return;
+        _autoOpened = true;
+        unawaited(
+          _openRequestMissingSongDialog(
+            initialQuery: widget.initialRequestQuery,
+          ),
+        );
+      });
+    }
+  }
+
+  void _onTabChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController
+      ..removeListener(_onTabChanged)
+      ..dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadProposals() async {
+    setState(() {
+      _loadingProposals = true;
+      _proposalsError = null;
+    });
+    try {
+      final page = await ref.read(accountServiceProvider).listMyProposals();
+      if (!mounted) return;
+      setState(() {
+        _proposals = page.proposals;
+        _loadingProposals = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final s = AppStrings.of(context);
+      setState(() {
+        _proposalsError = _formatAccountError(s, e);
+        _loadingProposals = false;
+      });
+    }
+  }
+
+  Future<void> _loadRequests() async {
+    setState(() {
+      _loadingRequests = true;
+      _requestsError = null;
+    });
+    try {
+      final page = await ref.read(accountServiceProvider).listMySongRequests();
+      if (!mounted) return;
+      setState(() {
+        _requests = page.requests;
+        _loadingRequests = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final s = AppStrings.of(context);
+      setState(() {
+        _requestsError = _formatAccountError(s, e);
+        _loadingRequests = false;
+      });
+    }
+  }
+
+  Future<void> _openRequestMissingSongDialog({String? initialQuery}) async {
+    final created = await showDialog<MissingSongRequest>(
+      context: context,
+      builder: (dialogContext) =>
+          _RequestMissingSongDialog(initialQuery: initialQuery),
+    );
+    if (created == null || !mounted) return;
+    if (_tabController.index != 1) {
+      _tabController.animateTo(1);
+    }
+    unawaited(_loadRequests());
+    await _showRequestThankYouDialog(created);
+  }
+
+  Future<void> _showRequestThankYouDialog(MissingSongRequest req) async {
+    final s = AppStrings.of(context);
+    final router = ref.read(appRouterProvider);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: Icon(
+          Icons.check_circle_outline,
+          size: 36,
+          color: Theme.of(dialogContext).colorScheme.primary,
+        ),
+        title: Text(
+          s.t('Thank you for your request!', 'Dziękujemy za prośbę!'),
+        ),
+        content: Text(
+          s.t(
+            'Your request for "${req.title}" by ${req.artist} has been saved.\n\n'
+                'Want to play it sooner? We recommend adding it to My Songs on your own. '
+                'You can also use AI tools to quickly prepare the lyrics and chords, and propose it to the catalog later.',
+            'Twoja prośba o piosenkę "${req.title}" (${req.artist}) została zapisana.\n\n'
+                'Chcesz zagrać ją szybciej? Zachęcamy do samodzielnego dodania jej we Własnych. '
+                'Możesz też użyć narzędzi AI, aby szybko przygotować tekst z chwytami, a później zaproponować piosenkę do katalogu.',
+          ),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              unawaited(router.push('${AppRoutes.editor}/new'));
+            },
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(s.t('Add song myself', 'Dodaj samodzielnie')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(s.okLabel),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showProposalDetails(SongProposal proposal) {
@@ -298,7 +678,7 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
 
   @override
   Widget build(BuildContext context) {
-    // Ensure public catalog songs are loaded for proposal diff comparisons.
+    // Ensure public catalog songs are loaded for proposal diff & duplicate checks.
     ref.watch(libraryControllerProvider);
     final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
@@ -311,236 +691,41 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
                 icon: const Icon(Icons.home_outlined),
                 onPressed: () => context.go(AppRoutes.top),
               ),
-        title: Text(s.t('Feedback & Proposals', 'Kontakt i propozycje')),
+        title: Text(s.t('My Proposals', 'Moje propozycje')),
         actions: [
           IconButton(
             tooltip: s.t('Refresh', 'Odśwież'),
             icon: const Icon(Icons.refresh),
             onPressed: () {
-              unawaited(_loadInbox());
               unawaited(_loadProposals());
+              unawaited(_loadRequests());
             },
           ),
         ],
         bottom: TabBar(
           controller: _tabController,
           tabs: [
-            Tab(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(s.t('Inbox', 'Wiadomości')),
-                  if (_unreadTotal > 0) ...[
-                    const SizedBox(width: 6),
-                    Badge(label: Text('$_unreadTotal')),
-                  ],
-                ],
-              ),
-            ),
             Tab(text: s.t('My Proposals', 'Moje propozycje')),
+            Tab(text: s.t('My Requests', 'Moje prośby')),
           ],
         ),
       ),
       body: TabBarView(
         controller: _tabController,
         children: [
-          _buildInboxTab(colorScheme),
           _buildProposalsTab(colorScheme),
+          _buildRequestsTab(colorScheme),
         ],
       ),
-      floatingActionButton: _tabController.index == 0
+      floatingActionButton: _tabController.index == 1
           ? FloatingActionButton.extended(
-              onPressed: _openNewThreadDialog,
-              icon: const Icon(Icons.edit_outlined),
-              label: Text(s.t('New message', 'Nowa wiadomość')),
+              onPressed: () => unawaited(_openRequestMissingSongDialog()),
+              icon: const Icon(Icons.playlist_add_outlined),
+              label: Text(
+                s.t('Request missing song', 'Poproś o piosenkę'),
+              ),
             )
           : null,
-    );
-  }
-
-  Widget _buildInboxTab(ColorScheme colorScheme) {
-    final s = AppStrings.of(context);
-    if (_loadingInbox) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_inboxError != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.cloud_off_outlined,
-                size: 44,
-                color: colorScheme.outline,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                s.t('Could not load inbox', 'Nie udało się wczytać wiadomości'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _inboxError!,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                onPressed: _loadInbox,
-                icon: const Icon(Icons.refresh),
-                label: Text(s.retryLabel),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Column(
-      children: [
-        Material(
-          color: colorScheme.surfaceContainerLow,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.shield_outlined,
-                  size: 18,
-                  color: colorScheme.primary,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    s.t(
-                      'No email needed. Replies arrive right here and inactive threads are automatically deleted after 90 days.',
-                      'Bez podawania e-maila. Odpowiedzi pojawiają się tutaj, a nieaktywne wątki są automatycznie usuwane po 90 dniach.',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _loadInbox,
-            child: _threads.isEmpty
-                ? LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: constraints.maxHeight,
-                        ),
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.forum_outlined,
-                                  size: 48,
-                                  color: colorScheme.outline,
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  s.t('No conversations yet', 'Brak rozmów'),
-                                  style: Theme.of(context).textTheme.titleMedium,
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  s.t(
-                                    'Report a bug, request a missing song, or send general feedback. You can read replies right here.',
-                                    'Zgłoś błąd, poproś o brakującą piosenkę lub wyślij opinię. Odpowiedzi przeczytasz tutaj.',
-                                  ),
-                                  textAlign: TextAlign.center,
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-                : ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.only(bottom: 84),
-                    itemCount: _threads.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, idx) {
-                      final thread = _threads[idx];
-                      return ListTile(
-                        leading: Badge(
-                          isLabelVisible: thread.unreadCount > 0,
-                          label: Text('${thread.unreadCount}'),
-                          child: Icon(
-                            thread.isClosed
-                                ? Icons.mark_chat_read_outlined
-                                : Icons.chat_bubble_outline,
-                            color: thread.unreadCount > 0
-                                ? colorScheme.primary
-                                : colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        title: Text(
-                          thread.subject.isEmpty
-                              ? _categoryLabel(s, thread.category)
-                              : thread.subject,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: thread.unreadCount > 0
-                              ? const TextStyle(fontWeight: FontWeight.w600)
-                              : null,
-                        ),
-                        subtitle: Text(
-                          thread.lastMessagePreview?.isNotEmpty == true
-                              ? thread.lastMessagePreview!
-                              : '${_categoryLabel(s, thread.category)} · ${_threadStatusLabel(s, thread.status)}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              formatShortDateTime(
-                                thread.updatedAt ?? thread.createdAt,
-                              ),
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                            ),
-                            if (thread.isClosed)
-                              Text(
-                                s.t('Closed', 'Zamknięty'),
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: colorScheme.outline),
-                              ),
-                          ],
-                        ),
-                        onTap: () => unawaited(_openThread(thread)),
-                      );
-                    },
-                  ),
-          ),
-        ),
-      ],
     );
   }
 
@@ -676,6 +861,441 @@ class _FeedbackInboxScreenState extends ConsumerState<FeedbackInboxScreen>
             ),
     );
   }
+
+  Widget _buildRequestsTab(ColorScheme colorScheme) {
+    final s = AppStrings.of(context);
+    if (_loadingRequests) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_requestsError != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.cloud_off_outlined,
+                size: 44,
+                color: colorScheme.outline,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                s.t(
+                  'Could not load song requests',
+                  'Nie udało się wczytać próśb o piosenki',
+                ),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _requestsError!,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: _loadRequests,
+                icon: const Icon(Icons.refresh),
+                label: Text(s.retryLabel),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _loadRequests,
+      child: _requests.isEmpty
+          ? LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.playlist_add_outlined,
+                            size: 48,
+                            color: colorScheme.outline,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            s.t(
+                              'No missing song requests yet',
+                              'Brak próśb o brakujące piosenki',
+                            ),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            s.t(
+                              'Missing a song from the catalog? Request its title and artist so we know what to add next.',
+                              'Brakuje piosenki w katalogu? Zgłoś tytuł i wykonawcę, abyśmy wiedzieli, co dodać w pierwszej kolejności.',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 84),
+              itemCount: _requests.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, idx) {
+                final req = _requests[idx];
+                return ListTile(
+                  leading: Icon(
+                    req.isFulfilled
+                        ? Icons.check_circle_outline
+                        : Icons.music_note_outlined,
+                    color: req.isFulfilled
+                        ? Colors.green
+                        : colorScheme.primary,
+                  ),
+                  title: Text(
+                    req.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    [
+                      req.artist,
+                      if (req.requestedAt != null)
+                        formatShortDateTime(req.requestedAt),
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: _SongRequestStatusChip(status: req.status),
+                );
+              },
+            ),
+    );
+  }
+}
+
+class _SongRequestStatusChip extends StatelessWidget {
+  const _SongRequestStatusChip({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final lower = status.toLowerCase();
+    final (label, bg, fg) = switch (lower) {
+      'fulfilled' => (
+        s.t('Added', 'Dodana'),
+        Colors.green.withValues(alpha: 0.2),
+        Theme.of(context).brightness == Brightness.dark
+            ? Colors.lightGreenAccent.shade100
+            : Colors.green.shade900,
+      ),
+      'dismissed' => (
+        s.t('Closed', 'Zamknięta'),
+        colorScheme.surfaceContainerHighest,
+        colorScheme.onSurfaceVariant,
+      ),
+      _ => (
+        s.t('Requested', 'Zgłoszona'),
+        colorScheme.secondaryContainer,
+        colorScheme.onSecondaryContainer,
+      ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: fg,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _RequestMissingSongDialog extends ConsumerStatefulWidget {
+  const _RequestMissingSongDialog({this.initialQuery});
+
+  final String? initialQuery;
+
+  @override
+  ConsumerState<_RequestMissingSongDialog> createState() =>
+      _RequestMissingSongDialogState();
+}
+
+class _RequestMissingSongDialogState
+    extends ConsumerState<_RequestMissingSongDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _artistCtrl;
+  bool _submitting = false;
+  String? _error;
+  Song? _alreadyInCatalogSong;
+  bool _alreadyInCatalogRemote = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final parsed = parseInitialSongRequestQuery(widget.initialQuery);
+    _titleCtrl = TextEditingController(text: parsed.title);
+    _artistCtrl = TextEditingController(text: parsed.artist);
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _artistCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final s = AppStrings.of(context);
+    final title = _titleCtrl.text.trim();
+    final artist = _artistCtrl.text.trim();
+    if (title.isEmpty || artist.isEmpty) {
+      setState(() {
+        _alreadyInCatalogSong = null;
+        _alreadyInCatalogRemote = false;
+        _error = s.t(
+          'Please enter both the song title and the artist.',
+          'Podaj zarówno tytuł piosenki, jak i wykonawcę.',
+        );
+      });
+      return;
+    }
+
+    // Check against the official public catalog ONLY (ignoring local My Songs).
+    final publicSongs = ref.read(libraryControllerProvider).publicSongs;
+    final match = findOfficialCatalogSongMatch(
+      publicSongs,
+      title: title,
+      artist: artist,
+    );
+    if (match != null) {
+      setState(() {
+        _error = null;
+        _alreadyInCatalogSong = match;
+        _alreadyInCatalogRemote = false;
+      });
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+      _alreadyInCatalogSong = null;
+      _alreadyInCatalogRemote = false;
+    });
+    try {
+      final created = await ref
+          .read(accountServiceProvider)
+          .submitSongRequest(title: title, artist: artist);
+      if (!mounted) return;
+      Navigator.of(context).pop(created);
+    } catch (e) {
+      if (!mounted) return;
+      final isAlreadyInCatalog =
+          (e is ApiException && e.statusCode == 409) ||
+          (e is DioException && e.response?.statusCode == 409);
+      if (isAlreadyInCatalog) {
+        setState(() {
+          _submitting = false;
+          _error = null;
+          _alreadyInCatalogRemote = true;
+        });
+        return;
+      }
+      setState(() {
+        _submitting = false;
+        _error = _formatAccountError(s, e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Text(
+        s.t('Request a missing song', 'Zaproponuj brakującą piosenkę'),
+      ),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                s.t(
+                  'Enter the song title and artist so we can track the most requested songs.',
+                  'Podaj tytuł piosenki oraz wykonawcę, abyśmy mogli śledzić najczęściej poszukiwane utwory.',
+                ),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _titleCtrl,
+                enabled: !_submitting,
+                autofocus: _titleCtrl.text.isEmpty,
+                textInputAction: TextInputAction.next,
+                onChanged: (_) {
+                  if (_error != null ||
+                      _alreadyInCatalogSong != null ||
+                      _alreadyInCatalogRemote) {
+                    setState(() {
+                      _error = null;
+                      _alreadyInCatalogSong = null;
+                      _alreadyInCatalogRemote = false;
+                    });
+                  }
+                },
+                decoration: InputDecoration(
+                  labelText: s.t('Song title *', 'Tytuł piosenki *'),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _artistCtrl,
+                enabled: !_submitting,
+                autofocus: _titleCtrl.text.isNotEmpty && _artistCtrl.text.isEmpty,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => unawaited(_submit()),
+                onChanged: (_) {
+                  if (_error != null ||
+                      _alreadyInCatalogSong != null ||
+                      _alreadyInCatalogRemote) {
+                    setState(() {
+                      _error = null;
+                      _alreadyInCatalogSong = null;
+                      _alreadyInCatalogRemote = false;
+                    });
+                  }
+                },
+                decoration: InputDecoration(
+                  labelText: s.t('Artist *', 'Wykonawca *'),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              if (_alreadyInCatalogSong != null || _alreadyInCatalogRemote) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colorScheme.secondaryContainer.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 18,
+                            color: colorScheme.onSecondaryContainer,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _alreadyInCatalogSong != null
+                                  ? s.t(
+                                      'Good news! "${_alreadyInCatalogSong!.title}" (${_alreadyInCatalogSong!.artistsDisplay}) is already in the official catalog.',
+                                      'Dobra wiadomość! "${_alreadyInCatalogSong!.title}" (${_alreadyInCatalogSong!.artistsDisplay}) jest już w oficjalnym katalogu.',
+                                    )
+                                  : s.t(
+                                      'Good news! This song is already in the official catalog.',
+                                      'Dobra wiadomość! Ta piosenka jest już w oficjalnym katalogu.',
+                                    ),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: colorScheme.onSecondaryContainer,
+                                  ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_alreadyInCatalogSong != null) ...[
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () {
+                              final matched = _alreadyInCatalogSong!;
+                              Navigator.of(context).pop();
+                              unawaited(
+                                openSong(
+                                  context,
+                                  ref,
+                                  SongRef(songId: matched.id, isCustom: false),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.open_in_new, size: 16),
+                            label: Text(s.t('Open song', 'Otwórz piosenkę')),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: TextStyle(color: colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: Text(s.cancelLabel),
+        ),
+        FilledButton(
+          onPressed: _submitting ? null : _submit,
+          child: _submitting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(s.t('Send request', 'Wyślij prośbę')),
+        ),
+      ],
+    );
+  }
 }
 
 String _categoryLabel(AppStrings s, String category) {
@@ -799,20 +1419,44 @@ class _NewFeedbackThreadDialogState
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       title: Text(s.t('Send feedback', 'Wyślij wiadomość')),
       content: SizedBox(
-        width: 420,
+        width: 560,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.shield_outlined,
+                    size: 16,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      s.t(
+                        'Messages are anonymous. No email needed.',
+                        'Wiadomości są anonimowe. Bez podawania e-maila.',
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  for (final cat in const ['feedback', 'missing_song', 'bug'])
+                  for (final cat in const ['feedback', 'bug'])
                     ChoiceChip(
                       label: Text(_categoryLabel(s, cat)),
                       selected: _category == cat,
@@ -832,17 +1476,19 @@ class _NewFeedbackThreadDialogState
                   isDense: true,
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _messageCtrl,
                 enabled: !_sending,
-                maxLines: 5,
+                minLines: 7,
+                maxLines: 14,
                 autofocus: true,
                 decoration: InputDecoration(
                   labelText: s.t('Message', 'Wiadomość'),
+                  alignLabelWithHint: true,
                   hintText: s.t(
-                    'Share details, song requests, or steps to reproduce...',
-                    'Opisz szczegóły, prośbę o piosenkę lub kroki odtworzenia błędu...',
+                    'Share feedback, ideas, or steps to reproduce a bug...',
+                    'Opisz opinię, pomysł lub kroki odtworzenia błędu...',
                   ),
                   border: const OutlineInputBorder(),
                 ),
@@ -1300,8 +1946,7 @@ Future<void> showProposeSongDialog(
       ),
       action: SnackBarAction(
         label: s.t('View', 'Zobacz'),
-        onPressed: () =>
-            unawaited(router.push('${AppRoutes.feedback}?tab=proposals')),
+        onPressed: () => unawaited(router.push(AppRoutes.proposals)),
       ),
     ),
   );

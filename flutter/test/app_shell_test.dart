@@ -343,7 +343,34 @@ void main() {
       await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
 
-      // Scroll to bottom of Tools section to verify Chord Diagrams grid icon & Feedback after Settings.
+      // Scroll to bottom of Tools section to verify My Proposals (end of Library),
+      // Chord Diagrams grid icon, & Feedback after Settings.
+      await tester.scrollUntilVisible(
+        find.descendant(of: drawerFinder, matching: find.text('My Proposals')),
+        200,
+        scrollable: drawerScroll,
+      );
+      final historyY = tester
+          .getTopLeft(
+            find.descendant(of: drawerFinder, matching: find.text('History')),
+          )
+          .dy;
+      final proposalsY = tester
+          .getTopLeft(
+            find.descendant(
+              of: drawerFinder,
+              matching: find.text('My Proposals'),
+            ),
+          )
+          .dy;
+      final toolsY = tester
+          .getTopLeft(
+            find.descendant(of: drawerFinder, matching: find.text('Tools')),
+          )
+          .dy;
+      expect(proposalsY, greaterThan(historyY));
+      expect(proposalsY, lessThan(toolsY));
+
       await tester.scrollUntilVisible(
         find.descendant(of: drawerFinder, matching: find.text('Feedback')),
         200,

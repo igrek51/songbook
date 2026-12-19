@@ -100,6 +100,12 @@ const _DrawerEntry _favouritesDrawerEntry = _DrawerEntry(
   route: AppRoutes.favourites,
 );
 
+const _DrawerEntry _myProposalsDrawerEntry = _DrawerEntry(
+  label: 'My Proposals',
+  icon: Icons.publish_outlined,
+  route: AppRoutes.proposals,
+);
+
 const List<_DrawerEntry> _toolEntries = [
   _DrawerEntry(
     label: 'SongCast',
@@ -653,6 +659,7 @@ class SongbookDrawer extends ConsumerWidget {
         AppRoutes.playlists => s.drawerPlaylists,
         AppRoutes.favourites => s.drawerFavourites,
         AppRoutes.history => s.drawerHistory,
+        AppRoutes.proposals => s.drawerMyProposals,
         AppRoutes.cast => s.drawerSongCast,
         AppRoutes.chordDiagrams => s.drawerChordDiagrams,
         AppRoutes.settings => s.drawerSettings,
@@ -871,6 +878,7 @@ class SongbookDrawer extends ConsumerWidget {
             },
           ),
           buildTabTile(4), // History
+          buildTile(_myProposalsDrawerEntry), // My Proposals
           const Divider(height: 8),
           buildSectionHeader(s.drawerSectionTools),
           for (final entry in _toolEntries)

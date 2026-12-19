@@ -9,6 +9,7 @@ import '../render/text_width_measurer.dart';
 import '../syntax/major_scales.dart';
 import '../transpose/chords_transposer.dart';
 import 'chords_above_arranger.dart';
+import 'chords_aligned_right_arranger.dart';
 import 'word_wrapper.dart';
 
 class LyricsArranger {
@@ -41,6 +42,15 @@ class LyricsArranger {
       );
       for (final line in cloned.lines) {
         lines.addAll(aboveArranger.arrangeLine(line));
+      }
+    } else if (displayStyle == ChordsDisplayStyle.chordsAlignedRight) {
+      final rightArranger = ChordsAlignedRightArranger(
+        screenWRelative: screenWRelative,
+        measurer: measurer,
+        horizontalScroll: horizontalScroll,
+      );
+      for (final line in cloned.lines) {
+        lines.addAll(rightArranger.arrangeLine(line));
       }
     } else {
       for (final line in cloned.lines) {
@@ -77,30 +87,14 @@ class LyricsArranger {
         return fragments
             .where((f) => f.type == LyricsTextType.regularText)
             .toList();
-      case ChordsDisplayStyle.chordsAlignedRight:
-        final chords = fragments
-            .where((f) => f.type == LyricsTextType.chords)
-            .toList();
-        final texts = fragments
-            .where(
-              (f) =>
-                  f.type == LyricsTextType.regularText ||
-                  f.type == LyricsTextType.comment,
-            )
-            .toList();
-        if (chords.every((f) => f.text.trim().isEmpty)) {
-          return texts;
-        }
-        return [...texts, ...chords, _chordSpaceFragment()];
-      case ChordsDisplayStyle.chordsInline || ChordsDisplayStyle.chordsAbove:
+      case ChordsDisplayStyle.chordsInline ||
+          ChordsDisplayStyle.chordsAbove ||
+          ChordsDisplayStyle.chordsAlignedRight:
         return List<LyricsFragment>.of(fragments);
     }
   }
 
   LyricsLine _postProcessLine(LyricsLine line) {
-    if (displayStyle == ChordsDisplayStyle.chordsAlignedRight) {
-      _alignChordsRight(line);
-    }
     final fragments = <LyricsFragment>[];
     for (final f in line.fragments) {
       f.text = f.text.trimRight();
@@ -120,19 +114,6 @@ class LyricsArranger {
     for (final fragment in fragments) {
       fragment.x = x;
       x += fragment.width;
-    }
-  }
-
-  void _alignChordsRight(LyricsLine line) {
-    final chords = line.fragments
-        .where((f) => f.type == LyricsTextType.chords)
-        .toList();
-    if (chords.isEmpty) return;
-    final lastChord = chords.last;
-    final moveRightBy = screenWRelative - (lastChord.x + lastChord.width);
-    if (moveRightBy <= 0) return;
-    for (final chordFragment in chords) {
-      chordFragment.x += moveRightBy;
     }
   }
 
@@ -173,11 +154,6 @@ class LyricsArranger {
   static bool _touches(LyricsFragment? left, LyricsFragment? right) {
     if (left == null || right == null) return false;
     return !left.text.endsWith(' ') && !right.text.startsWith(' ');
-  }
-
-  LyricsFragment _chordSpaceFragment() {
-    final w = measurer.charWidth(LyricsTextType.chords, ' ');
-    return LyricsFragment(text: ' ', type: LyricsTextType.chords, width: w);
   }
 }
 

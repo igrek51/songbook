@@ -280,6 +280,22 @@ void main() {
             'has_more': false,
           });
         }
+        if (opts.path == '/accounts/me/song-requests') {
+          return (200, {
+            'requests': [
+              {
+                'id': 'req-1',
+                'title': 'Hotel California',
+                'artist': 'Eagles',
+                'status': 'open',
+                'request_count': 3,
+                'requested_at': '2026-12-18T20:00:00Z',
+                'last_requested_at': '2026-12-18T20:00:00Z',
+              },
+            ],
+            'has_more': false,
+          });
+        }
         return (200, const <String, Object?>{});
       });
 
@@ -304,50 +320,227 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Feedback screen is now dedicated to Inbox (no My Proposals tab) with anonymous notice.
       expect(find.text('Capo suggestion'), findsOneWidget);
       expect(find.text('2'), findsWidgets);
-      // New message FAB is visible on Inbox tab.
       expect(find.text('New message'), findsOneWidget);
+      expect(find.textContaining('Messages are anonymous'), findsOneWidget);
+      expect(find.text('My Proposals'), findsNothing);
 
-      await tester.tap(find.text('My Proposals'));
+      // Larger Feedback compose dialog shows anonymous notice and only Feedback + Bug report chips.
+      await tester.tap(find.text('New message'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Messages are anonymous. No email needed.'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(ChoiceChip, 'Feedback'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Bug report'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Missing song'), findsNothing);
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
-      // New message FAB hides on My Proposals tab.
-      expect(find.text('New message'), findsNothing);
-      expect(find.text('Wonderwall'), findsOneWidget);
-      expect(find.text('Pending'), findsOneWidget);
-
-      await tester.tap(find.text('Wonderwall'));
-      await tester.pumpAndSettle();
-
-      expect(find.textContaining('Changes compared to "Wonderwall"'), findsOneWidget);
-      expect(find.text('+1'), findsOneWidget);
-
-      // Dismiss proposal details sheet, return to Inbox, and open thread detail.
-      Navigator.of(tester.element(find.text('+1'))).pop();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Inbox'));
-      await tester.pumpAndSettle();
-      expect(find.text('New message'), findsOneWidget);
-
+      // Open thread detail and verify reply button state.
       await tester.tap(find.text('Capo suggestion'));
       await tester.pumpAndSettle();
 
       expect(find.text('Could you add capo info?'), findsOneWidget);
       expect(find.text('Thanks! We added it.'), findsOneWidget);
-      // Send button is disabled while reply text is empty.
       final sendBtnEmpty = tester.widget<IconButton>(
         find.widgetWithIcon(IconButton, Icons.send),
       );
       expect(sendBtnEmpty.onPressed, isNull);
 
-      // Typing enables the Send button.
       await tester.enterText(find.byType(TextField), 'Awesome, thanks!');
       await tester.pumpAndSettle();
       final sendBtnReady = tester.widget<IconButton>(
         find.widgetWithIcon(IconButton, Icons.send),
       );
       expect(sendBtnReady.onPressed, isNotNull);
+
+      // Navigate to My Proposals screen (2 tabs: My Proposals + My Requests).
+      router.go(AppRoutes.proposals);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Wonderwall'), findsOneWidget);
+      expect(find.text('Pending'), findsOneWidget);
+      expect(find.text('My Requests'), findsOneWidget);
+      expect(find.text('Request missing song'), findsNothing);
+
+      await tester.tap(find.text('Wonderwall'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Changes compared to "Wonderwall"'), findsOneWidget);
+      expect(find.text('+1'), findsOneWidget);
+      Navigator.of(tester.element(find.text('+1'))).pop();
+      await tester.pumpAndSettle();
+
+      // Switch to My Requests tab -> shows existing requests & Request missing song FAB.
+      await tester.tap(find.text('My Requests'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hotel California'), findsOneWidget);
+      expect(find.text('Request missing song'), findsOneWidget);
     });
+
+    testWidgets(
+      'Search empty state opens Request missing song dialog, validates & trims inputs, blocks official catalog duplicates (ignoring My Songs), and shows thank-you with AI recommendation',
+      (tester) async {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+
+        // Seed 1 official catalog song and 1 local My Song (NOT in official catalog).
+        await catalogStore.upsertSongs([
+          Song(
+            id: 'song-official-1',
+            title: 'Wish You Were Here',
+            artists: const [Artist(id: 'art-pf', name: 'Pink Floyd')],
+            versions: [
+              SongVersion(
+                id: 'ver-pf',
+                songId: 'song-official-1',
+                versionNumber: 1,
+                isDefault: true,
+                content: '[Em]So, so you think you can tell',
+              ),
+            ],
+          ),
+        ]);
+        await userStore.upsertCustomSong(
+          CustomSong(
+            id: 'custom-only-1',
+            title: 'Local Draft Song',
+            artist: 'Garage Band',
+            content: '[Am]Hello',
+          ),
+        );
+
+        final sentRequests = <Map<String, Object?>>[];
+        final dio = Dio(
+          BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+        );
+        dio.httpClientAdapter = _MockJsonAdapter((opts) async {
+          if (opts.path == '/accounts/me/proposals') {
+            return (200, {'proposals': const <Object>[], 'has_more': false});
+          }
+          if (opts.path == '/accounts/me/song-requests') {
+            return (200, {
+              'requests': [
+                for (var i = 0; i < sentRequests.length; i++)
+                  {
+                    'id': 'req-$i',
+                    'title': sentRequests[i]['title'],
+                    'artist': sentRequests[i]['artist'],
+                    'status': 'open',
+                    'request_count': 1,
+                    'requested_at': '2026-12-18T21:00:00Z',
+                    'last_requested_at': '2026-12-18T21:00:00Z',
+                  },
+              ],
+              'has_more': false,
+            });
+          }
+          if (opts.path == '/song-requests' && opts.method == 'POST') {
+            final data = (opts.data as Map).cast<String, Object?>();
+            sentRequests.add(data);
+            return (201, {
+              'id': 'req-${sentRequests.length}',
+              'title': data['title'],
+              'artist': data['artist'],
+              'status': 'open',
+              'request_count': 1,
+              'requested_at': '2026-12-18T21:00:00Z',
+              'last_requested_at': '2026-12-18T21:00:00Z',
+            });
+          }
+          return (200, const <String, Object?>{});
+        });
+
+        final router = createAppRouter(initialLocation: AppRoutes.search);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              songbookDioProvider.overrideWithValue(dio),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Search for something that does not exist -> "Propose a missing song" button appears.
+        await tester.enterText(find.byType(TextField), 'Comfortably Numb');
+        await tester.pump(const Duration(milliseconds: 220));
+        await tester.pumpAndSettle();
+
+        expect(find.text('No matching songs'), findsOneWidget);
+        expect(find.text('Propose a missing song'), findsOneWidget);
+
+        // Tap button -> navigates to My Proposals / My Requests and opens the request dialog prefilled.
+        await tester.tap(find.text('Propose a missing song'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Request a missing song'), findsOneWidget);
+        final titleField = find.widgetWithText(TextField, 'Song title *');
+        final artistField = find.widgetWithText(TextField, 'Artist *');
+        expect(
+          tester.widget<TextField>(titleField).controller?.text,
+          'Comfortably Numb',
+        );
+
+        // Whitespace-only artist is rejected.
+        await tester.enterText(artistField, '   ');
+        await tester.tap(find.text('Send request'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Please enter both the song title and the artist.'),
+          findsOneWidget,
+        );
+        expect(sentRequests, isEmpty);
+
+        // Official catalog duplicate is blocked (no network call) and kindly reported.
+        await tester.enterText(titleField, '  wish  you were here ');
+        await tester.enterText(artistField, ' pink floyd ');
+        await tester.tap(find.text('Send request'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('already in the official catalog'),
+          findsOneWidget,
+        );
+        expect(find.text('Open song'), findsOneWidget);
+        expect(sentRequests, isEmpty);
+
+        // Local My Song ("Local Draft Song" / "Garage Band") is NOT in official catalog -> allowed & trimmed!
+        await tester.enterText(titleField, '  Local Draft Song  ');
+        await tester.enterText(artistField, '  Garage Band  ');
+        await tester.tap(find.text('Send request'));
+        await tester.pumpAndSettle();
+
+        expect(sentRequests, hasLength(1));
+        expect(sentRequests.first['title'], 'Local Draft Song');
+        expect(sentRequests.first['artist'], 'Garage Band');
+
+        // Thank-you dialog appears recommending adding on their own with AI tools.
+        expect(find.text('Thank you for your request!'), findsOneWidget);
+        expect(find.textContaining('AI tools'), findsOneWidget);
+        expect(find.text('Add song myself'), findsOneWidget);
+        await tester.tap(find.widgetWithText(FilledButton, 'OK'));
+        await tester.pumpAndSettle();
+
+        // Sent request is now visible in My Requests tab.
+        expect(find.text('Local Draft Song'), findsOneWidget);
+        expect(find.textContaining('Garage Band'), findsOneWidget);
+      },
+    );
   });
 }

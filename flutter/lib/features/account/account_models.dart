@@ -279,6 +279,70 @@ class ProposalListPage {
   }
 }
 
+@immutable
+class MissingSongRequest {
+  const MissingSongRequest({
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.status,
+    this.requestCount = 1,
+    this.requestedAt,
+    this.lastRequestedAt,
+  });
+
+  final String id;
+  final String title;
+  final String artist;
+  final String status;
+  final int requestCount;
+  final DateTime? requestedAt;
+  final DateTime? lastRequestedAt;
+
+  bool get isFulfilled => status.toLowerCase() == 'fulfilled';
+  bool get isDismissed => status.toLowerCase() == 'dismissed';
+
+  factory MissingSongRequest.fromJson(Map<String, Object?> json) {
+    return MissingSongRequest(
+      id: (json['id'] as String?) ?? '',
+      title: (json['title'] as String?) ?? '',
+      artist: (json['artist'] as String?) ?? '',
+      status: (json['status'] as String?) ?? 'open',
+      requestCount: (json['request_count'] as num?)?.toInt() ?? 1,
+      requestedAt: _parseIsoDate(json['requested_at'] ?? json['created_at']),
+      lastRequestedAt: _parseIsoDate(json['last_requested_at']),
+    );
+  }
+}
+
+@immutable
+class MissingSongRequestListPage {
+  MissingSongRequestListPage({
+    required List<MissingSongRequest> requests,
+    this.hasMore = false,
+    this.nextCursor,
+  }) : requests = List<MissingSongRequest>.unmodifiable(requests);
+
+  final List<MissingSongRequest> requests;
+  final bool hasMore;
+  final String? nextCursor;
+
+  factory MissingSongRequestListPage.fromJson(Map<String, Object?> json) {
+    final raw = (json['requests'] as List<Object?>?) ?? const [];
+    return MissingSongRequestListPage(
+      requests: [
+        for (final item in raw)
+          if (item is Map)
+            MissingSongRequest.fromJson(
+              item.map((k, v) => MapEntry(k.toString(), v)),
+            ),
+      ],
+      hasMore: (json['has_more'] as bool?) ?? false,
+      nextCursor: json['next_cursor'] as String?,
+    );
+  }
+}
+
 enum DiffKind { unchanged, added, removed }
 
 @immutable
