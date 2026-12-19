@@ -16,6 +16,7 @@ import '../../core/storage/debounced_saver.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/user_data_store.dart';
 import '../../l10n/app_strings.dart';
+import '../../platform/chord_audio.dart';
 import '../../platform/platform_bridge.dart';
 import '../cast/cast_controller.dart';
 import '../cast/cast_preview_bar.dart';
@@ -1851,13 +1852,26 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                               ),
                             );
                           },
-                          onChordTap: _hasDismissibleDockedPanel
+                          onChordTap:
+                              _hasDismissibleDockedPanel ||
+                                  (!settings.playChordOnTap &&
+                                      !settings.openChordDiagramOnTap)
                               ? null
                               : (chordName) {
                                   if (_autoscrollController.isRunning) {
                                     _autoscrollController.stop();
                                   }
-                                  _openChordsSheet(initialChord: chordName);
+                                  if (settings.playChordOnTap) {
+                                    ref
+                                        .read(chordAudioPlayerProvider)
+                                        .playChordName(
+                                          chordName,
+                                          notation: settings.chordsNotation,
+                                        );
+                                  }
+                                  if (settings.openChordDiagramOnTap) {
+                                    _openChordsSheet(initialChord: chordName);
+                                  }
                                 },
                           onCanvasTap: () {
                             if (_hasDismissibleDockedPanel) {

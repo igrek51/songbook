@@ -29,6 +29,8 @@ class AppSettings {
     this.randomFavouriteSongsOnly = false,
     this.randomPlaylistSongs = false,
     this.restoreTransposition = true,
+    this.playChordOnTap = true,
+    this.openChordDiagramOnTap = true,
     this.keepScreenOn = true,
     this.trimWhitespaces = true,
     this.horizontalScroll = false,
@@ -75,6 +77,8 @@ class AppSettings {
   final bool randomFavouriteSongsOnly;
   final bool randomPlaylistSongs;
   final bool restoreTransposition;
+  final bool playChordOnTap;
+  final bool openChordDiagramOnTap;
   final bool keepScreenOn;
   final bool trimWhitespaces;
   final bool horizontalScroll;
@@ -116,6 +120,8 @@ class AppSettings {
     bool? randomFavouriteSongsOnly,
     bool? randomPlaylistSongs,
     bool? restoreTransposition,
+    bool? playChordOnTap,
+    bool? openChordDiagramOnTap,
     bool? keepScreenOn,
     bool? trimWhitespaces,
     bool? horizontalScroll,
@@ -164,6 +170,9 @@ class AppSettings {
           randomFavouriteSongsOnly ?? this.randomFavouriteSongsOnly,
       randomPlaylistSongs: randomPlaylistSongs ?? this.randomPlaylistSongs,
       restoreTransposition: restoreTransposition ?? this.restoreTransposition,
+      playChordOnTap: playChordOnTap ?? this.playChordOnTap,
+      openChordDiagramOnTap:
+          openChordDiagramOnTap ?? this.openChordDiagramOnTap,
       keepScreenOn: keepScreenOn ?? this.keepScreenOn,
       trimWhitespaces: trimWhitespaces ?? this.trimWhitespaces,
       horizontalScroll: horizontalScroll ?? this.horizontalScroll,
@@ -255,6 +264,9 @@ class AppSettings {
           (json['random_favourite_songs_only'] as bool?) ?? false,
       randomPlaylistSongs: (json['random_playlist_songs'] as bool?) ?? false,
       restoreTransposition: (json['restore_transposition'] as bool?) ?? true,
+      playChordOnTap: (json['play_chord_on_tap'] as bool?) ?? true,
+      openChordDiagramOnTap:
+          (json['open_chord_diagram_on_tap'] as bool?) ?? true,
       keepScreenOn: (json['keep_screen_on'] as bool?) ?? true,
       trimWhitespaces: (json['trim_whitespaces'] as bool?) ?? true,
       horizontalScroll: (json['horizontal_scroll'] as bool?) ?? false,
@@ -311,6 +323,8 @@ class AppSettings {
     'random_favourite_songs_only': randomFavouriteSongsOnly,
     'random_playlist_songs': randomPlaylistSongs,
     'restore_transposition': restoreTransposition,
+    'play_chord_on_tap': playChordOnTap,
+    'open_chord_diagram_on_tap': openChordDiagramOnTap,
     'keep_screen_on': keepScreenOn,
     'trim_whitespaces': trimWhitespaces,
     'horizontal_scroll': horizontalScroll,
@@ -359,6 +373,8 @@ class AppSettings {
           randomFavouriteSongsOnly == other.randomFavouriteSongsOnly &&
           randomPlaylistSongs == other.randomPlaylistSongs &&
           restoreTransposition == other.restoreTransposition &&
+          playChordOnTap == other.playChordOnTap &&
+          openChordDiagramOnTap == other.openChordDiagramOnTap &&
           keepScreenOn == other.keepScreenOn &&
           trimWhitespaces == other.trimWhitespaces &&
           horizontalScroll == other.horizontalScroll &&
@@ -401,6 +417,8 @@ class AppSettings {
     randomFavouriteSongsOnly,
     randomPlaylistSongs,
     restoreTransposition,
+    playChordOnTap,
+    openChordDiagramOnTap,
     keepScreenOn,
     trimWhitespaces,
     horizontalScroll,

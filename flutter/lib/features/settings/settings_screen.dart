@@ -210,6 +210,24 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.chords,
   ),
   _SearchableSettingEntry(
+    keyId: 'play_chord_on_tap',
+    title: 'Play chord on tap',
+    titlePl: 'Odtwarzaj chwyt po kliknięciu',
+    subtitle: 'Strum tapped chords on acoustic guitar in Song Preview and Editor',
+    subtitlePl: 'Odtwarzaj kliknięte chwyty na gitarze w podglądzie piosenki i edytorze',
+    keywords: 'play chord sound audio guitar tap click strum dźwięk chwyt gitara kliknięcie',
+    category: _SettingsCategory.chords,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'open_chord_diagram_on_tap',
+    title: 'Open chord diagrams on tap',
+    titlePl: 'Otwieraj diagramy chwytów po kliknięciu',
+    subtitle: 'Show the chord diagram sheet when tapping a chord in Song Preview',
+    subtitlePl: 'Pokaż diagramy chwytów po kliknięciu chwytu w podglądzie piosenki',
+    keywords: 'open chord diagram tap click sheet fingering diagramy chwytów kliknięcie',
+    category: _SettingsCategory.chords,
+  ),
+  _SearchableSettingEntry(
     keyId: 'restore_transposition',
     title: 'Restore transposition per song',
     titlePl: 'Zapamiętuj transpozycję piosenek',
@@ -1183,6 +1201,42 @@ class _ChordsSettingsBody extends ConsumerWidget {
                 ),
               ),
             ],
+          ),
+        ),
+        wrap(
+          'play_chord_on_tap',
+          SwitchListTile(
+            title: Text(
+              s.t('Play chord on tap', 'Odtwarzaj chwyt po kliknięciu'),
+            ),
+            subtitle: Text(
+              s.t(
+                'Strum tapped chords on acoustic guitar in Song Preview and Editor',
+                'Odtwarzaj kliknięte chwyty na gitarze w podglądzie piosenki i edytorze',
+              ),
+            ),
+            value: settings.playChordOnTap,
+            onChanged: (v) => save(settings.copyWith(playChordOnTap: v)),
+          ),
+        ),
+        wrap(
+          'open_chord_diagram_on_tap',
+          SwitchListTile(
+            title: Text(
+              s.t(
+                'Open chord diagrams on tap',
+                'Otwieraj diagramy chwytów po kliknięciu',
+              ),
+            ),
+            subtitle: Text(
+              s.t(
+                'Show the chord diagram sheet when tapping a chord in Song Preview',
+                'Pokaż diagramy chwytów po kliknięciu chwytu w podglądzie piosenki',
+              ),
+            ),
+            value: settings.openChordDiagramOnTap,
+            onChanged: (v) =>
+                save(settings.copyWith(openChordDiagramOnTap: v)),
           ),
         ),
         wrap(

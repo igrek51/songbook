@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/chords/chords.dart';
 import '../../core/models/enums.dart';
 import '../../l10n/app_strings.dart';
+import '../../platform/chord_audio.dart';
 
 /// Crisp vector fretboard chord diagram supporting both Vertical (nut at top)
 /// and Horizontal (nut on left) orientations for Guitar, Ukulele, and Mandolin.
@@ -602,6 +604,24 @@ class ChordDiagramViewer extends StatefulWidget {
 
 class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
   int _voicingIndex = 0;
+  ChordAudioPlayer? _fallbackPlayer;
+
+  @override
+  void dispose() {
+    _fallbackPlayer?.dispose();
+    super.dispose();
+  }
+
+  ChordAudioPlayer _audioPlayer(BuildContext context) {
+    try {
+      return ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(chordAudioPlayerProvider);
+    } catch (_) {
+      return _fallbackPlayer ??= createChordAudioPlayer();
+    }
+  }
 
   @override
   void didUpdateWidget(covariant ChordDiagramViewer oldWidget) {
@@ -678,7 +698,22 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(displayTitle, style: theme.textTheme.titleLarge),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(displayTitle, style: theme.textTheme.titleLarge),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: s.t('Play chord', 'Odtwórz chwyt'),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.volume_up_outlined, size: 22),
+                onPressed: () => _audioPlayer(context).playChordName(
+                  rawChord,
+                  notation: widget.sourceNotation,
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -745,7 +780,29 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(displayTitle, style: theme.textTheme.titleLarge),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(displayTitle, style: theme.textTheme.titleLarge),
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: s.t('Play chord', 'Odtwórz chwyt'),
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.volume_up_outlined, size: 22),
+              onPressed: () {
+                final player = _audioPlayer(context);
+                if (widget.instrument == ChordsInstrument.guitar) {
+                  player.playGuitarFrets(current.frets);
+                } else {
+                  player.playChordName(
+                    rawChord,
+                    notation: widget.sourceNotation,
+                  );
+                }
+              },
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
         diagram,
         if (notes.isNotEmpty) ...[

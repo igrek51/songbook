@@ -283,6 +283,17 @@ class MainActivity : FlutterActivity() {
                 result.success(true)
             }
 
+            "playPcmAudio" -> {
+                val pcm16 = call.argument<ByteArray>("pcm16")
+                val sampleRate = call.argument<Int>("sampleRate") ?: 44100
+                if (pcm16 == null || pcm16.isEmpty()) {
+                    result.success(false)
+                } else {
+                    playPcm16Audio(pcm16, sampleRate)
+                    result.success(true)
+                }
+            }
+
             else -> result.notImplemented()
         }
     }
@@ -661,6 +672,69 @@ class MainActivity : FlutterActivity() {
                 try {
                     track?.release()
                 } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    @Volatile
+    private var activeChordTrack: AudioTrack? = null
+
+    private fun stopActiveChordTrack() {
+        val prev = activeChordTrack
+        activeChordTrack = null
+        if (prev != null) {
+            try {
+                prev.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                prev.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun playPcm16Audio(pcm16: ByteArray, sampleRate: Int) {
+        audioExecutor.execute {
+            var track: AudioTrack? = null
+            try {
+                stopActiveChordTrack()
+                val minBuf = AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                val bufferBytes = maxOf(pcm16.size, if (minBuf > 0) minBuf else pcm16.size)
+                val padded = if (bufferBytes > pcm16.size) pcm16.copyOf(bufferBytes) else pcm16
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(bufferBytes)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+                activeChordTrack = track
+                track.write(padded, 0, padded.size)
+                track.play()
+                val durationMs = ((pcm16.size / 2) * 1000L) / maxOf(sampleRate, 8000)
+                Thread.sleep(durationMs + 40L)
+                if (activeChordTrack === track) {
+                    stopActiveChordTrack()
+                }
+            } catch (_: Exception) {
+                if (track != null && activeChordTrack === track) {
+                    stopActiveChordTrack()
                 }
             }
         }

@@ -1,6 +1,8 @@
 export 'arranger/chords_above_arranger.dart';
+export 'arranger/chords_aligned_right_arranger.dart';
 export 'arranger/lyrics_arranger.dart';
 export 'arranger/word_wrapper.dart';
+export 'audio/guitar_chord_synthesizer.dart';
 export 'detect/key_detector.dart';
 export 'detect/unique_chords_finder.dart';
 export 'diagram/chord_detector.dart';

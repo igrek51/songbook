@@ -11,6 +11,7 @@ import '../../core/api/api_exception.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
+import '../../platform/chord_audio.dart';
 import '../../platform/platform_bridge.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
@@ -751,14 +752,30 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                 showEyeFocus: false,
                 onFontSizeChanged: (next) =>
                     setState(() => _localFontSize = next.clamp(12.0, 48.0)),
-                onChordTap: (chord) => unawaited(
-                  showSongChordsSheet(
-                    context,
-                    ref,
-                    uniqueChords: _uniqueChords,
-                    initialChord: chord,
-                  ),
-                ),
+                onChordTap:
+                    (!settings.playChordOnTap &&
+                        !settings.openChordDiagramOnTap)
+                    ? null
+                    : (chord) {
+                        if (settings.playChordOnTap) {
+                          ref
+                              .read(chordAudioPlayerProvider)
+                              .playChordName(
+                                chord,
+                                notation: settings.chordsNotation,
+                              );
+                        }
+                        if (settings.openChordDiagramOnTap) {
+                          unawaited(
+                            showSongChordsSheet(
+                              context,
+                              ref,
+                              uniqueChords: _uniqueChords,
+                              initialChord: chord,
+                            ),
+                          );
+                        }
+                      },
                 onHorizontalFling: (dir) {
                   if (dir > 0 && nextPlaylistIndex != null) {
                     _selectPlaylistEntry(nextPlaylistIndex);

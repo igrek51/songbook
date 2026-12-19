@@ -10,6 +10,7 @@ import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
+import '../../platform/chord_audio.dart';
 import '../account/account_screens.dart';
 import '../catalog/library_controller.dart';
 import '../preview/lyrics_canvas.dart';
@@ -2364,6 +2365,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   forceSharps: library.settings.forceSharpNotes,
                   horizontalScroll: library.settings.horizontalScroll,
                   showEyeFocus: false,
+                  onChordTap: library.settings.playChordOnTap
+                      ? (chordName) => ref
+                            .read(chordAudioPlayerProvider)
+                            .playChordName(
+                              chordName,
+                              notation: library.settings.chordsNotation,
+                            )
+                      : null,
                 ),
         ),
       ],
