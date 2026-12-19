@@ -134,12 +134,12 @@ void main() {
       await tester.tap(find.text('Align misplaced mid-word chords'));
       await tester.pumpAndSettle();
 
-      // Open AI Helper sheet and verify both modes exist.
+      // Open AI Helper sheet and verify unified 2-tab layout.
       await tester.ensureVisible(find.text('AI Helper'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('AI Helper'));
       await tester.pumpAndSettle();
-      expect(find.text('Smart Prompt (Free)'), findsOneWidget);
+      expect(find.text('AI Composer (Free)'), findsOneWidget);
       expect(find.text('Gemini API (BYOK)'), findsOneWidget);
       Navigator.of(tester.element(find.text('AI Chord Helper'))).pop();
       await tester.pumpAndSettle();
@@ -336,6 +336,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('AI Helper'));
       await tester.pumpAndSettle();
+      expect(find.text('AI Composer (Free)'), findsOneWidget);
       expect(find.text('Paste'), findsOneWidget);
       final applyBtn = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Apply & validate'),
@@ -344,8 +345,51 @@ void main() {
       await tester.tap(find.text('Gemini API (BYOK)'));
       await tester.pumpAndSettle();
       expect(find.text('Get a free key at aistudio.google.com'), findsOneWidget);
+      expect(find.text('Fix & format with Gemini'), findsOneWidget);
       Navigator.of(tester.element(find.text('AI Chord Helper'))).pop();
       await tester.pumpAndSettle();
+
+      // Clear editor lyrics -> AI Composer validates missing title/lyrics and
+      // applies sanitized lyrics + fills empty Title/Artist metadata.
+      await tester.enterText(lyricsFinder, '');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('AI Helper'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('AI Helper'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Copy prompt'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter a song title or some lyrics first.'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Song title'),
+        'Every Breath You Take',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Artist'),
+        'The Police',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Paste AI result here'),
+        '[Verse 1]\nOh can\'t you [C]see, you belong to [G]me',
+      );
+      await tester.pumpAndSettle();
+      final applyComposerBtn = find.widgetWithText(
+        FilledButton,
+        'Apply & validate',
+      );
+      await tester.ensureVisible(applyComposerBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(applyComposerBtn);
+      await tester.pumpAndSettle();
+
+      expect(ctrl.text, "Oh can't you [C]see, you belong to [G]me");
+      expect(find.textContaining('Every Breath You Take'), findsWidgets);
+      expect(find.textContaining('The Police'), findsWidgets);
     },
   );
 

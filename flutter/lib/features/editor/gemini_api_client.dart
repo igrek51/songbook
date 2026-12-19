@@ -27,39 +27,77 @@ class GeminiByokClient {
   final Future<void> Function(String? key) writeApiKey;
   final Dio _dio;
 
-  Future<({String formatted, String? validationWarning})> formatWithGemini({
+  /// Compose from scratch or fix/format existing lyrics & chords using
+  /// Gemini 2.5 Flash with Google Search grounding enabled so Gemini can
+  /// verify lyrics & chords from the web before formatting into Songbook
+  /// inline notation.
+  Future<({String formatted, String? validationWarning})> composeWithGemini({
     required String title,
     String? artist,
     String? rawInput,
     required ChordsNotation notation,
     bool forceSharpNotes = false,
-  }) async {
-    final apiKey = (await readApiKey())?.trim();
-    if (apiKey == null || apiKey.isEmpty) {
-      throw StateError('Enter your Gemini API key first.');
-    }
-
+  }) {
     final prompt = AiChordHelper.buildPrompt(
       title: title,
       artist: artist,
       rawInput: rawInput,
       notation: notation,
     );
+    return _generateWithGemini(
+      prompt: prompt,
+      notation: notation,
+      forceSharpNotes: forceSharpNotes,
+      useGoogleSearchGrounding: true,
+    );
+  }
+
+  /// Alias kept for callers expecting the previous method name.
+  Future<({String formatted, String? validationWarning})> formatWithGemini({
+    required String title,
+    String? artist,
+    String? rawInput,
+    required ChordsNotation notation,
+    bool forceSharpNotes = false,
+  }) => composeWithGemini(
+    title: title,
+    artist: artist,
+    rawInput: rawInput,
+    notation: notation,
+    forceSharpNotes: forceSharpNotes,
+  );
+
+  Future<({String formatted, String? validationWarning})> _generateWithGemini({
+    required String prompt,
+    required ChordsNotation notation,
+    required bool forceSharpNotes,
+    required bool useGoogleSearchGrounding,
+  }) async {
+    final apiKey = (await readApiKey())?.trim();
+    if (apiKey == null || apiKey.isEmpty) {
+      throw StateError('Enter your Gemini API key first.');
+    }
+
+    final payload = <String, Object?>{
+      'contents': [
+        {
+          'parts': [
+            {'text': prompt},
+          ],
+        },
+      ],
+      if (useGoogleSearchGrounding)
+        'tools': [
+          {'google_search': <String, Object?>{}},
+        ],
+    };
 
     late final Response<Map<String, Object?>> response;
     try {
       response = await _dio.post<Map<String, Object?>>(
         'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
         options: Options(headers: {'x-goog-api-key': apiKey}),
-        data: {
-          'contents': [
-            {
-              'parts': [
-                {'text': prompt},
-              ],
-            },
-          ],
-        },
+        data: payload,
       );
     } on DioException catch (e) {
       final status = e.response?.statusCode;

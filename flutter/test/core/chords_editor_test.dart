@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbook/core/chords/chords.dart';
 import 'package:songbook/core/models/models.dart';
+import 'package:songbook/features/editor/gemini_api_client.dart';
 
 void main() {
   const german = ChordsEditorTransformer(chordsNotation: ChordsNotation.german);
@@ -360,6 +362,115 @@ void main() {
       expect(res.validationWarning, isNull);
     });
 
+    test('AiChordHelper builds unified composer prompt (skipping draft section when empty, including draft to fix when non-empty)', () {
+      // 1. Empty lyrics -> composes from scratch and omits the draft section.
+      final fromScratch = AiChordHelper.buildPrompt(
+        title: 'Zegarek',
+        artist: 'Test Band',
+        rawInput: '   ',
+        notation: ChordsNotation.english,
+      );
+      expect(fromScratch, contains('Song: Zegarek'));
+      expect(fromScratch, contains('Artist: Test Band'));
+      expect(fromScratch, contains('Ultimate Guitar'));
+      expect(fromScratch, contains('spiewnik.wywrota.pl'));
+      expect(fromScratch, contains("Oh can't you [C]see, you belong to [G]me"));
+      expect(fromScratch, contains('ze[Am]garek'));
+      expect(fromScratch, contains('bez [G]gumy'));
+      expect(fromScratch, contains('[Verse]'));
+      expect(fromScratch, isNot(contains('Current lyrics / draft')));
+
+      // 2. Non-empty lyrics -> includes current draft and instructs to fix/complete lyrics & chords.
+      final withDraft = AiChordHelper.buildPrompt(
+        title: 'Every Breath You Take',
+        artist: 'The Police',
+        rawInput: 'G\nEvery breath you take',
+        notation: ChordsNotation.english,
+      );
+      expect(withDraft, contains('Every Breath You Take'));
+      expect(withDraft, contains('The Police'));
+      expect(withDraft, contains('Current lyrics / draft to fix and format:'));
+      expect(withDraft, contains('Every breath you take'));
+      expect(withDraft, contains('fix typos or missing verses'));
+    });
+
+    test('AiChordHelper.sanitizeAndValidate strips preamble, section headers, fixes trailing-word chords, and converts chords-above', () {
+      const messy = '''
+Here is the song in Songbook format:
+```text
+[Verse 1]
+Czy kocha[Am]łabyś mnie bez[G] gumy
+[Chorus]
+Oh can't you [C]see, you belong to [G]me
+[Zwrotka 2]
+[F]Na ze[Am]garek patrzę
+```
+Hope this helps!
+''';
+      final cleaned = AiChordHelper.sanitizeAndValidate(
+        messy,
+        notation: ChordsNotation.english,
+      );
+      expect(cleaned.validationWarning, isNull);
+      expect(cleaned.formatted, isNot(contains('[Verse 1]')));
+      expect(cleaned.formatted, isNot(contains('[Chorus]')));
+      expect(cleaned.formatted, isNot(contains('[Zwrotka 2]')));
+      expect(cleaned.formatted, isNot(contains('Here is the song')));
+      expect(cleaned.formatted, isNot(contains('Hope this helps')));
+      // Fixes trailing-word chord (`bez[G] gumy` -> `bez [G]gumy`) while preserving `ze[Am]garek`!
+      expect(cleaned.formatted, contains('bez [G]gumy'));
+      expect(cleaned.formatted, contains('ze[Am]garek'));
+
+      // Auto-converts chords-above-lyrics fallback if the AI ignored inline rule.
+      const aboveInput = 'C              G\nOh cant you see, you belong to me';
+      final converted = AiChordHelper.sanitizeAndValidate(
+        aboveInput,
+        notation: ChordsNotation.english,
+      );
+      expect(converted.validationWarning, isNull);
+      expect(converted.formatted, contains('[C]'));
+      expect(converted.formatted, contains('[G]'));
+      expect(converted.formatted.split('\n'), hasLength(1));
+    });
+
+    test('GeminiByokClient.composeWithGemini sends google_search grounding tool and sanitizes output', () async {
+      Map<String, Object?>? capturedBody;
+      final dio = Dio();
+      dio.httpClientAdapter = _FakeGeminiAdapter((opts) {
+        capturedBody = (opts.data as Map).cast<String, Object?>();
+        return {
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {
+                    'text': '```text\n[Verse 1]\nOh can\'t you [C]see, you belong to [G]me\n```',
+                  },
+                ],
+              },
+            },
+          ],
+        };
+      });
+
+      final client = GeminiByokClient(
+        readApiKey: () async => 'test-key-123',
+        writeApiKey: (_) async {},
+        dio: dio,
+      );
+      final res = await client.composeWithGemini(
+        title: 'Every Breath You Take',
+        artist: 'The Police',
+        notation: ChordsNotation.english,
+      );
+      expect(capturedBody, isNotNull);
+      final tools = capturedBody!['tools'] as List<Object?>?;
+      expect(tools, isNotNull);
+      expect((tools!.single as Map).containsKey('google_search'), isTrue);
+      expect(res.formatted, "Oh can't you [C]see, you belong to [G]me");
+      expect(res.validationWarning, isNull);
+    });
+
     test('exportSongText sanitizes CR/LF and closing braces in single-line directives', () {
       final song = CustomSong(
         id: 'c-bad',
@@ -412,4 +523,28 @@ void main() {
       );
     });
   });
+}
+
+class _FakeGeminiAdapter implements HttpClientAdapter {
+  _FakeGeminiAdapter(this._handler);
+
+  final Map<String, Object?> Function(RequestOptions options) _handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    return ResponseBody.fromString(
+      jsonEncode(_handler(options)),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

@@ -1826,7 +1826,23 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         currentLyrics: _lyricsController.text,
         notation: _notation,
         forceSharps: ref.read(libraryControllerProvider).settings.forceSharpNotes,
-        onApplyFormatted: (formatted, {warning, showUndo = false}) {
+        onApplyFormatted: (
+          formatted, {
+          warning,
+          showUndo = false,
+          composedTitle,
+          composedArtist,
+        }) {
+          if (composedTitle != null &&
+              composedTitle.trim().isNotEmpty &&
+              _titleController.text.trim().isEmpty) {
+            _titleController.text = composedTitle.trim();
+          }
+          if (composedArtist != null &&
+              composedArtist.trim().isNotEmpty &&
+              _artistController.text.trim().isEmpty) {
+            _artistController.text = composedArtist.trim();
+          }
           _applyTextTransform((_) => formatted);
           if (!mounted) return;
           if (showUndo || warning != null) {
@@ -1835,8 +1851,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 content: Text(
                   warning ??
                       s.t(
-                        'Applied Gemini formatting.',
-                        'Zastosowano formatowanie Gemini.',
+                        'Applied AI result.',
+                        'Zastosowano wynik AI.',
                       ),
                 ),
                 action: showUndo
@@ -2583,7 +2599,13 @@ class _AiHelperSheet extends ConsumerStatefulWidget {
   final String currentLyrics;
   final ChordsNotation notation;
   final bool forceSharps;
-  final void Function(String formatted, {String? warning, bool showUndo})
+  final void Function(
+    String formatted, {
+    String? warning,
+    bool showUndo,
+    String? composedTitle,
+    String? composedArtist,
+  })
   onApplyFormatted;
 
   @override
@@ -2592,16 +2614,24 @@ class _AiHelperSheet extends ConsumerStatefulWidget {
 
 class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
   final TextEditingController _pasteResultController = TextEditingController();
+  late final TextEditingController _titleController;
+  late final TextEditingController _artistController;
   final TextEditingController _apiKeyController = TextEditingController();
   bool _callingGemini = false;
   bool _obscureApiKey = true;
   String? _statusMessage;
   String? _errorMessage;
 
+  bool get _hasDraftLyrics => widget.currentLyrics.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
+    _titleController = TextEditingController(text: widget.title.trim());
+    _artistController = TextEditingController(text: widget.artist.trim());
     _pasteResultController.addListener(_onInputChanged);
+    _titleController.addListener(_onInputChanged);
+    _artistController.addListener(_onInputChanged);
     _apiKeyController.addListener(_onInputChanged);
     unawaited(_loadSavedKey());
   }
@@ -2640,6 +2670,19 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
   }
 
   Future<void> _runGemini() async {
+    final s = AppStrings.of(context);
+    final cleanTitle = _titleController.text.trim();
+    final cleanArtist = _artistController.text.trim();
+    if (cleanTitle.isEmpty && !_hasDraftLyrics) {
+      setState(() {
+        _errorMessage = s.t(
+          'Enter a song title or some lyrics first.',
+          'Najpierw podaj tytuł piosenki lub wpisz tekst.',
+        );
+        _statusMessage = null;
+      });
+      return;
+    }
     setState(() {
       _callingGemini = true;
       _errorMessage = null;
@@ -2648,9 +2691,9 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
     try {
       final client = ref.read(geminiByokClientProvider);
       await client.writeApiKey(_apiKeyController.text.trim());
-      final result = await client.formatWithGemini(
-        title: widget.title,
-        artist: widget.artist,
+      final result = await client.composeWithGemini(
+        title: cleanTitle,
+        artist: cleanArtist,
         rawInput: widget.currentLyrics,
         notation: widget.notation,
         forceSharpNotes: widget.forceSharps,
@@ -2660,6 +2703,8 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
         result.formatted,
         warning: result.validationWarning,
         showUndo: true,
+        composedTitle: cleanTitle,
+        composedArtist: cleanArtist,
       );
       Navigator.of(context).pop();
     } catch (e) {
@@ -2674,8 +2719,12 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
   @override
   void dispose() {
     _pasteResultController.removeListener(_onInputChanged);
+    _titleController.removeListener(_onInputChanged);
+    _artistController.removeListener(_onInputChanged);
     _apiKeyController.removeListener(_onInputChanged);
     _pasteResultController.dispose();
+    _titleController.dispose();
+    _artistController.dispose();
     _apiKeyController.dispose();
     super.dispose();
   }
@@ -2683,16 +2732,10 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    final prompt = AiChordHelper.buildPrompt(
-      title: widget.title,
-      artist: widget.artist,
-      rawInput: widget.currentLyrics,
-      notation: widget.notation,
-    );
     final viewInsets = MediaQuery.viewInsetsOf(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final hasPastedText = _pasteResultController.text.trim().isNotEmpty;
+    final hasPasted = _pasteResultController.text.trim().isNotEmpty;
 
     return DefaultTabController(
       length: 2,
@@ -2700,7 +2743,7 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
         padding: EdgeInsets.only(bottom: viewInsets.bottom),
         child: DraggableScrollableSheet(
           expand: false,
-          initialChildSize: viewInsets.bottom > 0 ? 0.92 : 0.72,
+          initialChildSize: viewInsets.bottom > 0 ? 0.92 : 0.78,
           minChildSize: 0.45,
           maxChildSize: 0.94,
           builder: (sheetContext, _) => SafeArea(
@@ -2719,8 +2762,8 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                     tabs: [
                       Tab(
                         text: s.t(
-                          'Smart Prompt (Free)',
-                          'Gotowy prompt (darmowy)',
+                          'AI Composer (Free)',
+                          'Kompozytor AI (darmowy)',
                         ),
                       ),
                       Tab(
@@ -2735,16 +2778,41 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                   Expanded(
                     child: TabBarView(
                       children: [
-                        // Mode 1: Zero-config Smart Prompt Builder
+                        // Mode 1: Unified AI Composer (compose from scratch or fix/complete draft)
                         ListView(
                           children: [
                             Text(
-                              s.t(
-                                'Copy this ready-made prompt into Gemini, ChatGPT, or Claude, then paste the formatted output below.',
-                                'Skopiuj gotowy prompt do Gemini, ChatGPT lub Claude, a następnie wklej sformatowany wynik poniżej.',
-                              ),
+                              _hasDraftLyrics
+                                  ? s.t(
+                                      'Copy this prompt into ChatGPT, Gemini, or Claude to complete or fix your current lyrics and chords, then paste the result below.',
+                                      'Skopiuj ten prompt do ChatGPT, Gemini lub Claude, aby uzupełnić lub poprawić obecny tekst i chwyty, a potem wklej wynik poniżej.',
+                                    )
+                                  : s.t(
+                                      'Enter the title and artist, copy the prompt into ChatGPT, Gemini, or Claude to look up verified lyrics and chords, then paste the result below.',
+                                      'Podaj tytuł i wykonawcę, skopiuj prompt do ChatGPT, Gemini lub Claude, aby wyszukać sprawdzone teksty i chwyty, a potem wklej wynik poniżej.',
+                                    ),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _titleController,
+                              textInputAction: TextInputAction.next,
+                              decoration: InputDecoration(
+                                labelText: s.t('Song title', 'Tytuł piosenki'),
+                                border: const OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _artistController,
+                              textInputAction: TextInputAction.done,
+                              decoration: InputDecoration(
+                                labelText: s.t('Artist', 'Wykonawca'),
+                                border: const OutlineInputBorder(),
+                                isDense: true,
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -2753,24 +2821,41 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                                 Expanded(
                                   child: FilledButton.tonalIcon(
                                     onPressed: () {
+                                      final cleanTitle =
+                                          _titleController.text.trim();
+                                      if (cleanTitle.isEmpty &&
+                                          !_hasDraftLyrics) {
+                                        setState(() {
+                                          _errorMessage = s.t(
+                                            'Enter a song title or some lyrics first.',
+                                            'Najpierw podaj tytuł piosenki lub wpisz tekst.',
+                                          );
+                                          _statusMessage = null;
+                                        });
+                                        return;
+                                      }
+                                      final prompt = AiChordHelper.buildPrompt(
+                                        title: cleanTitle,
+                                        artist: _artistController.text,
+                                        rawInput: widget.currentLyrics,
+                                        notation: widget.notation,
+                                      );
                                       unawaited(
                                         Clipboard.setData(
                                           ClipboardData(text: prompt),
                                         ),
                                       );
-                                      setState(
-                                        () => _statusMessage = s.t(
+                                      setState(() {
+                                        _statusMessage = s.t(
                                           'Prompt copied to clipboard.',
                                           'Skopiowano prompt do schowka.',
-                                        ),
-                                      );
+                                        );
+                                        _errorMessage = null;
+                                      });
                                     },
                                     icon: const Icon(Icons.copy, size: 18),
                                     label: Text(
-                                      s.t(
-                                        'Copy prompt',
-                                        'Kopiuj prompt',
-                                      ),
+                                      s.t('Copy prompt', 'Kopiuj prompt'),
                                     ),
                                   ),
                                 ),
@@ -2789,7 +2874,7 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                             const SizedBox(height: 12),
                             TextField(
                               controller: _pasteResultController,
-                              maxLines: 6,
+                              maxLines: 5,
                               decoration: InputDecoration(
                                 labelText: s.t(
                                   'Paste AI result here',
@@ -2800,7 +2885,7 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                             ),
                             const SizedBox(height: 10),
                             FilledButton.icon(
-                              onPressed: hasPastedText
+                              onPressed: hasPasted
                                   ? () {
                                       final raw = _pasteResultController.text;
                                       final res =
@@ -2812,6 +2897,8 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                                       widget.onApplyFormatted(
                                         res.formatted,
                                         warning: res.validationWarning,
+                                        composedTitle: _titleController.text,
+                                        composedArtist: _artistController.text,
                                       );
                                       Navigator.of(context).pop();
                                     }
@@ -2823,16 +2910,38 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                             ),
                           ],
                         ),
-                        // Mode 2: Optional Bring-Your-Own-Key Gemini API
+                        // Mode 2: Optional Bring-Your-Own-Key Gemini API (with Web Search grounding)
                         ListView(
                           children: [
                             Text(
                               s.t(
-                                'Use your own free Google AI Studio API key. Stored only on this device and sent directly to Google Gemini, never to Songbook servers.',
-                                'Użyj własnego darmowego klucza API Google AI Studio. Jest zapisywany wyłącznie na tym urządzeniu i wysyłany bezpośrednio do Google Gemini, nigdy na serwery Songbook.',
+                                'Use your own free Google AI Studio API key (with Google Search grounding). Stored only on this device and sent directly to Google Gemini, never to Songbook servers.',
+                                'Użyj własnego darmowego klucza API Google AI Studio (z wyszukiwarką Google). Jest zapisywany wyłącznie na tym urządzeniu i wysyłany bezpośrednio do Google Gemini, nigdy na serwery Songbook.',
                               ),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _titleController,
+                              enabled: !_callingGemini,
+                              textInputAction: TextInputAction.next,
+                              decoration: InputDecoration(
+                                labelText: s.t('Song title', 'Tytuł piosenki'),
+                                border: const OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _artistController,
+                              enabled: !_callingGemini,
+                              textInputAction: TextInputAction.next,
+                              decoration: InputDecoration(
+                                labelText: s.t('Artist', 'Wykonawca'),
+                                border: const OutlineInputBorder(),
+                                isDense: true,
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -2902,14 +3011,24 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                                   : const Icon(Icons.auto_awesome),
                               label: Text(
                                 _callingGemini
-                                    ? s.t(
-                                        'Formatting with Gemini...',
-                                        'Formatowanie w Gemini...',
-                                      )
-                                    : s.t(
-                                        'Format with Gemini',
-                                        'Formatuj z Gemini',
-                                      ),
+                                    ? (_hasDraftLyrics
+                                          ? s.t(
+                                              'Fixing with Gemini...',
+                                              'Poprawianie w Gemini...',
+                                            )
+                                          : s.t(
+                                              'Composing with Gemini...',
+                                              'Komponowanie w Gemini...',
+                                            ))
+                                    : (_hasDraftLyrics
+                                          ? s.t(
+                                              'Fix & format with Gemini',
+                                              'Popraw i formatuj z Gemini',
+                                            )
+                                          : s.t(
+                                              'Compose with Gemini',
+                                              'Komponuj z Gemini',
+                                            )),
                               ),
                             ),
                           ],
