@@ -699,7 +699,7 @@ void main() {
     expect(find.text('Already saved · Open'), findsOneWidget);
   });
 
-  testWidgets('Create share dialog shows Copy SB1, QR code (for short links), and native Share when supported', (
+  testWidgets('Create share dialog shows only Close, Copy link, and Share (no Copy SB1 or QR code)', (
     tester,
   ) async {
     final kv = InMemorySecureKvStore();
@@ -738,12 +738,11 @@ void main() {
       ),
     );
 
-    // 1. Platform without native share (NoopPlatformBridge): no redundant Share button.
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           shareServiceProvider.overrideWithValue(shareService),
-          platformBridgeProvider.overrideWithValue(NoopPlatformBridge()),
+          platformBridgeProvider.overrideWithValue(_FakeShareCapableBridge()),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -761,40 +760,9 @@ void main() {
     await tester.tap(find.text('Trigger Share'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Copy SB1'), findsOneWidget);
-    expect(find.text('QR code'), findsOneWidget);
-    expect(find.text('Copy link'), findsOneWidget);
-    expect(find.text('Share'), findsNothing);
-
-    await tester.tap(find.text('QR code'));
-    await tester.pumpAndSettle();
-    expect(find.byType(QrCodeWidget), findsOneWidget);
-
-    // 2. Platform with native share: shows QR code, Copy link, and Share.
-    await tester.pumpWidget(
-      ProviderScope(
-        key: const ValueKey('native-share-scope'),
-        overrides: [
-          shareServiceProvider.overrideWithValue(shareService),
-          platformBridgeProvider.overrideWithValue(_FakeShareCapableBridge()),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: Consumer(
-              builder: (context, ref, _) => FilledButton(
-                onPressed: () => showShareSongDialog(context, ref, songItem),
-                child: const Text('Trigger Native Share'),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(find.text('Trigger Native Share'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('QR code'), findsOneWidget);
+    expect(find.text('Copy SB1'), findsNothing);
+    expect(find.text('QR code'), findsNothing);
+    expect(find.text('Close'), findsOneWidget);
     expect(find.text('Copy link'), findsOneWidget);
     expect(find.text('Share'), findsOneWidget);
   });

@@ -156,7 +156,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: rail, matching: find.byTooltip('Favourites')),
+      find.descendant(of: rail, matching: find.byTooltip('Favorites')),
       findsOneWidget,
     );
     expect(
@@ -395,20 +395,20 @@ void main() {
           .dy;
       expect(feedbackY, greaterThan(settingsY));
 
-      // Tap Favourites from Drawer -> opens Favourites on top of Playlists tab.
+      // Tap Favorites from Drawer -> opens Favorites on top of Playlists tab.
       await tester.scrollUntilVisible(
-        find.descendant(of: drawerFinder, matching: find.text('Favourites')),
+        find.descendant(of: drawerFinder, matching: find.text('Favorites')),
         -200,
         scrollable: drawerScroll,
       );
       await tester.tap(
-        find.descendant(of: drawerFinder, matching: find.text('Favourites')),
+        find.descendant(of: drawerFinder, matching: find.text('Favorites')),
       );
       await tester.pumpAndSettle();
       expect(
         find.descendant(
           of: find.byType(AppBar),
-          matching: find.text('Favourites'),
+          matching: find.text('Favorites'),
         ),
         findsOneWidget,
       );

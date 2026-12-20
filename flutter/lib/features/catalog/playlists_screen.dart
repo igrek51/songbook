@@ -86,7 +86,7 @@ class PlaylistsScreen extends ConsumerWidget {
             children: [
               if (playableFavs.isNotEmpty)
                 IconButton(
-                  tooltip: s.t('Shuffle favourites', 'Losuj z ulubionych'),
+                  tooltip: s.t('Shuffle favorites', 'Losuj z ulubionych'),
                   icon: const Icon(Icons.shuffle),
                   onPressed: () {
                     final picked =
@@ -130,16 +130,6 @@ class PlaylistsScreen extends ConsumerWidget {
                       onPressed: () => context.go(AppRoutes.top),
                     ),
               title: Text(s.drawerPlaylists),
-              actions: [
-                IconButton(
-                  tooltip: s.t(
-                    'Open shared link or SB1 code',
-                    'Otwórz udostępniony link lub kod SB1',
-                  ),
-                  icon: const Icon(Icons.link),
-                  onPressed: () => unawaited(showOpenShareLinkDialog(context)),
-                ),
-              ],
             ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
@@ -419,6 +409,89 @@ class PlaylistDetailScreen extends ConsumerWidget {
                 final songRef = playlist.songs[index];
                 final resolved = library.resolveRef(songRef);
                 final colorScheme = Theme.of(context).colorScheme;
+
+                void removeSongFromPlaylist() {
+                  final removedIndex = index;
+                  final removedRef = songRef;
+                  final removedTitle = resolved?.title ?? removedRef.songId;
+                  final next = List<SongRef>.of(playlist.songs)
+                    ..removeAt(removedIndex);
+                  final notifier = ref.read(libraryControllerProvider.notifier);
+                  unawaited(notifier.setPlaylistSongs(playlist.id, next));
+                  ScaffoldMessenger.of(context)
+                    ..clearSnackBars()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          s.t(
+                            'Removed "$removedTitle" from playlist',
+                            'Usunięto "$removedTitle" z playlisty',
+                          ),
+                        ),
+                        action: SnackBarAction(
+                          label: s.t('Undo', 'Cofnij'),
+                          onPressed: () {
+                            final currentPl = ref
+                                .read(libraryControllerProvider)
+                                .playlists
+                                .where((p) => p.id == playlist.id)
+                                .firstOrNull;
+                            if (currentPl == null) return;
+                            final restored = List<SongRef>.of(currentPl.songs);
+                            final insertAt = removedIndex.clamp(
+                              0,
+                              restored.length,
+                            );
+                            restored.insert(insertAt, removedRef);
+                            unawaited(
+                              notifier.setPlaylistSongs(playlist.id, restored),
+                            );
+                          },
+                        ),
+                      ),
+                    );
+                }
+
+                void openItemMenu() {
+                  if (resolved != null) {
+                    unawaited(
+                      showSongContextMenu(
+                        context,
+                        ref,
+                        resolved,
+                        onRemoveFromPlaylist: removeSongFromPlaylist,
+                      ),
+                    );
+                    return;
+                  }
+                  unawaited(
+                    showModalBottomSheet<void>(
+                      context: context,
+                      showDragHandle: true,
+                      builder: (sheetContext) => SafeArea(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ListTile(
+                              leading: const Icon(Icons.playlist_remove),
+                              title: Text(
+                                s.t(
+                                  'Remove from this playlist',
+                                  'Usuń z tej playlisty',
+                                ),
+                              ),
+                              onTap: () {
+                                Navigator.of(sheetContext).pop();
+                                removeSongFromPlaylist();
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
                 return ListTile(
                   key: ValueKey<String>('${songRef.storageKey}#$index'),
                   leading: Icon(
@@ -456,59 +529,15 @@ class PlaylistDetailScreen extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        tooltip: s.t('Remove from playlist', 'Usuń z playlisty'),
-                        icon: const Icon(Icons.close),
-                        onPressed: () {
-                          final removedIndex = index;
-                          final removedRef = songRef;
-                          final removedTitle =
-                              resolved?.title ?? removedRef.songId;
-                          final next = List<SongRef>.of(playlist.songs)
-                            ..removeAt(removedIndex);
-                          final notifier = ref.read(
-                            libraryControllerProvider.notifier,
-                          );
-                          unawaited(
-                            notifier.setPlaylistSongs(playlist.id, next),
-                          );
-                          ScaffoldMessenger.of(context)
-                            ..clearSnackBars()
-                            ..showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  s.t(
-                                    'Removed "$removedTitle" from playlist',
-                                    'Usunięto "$removedTitle" z playlisty',
-                                  ),
-                                ),
-                                action: SnackBarAction(
-                                  label: s.t('Undo', 'Cofnij'),
-                                  onPressed: () {
-                                    final currentPl = ref
-                                        .read(libraryControllerProvider)
-                                        .playlists
-                                        .where((p) => p.id == playlist.id)
-                                        .firstOrNull;
-                                    if (currentPl == null) return;
-                                    final restored = List<SongRef>.of(
-                                      currentPl.songs,
-                                    );
-                                    final insertAt = removedIndex.clamp(
-                                      0,
-                                      restored.length,
-                                    );
-                                    restored.insert(insertAt, removedRef);
-                                    unawaited(
-                                      notifier.setPlaylistSongs(
-                                        playlist.id,
-                                        restored,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            );
-                        },
+                        tooltip: s.t('Song options', 'Opcje piosenki'),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 34,
+                          minHeight: 34,
+                        ),
+                        icon: const Icon(Icons.more_vert, size: 22),
+                        onPressed: openItemMenu,
                       ),
                       ReorderableDragStartListener(
                         index: index,
@@ -530,6 +559,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
                             playlistIndex: index,
                           ),
                         ),
+                  onLongPress: openItemMenu,
                 );
               },
             ),

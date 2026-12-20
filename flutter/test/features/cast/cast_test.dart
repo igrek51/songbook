@@ -694,4 +694,63 @@ void main() {
     expect(savedSongs, hasLength(1));
     expect(savedSongs.single.title, 'Live Tune');
   });
+
+  testWidgets(
+    'SongCast lobby reset button regenerates a new Adjective Animal display name',
+    (tester) async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final router = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(router.dispose);
+
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(DriftCatalogStore(db)),
+            ),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              capturedRef = ref;
+              return const SongbookApp();
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final fieldFinder = find.byKey(
+        const ValueKey<String>('cast_display_name_field'),
+      );
+      final resetBtn = find.byKey(
+        const ValueKey<String>('cast_reset_name_btn'),
+      );
+      expect(fieldFinder, findsOneWidget);
+      expect(resetBtn, findsOneWidget);
+
+      final initialName = tester
+          .widget<TextField>(fieldFinder)
+          .controller!
+          .text
+          .trim();
+      expect(initialName.split(' '), hasLength(2));
+
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle();
+
+      final regenerated = tester
+          .widget<TextField>(fieldFinder)
+          .controller!
+          .text
+          .trim();
+      expect(regenerated.split(' '), hasLength(2));
+      expect(regenerated, isNot(equals(initialName)));
+      expect(capturedRef.read(castControllerProvider).memberName, regenerated);
+    },
+  );
 }

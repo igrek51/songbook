@@ -1400,6 +1400,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final appBarBg = theme.appBarTheme.backgroundColor ?? songbookAppBarBlue;
+    final canvasBg = theme.brightness == Brightness.dark
+        ? (theme.scaffoldBackgroundColor == Colors.black
+              ? Colors.black
+              : const Color(0xFF141518))
+        : theme.scaffoldBackgroundColor;
+    final fullscreenTopInset = _isFullscreen
+        ? MediaQuery.paddingOf(context).top
+        : 0.0;
 
     final pinnedActions = settings.previewTopBarActions;
     final hasToolbar = pinnedActions.isNotEmpty;
@@ -1464,12 +1472,22 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
+        backgroundColor: _isFullscreen ? canvasBg : null,
         drawer: const SongbookDrawer(),
         drawerEnableOpenDragGesture: false,
         body: Stack(
           children: [
             Column(
               children: [
+                if (_isFullscreen && fullscreenTopInset > 0)
+                  ColoredBox(
+                    key: const ValueKey<String>('fullscreen_notch_top_margin'),
+                    color: canvasBg,
+                    child: SizedBox(
+                      height: fullscreenTopInset,
+                      width: double.infinity,
+                    ),
+                  ),
                 if (!_isFullscreen)
                   Material(
                     color: appBarBg,

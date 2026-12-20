@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -22,6 +23,7 @@ import 'package:songbook/core/storage/user_data_store.dart';
 import 'package:songbook/features/preview/preview_panels.dart';
 import 'package:songbook/features/settings/backup_service.dart';
 import 'package:songbook/features/settings/settings_screen.dart';
+import 'package:songbook/platform/platform_bridge.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
 class _NoopSeedLoader extends CatalogSeedLoader {
@@ -445,5 +447,188 @@ void main() {
         '/home/user/Songbook',
       );
     });
+
+    testWidgets(
+      'Settings Sync Device Account generates default Adjective Animal nickname and supports regenerating inline and in dialog',
+      (tester) async {
+        tester.view.physicalSize = const Size(1100, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        final kv = InMemorySecureKvStore();
+        final router = createAppRouter(initialLocation: AppRoutes.settings);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(kv),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open Sync category -> Device Account -> Display nickname.
+        await tester.tap(find.text('Sync'));
+        await tester.pumpAndSettle();
+
+        final nickFinder = find.byKey(
+          const ValueKey<String>('settings_nickname_value'),
+        );
+        expect(nickFinder, findsOneWidget);
+        expect(find.text('Not set (anonymous)'), findsNothing);
+
+        final initialNick = tester.widget<Text>(nickFinder).data!.trim();
+        expect(initialNick, isNotEmpty);
+        expect(initialNick, isNot('...'));
+        expect(initialNick.split(' '), hasLength(2));
+
+        // Tap inline regenerate button -> generates a new distinct Adjective Animal name.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('settings_regenerate_nickname_btn')),
+        );
+        await tester.pumpAndSettle();
+        final afterInlineReset = tester.widget<Text>(nickFinder).data!.trim();
+        expect(afterInlineReset.split(' '), hasLength(2));
+        expect(afterInlineReset, isNot(equals(initialNick)));
+
+        // Tap Display nickname row -> edit dialog also has regenerate button.
+        await tester.tap(find.text('Display nickname'));
+        await tester.pumpAndSettle();
+        final dialogResetBtn = find.byKey(
+          const ValueKey<String>('dialog_regenerate_name_btn'),
+        );
+        expect(dialogResetBtn, findsOneWidget);
+        await tester.tap(dialogResetBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+
+        final afterDialogReset = tester.widget<Text>(nickFinder).data!.trim();
+        expect(afterDialogReset.split(' '), hasLength(2));
+        expect(afterDialogReset, isNot(equals(afterInlineReset)));
+      },
+    );
+
+    testWidgets(
+      'Android Google Drive OAuth deep link completes sign-in automatically and updates Sync settings without paste dialog',
+      (tester) async {
+        tester.view.physicalSize = const Size(1100, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        final kv = InMemorySecureKvStore();
+        final eventStream = StreamController<PlatformEvent>.broadcast();
+        addTearDown(eventStream.close);
+
+        final mockDio = Dio();
+        mockDio.httpClientAdapter = _MockDriveAdapter((opts) async {
+          if (opts.path.contains('oauth2.googleapis.com/token') ||
+              opts.path.contains('/drive/oauth/exchange')) {
+            return (
+              200,
+              {
+                'access_token': 'auto-access-tok',
+                'refresh_token': 'auto-refresh-tok',
+                'expires_in': 3600,
+              },
+              'application/json',
+            );
+          }
+          if (opts.path.contains('/drive/v3/files')) {
+            return (200, {'files': <Object?>[]}, 'application/json');
+          }
+          return (404, {'error': 'not found'}, 'application/json');
+        });
+        final driveClient = DriveBackupClient(
+          kv: kv,
+          dio: mockDio,
+          clientId: 'test-client-id.apps.googleusercontent.com',
+        );
+        addTearDown(driveClient.dispose);
+
+        final fakeBridge = _FakeDriveDeepLinkBridge(eventStream.stream);
+        final router = createAppRouter(initialLocation: AppRoutes.settings);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(kv),
+              driveBackupClientProvider.overrideWithValue(driveClient),
+              platformBridgeProvider.overrideWithValue(fakeBridge),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Sync'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Sign in with Google'), findsOneWidget);
+        expect(find.text('Finish Google Drive sign-in'), findsNothing);
+
+        // Simulate pending PKCE session started for Android redirect, then
+        // Android delivering the songbook://oauth/android?code=...&state=... deep link.
+        final authUri = await driveClient.beginAuthorization(
+          redirectUri: 'https://songbook.igrek.dev/oauth/android',
+        );
+        final state = authUri.queryParameters['state']!;
+        eventStream.add(
+          PlatformEvent(
+            type: PlatformEventType.deepLink,
+            payload: 'songbook://oauth/android?code=auth-code-99&state=$state',
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(await driveClient.isSignedIn(), isTrue);
+        expect(find.text('Finish Google Drive sign-in'), findsNothing);
+        expect(find.text('Sign in with Google'), findsNothing);
+        expect(
+          find.text('Automatic Google Drive sync & backup'),
+          findsOneWidget,
+        );
+        expect(find.text('Connected to Google Drive.'), findsOneWidget);
+      },
+    );
   });
+}
+
+class _FakeDriveDeepLinkBridge extends NoopPlatformBridge {
+  _FakeDriveDeepLinkBridge(this._stream);
+
+  final Stream<PlatformEvent> _stream;
+
+  @override
+  Stream<PlatformEvent> get events => _stream;
 }

@@ -15,7 +15,6 @@ import '../features/catalog/library_controller.dart';
 import '../features/catalog/song_actions.dart';
 import '../features/secret/secret_commands_dialog.dart';
 import '../features/settings/backup_service.dart';
-import '../features/shares/share_screens.dart';
 import '../l10n/app_strings.dart';
 import '../platform/web_storage_persistence.dart';
 import 'keyboard_shortcuts_dialog.dart';
@@ -96,7 +95,7 @@ const List<_DrawerEntry> _browseSecondaryEntries = [
 ];
 
 const _DrawerEntry _favouritesDrawerEntry = _DrawerEntry(
-  label: 'Favourites',
+  label: 'Favorites',
   icon: Icons.star_outline,
   route: AppRoutes.favourites,
 );
@@ -119,7 +118,7 @@ const List<_DrawerEntry> _toolEntries = [
     route: AppRoutes.chordDiagrams,
   ),
   _DrawerEntry(
-    label: 'Tuner',
+    label: 'Chromatic Tuner',
     icon: Icons.graphic_eq,
     route: AppRoutes.tuner,
   ),
@@ -237,6 +236,11 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
       ref.read(searchFocusRequestProvider.notifier).requestFocus();
     } else if (index != 1) {
       FocusManager.instance.primaryFocus?.unfocus();
+      if (!kIsWeb) {
+        unawaited(
+          SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
+        );
+      }
     }
   }
 
@@ -488,6 +492,16 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
           child: Scaffold(
             key: _scaffoldKey,
             onDrawerChanged: (isOpen) {
+              if (isOpen) {
+                FocusManager.instance.primaryFocus?.unfocus();
+                if (!kIsWeb) {
+                  unawaited(
+                    SystemChannels.textInput.invokeMethod<void>(
+                      'TextInput.hide',
+                    ),
+                  );
+                }
+              }
               if (_isDrawerOpen != isOpen) {
                 setState(() => _isDrawerOpen = isOpen);
               }
@@ -521,17 +535,6 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                     ),
                     onPressed: () =>
                         unawaited(showLanguageFilterSheet(context, ref)),
-                  ),
-                if (navigationShell.currentIndex == 2 ||
-                    navigationShell.currentIndex == 3)
-                  IconButton(
-                    tooltip: s.t(
-                      'Open shared link or SB1 code',
-                      'Otwórz udostępniony link lub kod SB1',
-                    ),
-                    icon: const Icon(Icons.link),
-                    onPressed: () =>
-                        unawaited(showOpenShareLinkDialog(context)),
                   ),
                 if (showClearHistory)
                   IconButton(

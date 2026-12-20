@@ -1592,4 +1592,44 @@ void main() {
       expect(find.text('Close'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Fullscreen Song Preview adds top margin for notch/cutout when top padding > 0 and omits it when 0',
+    (tester) async {
+      // 1. Device with a 44px top notch inset.
+      tester.view.padding = const FakeViewPadding(top: 44);
+      addTearDown(tester.view.resetPadding);
+
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-wish',
+        seedUserData: (s) async {
+          await s.saveSettings(
+            AppSettings(
+              previewTopBarActions: const [PreviewTopBarAction.fullscreen],
+            ),
+          );
+        },
+      );
+
+      await tester.tap(find.byTooltip('Fullscreen'));
+      await tester.pumpAndSettle();
+
+      final notchMargin = find.byKey(
+        const ValueKey<String>('fullscreen_notch_top_margin'),
+      );
+      expect(notchMargin, findsOneWidget);
+      expect(tester.getSize(notchMargin).height, closeTo(44.0, 0.5));
+      expect(
+        tester.getTopLeft(find.byType(LyricsCanvasWidget)).dy,
+        greaterThanOrEqualTo(44.0),
+      );
+
+      // 2. Non-notched viewport (top padding 0) -> no extra top margin.
+      tester.view.padding = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(notchMargin, findsNothing);
+      expect(tester.getTopLeft(find.byType(LyricsCanvasWidget)).dy, closeTo(0, 0.5));
+    },
+  );
 }

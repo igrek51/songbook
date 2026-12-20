@@ -271,15 +271,22 @@ void main() {
           matching: find.byType(Scrollable),
         );
         await tester.scrollUntilVisible(
-          find.descendant(of: drawerFinder, matching: find.text('Tuner')),
+          find.descendant(
+            of: drawerFinder,
+            matching: find.text('Chromatic Tuner'),
+          ),
           200,
           scrollable: drawerScroll,
         );
         await tester.tap(
-          find.descendant(of: drawerFinder, matching: find.text('Tuner')),
+          find.descendant(
+            of: drawerFinder,
+            matching: find.text('Chromatic Tuner'),
+          ),
         );
         await tester.pumpAndSettle();
 
+        expect(find.text('Chromatic Tuner'), findsOneWidget);
         expect(fakeMic.started, isTrue);
         expect(find.byKey(const ValueKey<String>('tuner_moving_plot')), findsOneWidget);
         expect(find.text('Play any note'), findsOneWidget);

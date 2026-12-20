@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,9 +26,44 @@ class SongbookApp extends ConsumerStatefulWidget {
   ConsumerState<SongbookApp> createState() => _SongbookAppState();
 }
 
-class _SongbookAppState extends ConsumerState<SongbookApp> {
+class _SongbookAppState extends ConsumerState<SongbookApp>
+    with WidgetsBindingObserver {
   StreamSubscription<PlatformEvent>? _platformSub;
   bool _deepLinksInitialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  bool _hasFocusedEditableText() {
+    final primary = FocusManager.instance.primaryFocus;
+    final ctx = primary?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (kIsWeb) return;
+    if (state == AppLifecycleState.paused) {
+      // Close any open IME cleanly when backgrounding so Android does not
+      // leave stale bottom keyboard insets upon returning to the app.
+      FocusManager.instance.primaryFocus?.unfocus();
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
+    } else if (state == AppLifecycleState.resumed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (!_hasFocusedEditableText()) {
+          unawaited(
+            SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
+          );
+        }
+      });
+    }
+  }
 
   void _ensureDeepLinkListener() {
     if (_deepLinksInitialized) return;
@@ -62,28 +98,49 @@ class _SongbookAppState extends ConsumerState<SongbookApp> {
   }
 
   Future<void> _completeDriveOAuthCallback(Uri uri) async {
+    final driveClient = ref.read(driveBackupClientProvider);
+    final bool ok;
     try {
-      final driveClient = ref.read(driveBackupClientProvider);
-      final libraryNotifier = ref.read(libraryControllerProvider.notifier);
-      final ok = await driveClient.completeAuthorizationCallback(uri);
-      if (ok) {
-        await libraryNotifier.initialized;
-        await libraryNotifier.syncWithDriveNow(forcePull: true);
-      }
+      ok = await driveClient.completeAuthorizationCallback(uri);
     } catch (e) {
       AppLogBuffer.instance.log(
         'Google Drive OAuth callback failed: $e',
+        level: 'WARN',
+      );
+      driveClient.notifyAuthError(e.toString());
+      return;
+    }
+    if (!ok) return;
+    try {
+      final libraryNotifier = ref.read(libraryControllerProvider.notifier);
+      await libraryNotifier.initialized;
+      await libraryNotifier.syncWithDriveNow(forcePull: true);
+    } catch (e) {
+      AppLogBuffer.instance.log(
+        'Post-sign-in Google Drive sync failed: $e',
         level: 'WARN',
       );
     }
   }
 
   void _navigateToDeepLink(String? rawUrl) {
-    if (rawUrl != null && rawUrl.contains('code=')) {
+    if (rawUrl != null) {
       final parsed = Uri.tryParse(rawUrl.trim());
-      if (parsed != null && parsed.queryParameters.containsKey('code')) {
-        unawaited(_completeDriveOAuthCallback(parsed));
-        return;
+      if (parsed != null) {
+        final isOAuthPath =
+            parsed.path.contains('/oauth/android') ||
+            (parsed.scheme == 'songbook' && parsed.host == 'oauth');
+        if (parsed.queryParameters.containsKey('code')) {
+          unawaited(_completeDriveOAuthCallback(parsed));
+          return;
+        }
+        if (isOAuthPath && parsed.queryParameters.containsKey('error')) {
+          final err = parsed.queryParameters['error'] ?? 'access_denied';
+          final driveClient = ref.read(driveBackupClientProvider);
+          unawaited(driveClient.cancelPendingAuthorization());
+          driveClient.notifyAuthError(err);
+          return;
+        }
       }
     }
     final route = parseSongbookDeepLink(rawUrl);
@@ -93,6 +150,7 @@ class _SongbookAppState extends ConsumerState<SongbookApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_platformSub?.cancel());
     super.dispose();
   }

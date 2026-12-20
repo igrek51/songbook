@@ -419,7 +419,7 @@ void main() {
     );
     expect(pinnedFav, findsOneWidget);
     expect(
-      find.descendant(of: pinnedFav, matching: find.text('Favourites')),
+      find.descendant(of: pinnedFav, matching: find.text('Favorites')),
       findsOneWidget,
     );
     expect(
@@ -434,6 +434,10 @@ void main() {
       findsNothing,
     );
     expect(
+      find.descendant(of: pinnedFav, matching: find.byIcon(Icons.share_outlined)),
+      findsNothing,
+    );
+    expect(
       find.descendant(of: pinnedFav, matching: find.byIcon(Icons.drag_handle)),
       findsNothing,
     );
@@ -442,16 +446,18 @@ void main() {
       lessThan(tester.getTopLeft(find.text('Campfire Set')).dy),
     );
 
-    // Tapping pinned Favourites opens FavouritesScreen.
+    // Tapping pinned Favorites opens FavouritesScreen (non-shareable).
     await tester.tap(pinnedFav);
     await tester.pumpAndSettle();
     expect(
       find.descendant(
         of: find.byType(AppBar),
-        matching: find.text('Favourites'),
+        matching: find.text('Favorites'),
       ),
       findsOneWidget,
     );
+    expect(find.byTooltip('Share playlist'), findsNothing);
+    expect(find.byIcon(Icons.share_outlined), findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
 
@@ -553,7 +559,14 @@ void main() {
       expect(find.text('2 songs'), findsOneWidget);
       expect(find.byTooltip('Rename playlist'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Remove from playlist').first);
+      // Playlist items use regular 3-dot Song options menu (no direct X delete button).
+      expect(find.byIcon(Icons.close), findsNothing);
+      await tester.tap(find.byTooltip('Song options').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Remove from this playlist'), findsOneWidget);
+      expect(find.text('Song info'), findsOneWidget);
+
+      await tester.tap(find.text('Remove from this playlist'));
       await tester.pumpAndSettle();
       expect(find.text('Wish You Were Here'), findsNothing);
       expect(find.widgetWithText(SnackBarAction, 'Undo'), findsOneWidget);

@@ -198,7 +198,7 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                                   'Połączono · Songbook/songbook-backup-v2.json · ${_formatLastSync(s, settings.lastDriveBackupTimestamp)}',
                                 )
                               : s.t(
-                                  'Sync custom songs, playlists, and favourites permanently via your Google Drive without storing data on Songbook servers.',
+                                  'Sync custom songs, playlists, and favorites permanently via your Google Drive without storing data on Songbook servers.',
                                   'Synchronizuj własne piosenki, playlisty i ulubione przez swój Dysk Google bez przechowywania danych na serwerach Songbook.',
                                 ),
                           style: theme.textTheme.bodySmall?.copyWith(

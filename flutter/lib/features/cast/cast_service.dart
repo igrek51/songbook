@@ -13,6 +13,10 @@ import 'cast_models.dart';
 
 typedef CastWebSocketConnector = WebSocketChannel Function(Uri uri);
 
+/// KV key caching the user's Device Account display nickname locally so a
+/// default Adjective-Animal name is always available offline and shared with SongCast.
+const String kDeviceNicknameKvKey = 'device_account_nickname';
+
 /// Connection lifecycle for the SongCast v2 raw WebSocket stream.
 enum CastConnectionStatus {
   disconnected,
@@ -70,8 +74,17 @@ class CastService {
     'Wolf',
   ];
 
-  static String generateFriendlyName([math.Random? random]) {
+  static String generateFriendlyName({math.Random? random, String? avoid}) {
     final rng = random ?? math.Random();
+    final avoided = avoid?.trim();
+    for (var attempt = 0; attempt < 8; attempt++) {
+      final adj = _adjectives[rng.nextInt(_adjectives.length)];
+      final animal = _animals[rng.nextInt(_animals.length)];
+      final candidate = '$adj $animal';
+      if (avoided == null || avoided.isEmpty || candidate != avoided) {
+        return candidate;
+      }
+    }
     final adj = _adjectives[rng.nextInt(_adjectives.length)];
     final animal = _animals[rng.nextInt(_animals.length)];
     return '$adj $animal';

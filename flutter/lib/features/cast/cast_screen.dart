@@ -85,17 +85,39 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
   }
 
   Future<void> _loadAccountDisplayName(String defaultRandomName) async {
+    final kv = ref.read(secureKvStoreProvider);
+    var resolved = '';
+    try {
+      final cached = (await kv.read(kDeviceNicknameKvKey))?.trim() ?? '';
+      if (cached.isNotEmpty) {
+        resolved = cached;
+      }
+    } catch (_) {}
     try {
       final account = await ref.read(accountServiceProvider).getMe();
       final nick = account.displayName.trim();
-      if (!mounted || nick.isEmpty) return;
-      if (_nameController.text == defaultRandomName) {
-        _nameController.text = nick;
-        ref.read(castControllerProvider.notifier).setMemberName(nick);
+      if (nick.isNotEmpty) {
+        resolved = nick;
+        try {
+          await kv.write(kDeviceNicknameKvKey, nick);
+        } catch (_) {}
       }
     } catch (_) {
-      // Offline or unconfigured account - keep friendly animal name.
+      // Offline or unconfigured account - keep cached or friendly animal name.
     }
+    if (!mounted || resolved.isEmpty) return;
+    if (_nameController.text == defaultRandomName) {
+      _nameController.text = resolved;
+      ref.read(castControllerProvider.notifier).setMemberName(resolved);
+    }
+  }
+
+  void _regenerateDisplayName() {
+    final next = CastService.generateFriendlyName(
+      avoid: _nameController.text.trim(),
+    );
+    _nameController.text = next;
+    ref.read(castControllerProvider.notifier).setMemberName(next);
   }
 
   @override
@@ -267,16 +289,33 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        TextField(
-          controller: _nameController,
-          decoration: InputDecoration(
-            labelText: s.t('Your display name in room', 'Twoja nazwa w pokoju'),
-            prefixIcon: const Icon(Icons.person_outline),
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
-          onChanged: (v) =>
-              ref.read(castControllerProvider.notifier).setMemberName(v),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey<String>('cast_display_name_field'),
+                controller: _nameController,
+                decoration: InputDecoration(
+                  labelText: s.t(
+                    'Your display name in room',
+                    'Twoja nazwa w pokoju',
+                  ),
+                  prefixIcon: const Icon(Icons.person_outline),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onChanged: (v) =>
+                    ref.read(castControllerProvider.notifier).setMemberName(v),
+              ),
+            ),
+            const SizedBox(width: 4),
+            IconButton(
+              key: const ValueKey<String>('cast_reset_name_btn'),
+              tooltip: s.t('Generate random name', 'Wygeneruj losową nazwę'),
+              icon: const Icon(Icons.refresh),
+              onPressed: _regenerateDisplayName,
+            ),
+          ],
         ),
         if (widget.roomCode != null && widget.roomCode!.isNotEmpty)
           Padding(

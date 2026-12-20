@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -671,6 +672,15 @@ class DriveFileEntry {
   }
 }
 
+/// Notification emitted by [DriveBackupClient] whenever Google Drive sign-in
+/// state changes or an external OAuth callback fails.
+class DriveAuthEvent {
+  const DriveAuthEvent({required this.signedIn, this.error});
+
+  final bool signedIn;
+  final String? error;
+}
+
 /// Pure-Dart OAuth2 PKCE + Google Drive v3 REST client (100% FOSS, zero Play
 /// Services SDK). Uses the restricted `drive.file` scope and stores files in a
 /// visible `Songbook/` folder owned by the user.
@@ -689,6 +699,23 @@ class DriveBackupClient {
              ),
            ),
        _clientId = clientId.trim();
+
+  final StreamController<DriveAuthEvent> _authEventsController =
+      StreamController<DriveAuthEvent>.broadcast();
+
+  Stream<DriveAuthEvent> get authEvents => _authEventsController.stream;
+
+  void notifyAuthError(String error) {
+    if (!_authEventsController.isClosed) {
+      _authEventsController.add(DriveAuthEvent(signedIn: false, error: error));
+    }
+  }
+
+  void dispose() {
+    if (!_authEventsController.isClosed) {
+      unawaited(_authEventsController.close());
+    }
+  }
 
   static const String _accessTokenKey = 'songbook.drive.access_token';
   static const String _refreshTokenKey = 'songbook.drive.refresh_token';
@@ -847,7 +874,17 @@ class DriveBackupClient {
     await kv.delete(_pendingVerifierKey);
     await kv.delete(_pendingRedirectKey);
     await kv.delete(_pendingStateKey);
+    if (!_authEventsController.isClosed) {
+      _authEventsController.add(const DriveAuthEvent(signedIn: true));
+    }
     return true;
+  }
+
+  /// Clears any pending PKCE authorization state when the user cancels sign-in.
+  Future<void> cancelPendingAuthorization() async {
+    await kv.delete(_pendingVerifierKey);
+    await kv.delete(_pendingRedirectKey);
+    await kv.delete(_pendingStateKey);
   }
 
   /// Runs a daily automatic Drive sync if enabled, signed in, and not yet
@@ -1105,6 +1142,9 @@ class DriveBackupClient {
     await kv.delete(_cachedBackupFileIdKey);
     await kv.delete(_lastSyncedMd5Key);
     await kv.delete(_lastSyncedLocalDigestKey);
+    if (!_authEventsController.isClosed) {
+      _authEventsController.add(const DriveAuthEvent(signedIn: false));
+    }
   }
 
   static bool _isInvalidGrantError(DioException e) {
@@ -1738,8 +1778,10 @@ final portableBackupServiceProvider = Provider<PortableBackupService>((ref) {
 });
 
 final driveBackupClientProvider = Provider<DriveBackupClient>((ref) {
-  return DriveBackupClient(
+  final client = DriveBackupClient(
     kv: ref.watch(secureKvStoreProvider),
     apiDio: ref.watch(songbookDioProvider),
   );
+  ref.onDispose(client.dispose);
+  return client;
 });

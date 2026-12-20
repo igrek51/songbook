@@ -277,7 +277,7 @@ class LibraryController extends Notifier<LibraryState> {
           migratedLegacyV1 = true;
           AppLogBuffer.instance.log(
             'LegacyV1AutoMigrator: migrated ${report.customSongsCount} custom songs, '
-            '${report.favouritesCount} favourites, '
+            '${report.favouritesCount} favorites, '
             '${report.playlistsCount} playlists, '
             '${report.historyCount} history, '
             '${report.tweaksCount} tweaks, '

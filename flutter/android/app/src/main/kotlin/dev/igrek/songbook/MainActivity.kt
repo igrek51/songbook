@@ -18,6 +18,8 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -69,10 +71,47 @@ class MainActivity : FlutterActivity() {
     private var pendingSaveBytes: ByteArray? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val audioExecutor = Executors.newSingleThreadExecutor()
+    private val insetsSyncRunnable = Runnable { applyFreshWindowInsets() }
+
+    private fun applyFreshWindowInsets() {
+        val decor = window?.decorView ?: return
+        decor.requestApplyInsets()
+        findViewById<View>(android.R.id.content)?.requestApplyInsets()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val rootInsets = decor.rootWindowInsets
+            if (rootInsets != null && !rootInsets.isVisible(WindowInsets.Type.ime())) {
+                decor.dispatchApplyWindowInsets(rootInsets)
+            }
+        }
+    }
+
+    private fun scheduleWindowInsetsSync() {
+        val decor = window?.decorView ?: return
+        decor.removeCallbacks(insetsSyncRunnable)
+        applyFreshWindowInsets()
+        decor.postDelayed(insetsSyncRunnable, 150L)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         initialDeepLink = extractDeepLink(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        scheduleWindowInsetsSync()
+    }
+
+    override fun onPause() {
+        window?.decorView?.removeCallbacks(insetsSyncRunnable)
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            scheduleWindowInsetsSync()
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

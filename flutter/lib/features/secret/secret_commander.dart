@@ -216,7 +216,7 @@ class SecretCommander {
           await libraryNotifier.reloadFromStore();
           return const SecretCommandResult(
             message:
-                'Cleared local custom songs, playlists, favourites, and history.',
+                'Cleared local custom songs, playlists, favorites, and history.',
           );
         }
         return SecretCommandResult(

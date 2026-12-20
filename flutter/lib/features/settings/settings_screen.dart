@@ -19,6 +19,7 @@ import '../../platform/drive_oauth_helper.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
 import '../admin/admin_service.dart';
+import '../cast/cast_service.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
 import '../editor/cross_track_sheet.dart';
@@ -1626,16 +1627,72 @@ class _BackupAccountSettingsBodyState
   String _nickname = '';
   bool _driveSignedIn = false;
   bool _busy = false;
+  bool _awaitingExternalSignIn = false;
+  StreamSubscription<DriveAuthEvent>? _driveAuthSub;
 
   @override
   void initState() {
     super.initState();
+    _driveAuthSub = ref
+        .read(driveBackupClientProvider)
+        .authEvents
+        .listen(_onDriveAuthEvent);
     unawaited(_loadInfo());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_driveAuthSub?.cancel());
+    super.dispose();
+  }
+
+  void _onDriveAuthEvent(DriveAuthEvent event) {
+    if (!mounted) return;
+    final s = AppStrings.of(context);
+    final wasAwaiting = _awaitingExternalSignIn;
+    final wasSignedIn = _driveSignedIn;
+    setState(() {
+      if (event.error == null || event.signedIn) {
+        _driveSignedIn = event.signedIn;
+      }
+      if (event.signedIn || event.error != null) {
+        _awaitingExternalSignIn = false;
+        _busy = false;
+      }
+    });
+    if (event.signedIn && (wasAwaiting || !wasSignedIn)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t('Connected to Google Drive.', 'Połączono z Dyskiem Google.'),
+          ),
+        ),
+      );
+    } else if (event.error != null && wasAwaiting) {
+      final isCancelled = event.error == 'access_denied';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isCancelled
+                ? s.t(
+                    'Google Drive sign-in was cancelled.',
+                    'Logowanie na Dysk Google zostało anulowane.',
+                  )
+                : s.t(
+                    'Google Drive sign-in failed: ${event.error}',
+                    'Logowanie na Dysk Google nie powiodło się: ${event.error}',
+                  ),
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _loadInfo() async {
     final identity = ref.read(deviceIdentityServiceProvider);
     final deviceId = await identity.getOrCreateDeviceId();
+    final kv = ref.read(secureKvStoreProvider);
+    final cachedNickname = (await kv.read(kDeviceNicknameKvKey))?.trim() ?? '';
     final driveClient = ref.read(driveBackupClientProvider);
     await driveClient.resolveConfiguration();
     final driveSignedIn = await driveClient.isSignedIn();
@@ -1643,14 +1700,106 @@ class _BackupAccountSettingsBodyState
     setState(() {
       _redactedDeviceId = DeviceIdentityService.redactSecret(deviceId);
       _driveSignedIn = driveSignedIn;
+      if (cachedNickname.isNotEmpty) {
+        _nickname = cachedNickname;
+      }
     });
+
+    var resolved = cachedNickname;
+    var needsRemoteSync = false;
     try {
       final me = await ref.read(accountServiceProvider).getMe();
-      if (!mounted) return;
-      setState(() => _nickname = me.displayName);
+      final remoteNick = me.displayName.trim();
+      if (remoteNick.isNotEmpty) {
+        resolved = remoteNick;
+      } else {
+        if (resolved.isEmpty) {
+          resolved = CastService.generateFriendlyName();
+        }
+        needsRemoteSync = true;
+      }
     } catch (_) {
-      // Offline — keep empty.
+      if (resolved.isEmpty) {
+        resolved = CastService.generateFriendlyName();
+      }
     }
+
+    if (resolved != cachedNickname) {
+      try {
+        await kv.write(kDeviceNicknameKvKey, resolved);
+      } catch (_) {}
+    }
+    if (mounted && resolved != _nickname) {
+      setState(() => _nickname = resolved);
+    }
+    if (needsRemoteSync) {
+      try {
+        await ref.read(accountServiceProvider).updateDisplayName(resolved);
+      } catch (_) {
+        // Offline — keep locally generated nickname cached.
+      }
+    }
+  }
+
+  Future<void> _saveNickname(String rawName, {bool silentOffline = false}) async {
+    final s = AppStrings.of(context);
+    final next = rawName.trim().isEmpty
+        ? CastService.generateFriendlyName(avoid: _nickname)
+        : rawName.trim();
+    try {
+      await ref.read(secureKvStoreProvider).write(kDeviceNicknameKvKey, next);
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _nickname = next);
+    }
+    try {
+      final updated = await ref
+          .read(accountServiceProvider)
+          .updateDisplayName(next);
+      final persisted = updated.displayName.trim().isEmpty
+          ? next
+          : updated.displayName.trim();
+      if (persisted != next) {
+        try {
+          await ref
+              .read(secureKvStoreProvider)
+              .write(kDeviceNicknameKvKey, persisted);
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      setState(() => _nickname = persisted);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.t('Nickname updated', 'Nick zaktualizowany'))),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      if (silentOffline) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t('Nickname updated: $next', 'Nick zaktualizowany: $next'),
+            ),
+          ),
+        );
+      } else {
+        final msg = _formatSettingsError(s, e);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'Saved locally; could not sync nickname: $msg',
+                'Zapisano lokalnie; nie udało się zsynchronizować nicku: $msg',
+              ),
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _regenerateNickname() async {
+    final next = CastService.generateFriendlyName(avoid: _nickname);
+    await _saveNickname(next, silentOffline: true);
   }
 
   Future<void> _editNickname() async {
@@ -1659,36 +1808,15 @@ class _BackupAccountSettingsBodyState
       context: context,
       builder: (dialogContext) => _SimpleTextDialog(
         title: s.t('Account nickname', 'Nick konta'),
-        label: s.t('Display name (optional)', 'Wyświetlana nazwa (opcjonalna)'),
+        label: s.t('Display name', 'Wyświetlana nazwa'),
         initialValue: _nickname,
         confirmLabel: s.saveLabel,
+        onGenerateRandom: (current) =>
+            CastService.generateFriendlyName(avoid: current.trim()),
       ),
     );
     if (next == null || !mounted) return;
-    try {
-      final updated = await ref
-          .read(accountServiceProvider)
-          .updateDisplayName(next);
-      if (!mounted) return;
-      setState(() => _nickname = updated.displayName);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.t('Nickname updated', 'Nick zaktualizowany'))),
-      );
-    } catch (e) {
-      if (mounted) {
-        final msg = _formatSettingsError(s, e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t(
-                'Could not update nickname: $msg',
-                'Nie udało się zmienić nicku: $msg',
-              ),
-            ),
-          ),
-        );
-      }
-    }
+    await _saveNickname(next);
   }
 
   Future<void> _exportPortableJson() async {
@@ -1934,7 +2062,7 @@ class _BackupAccountSettingsBodyState
         SnackBar(
           content: Text(
             s.t(
-              'Imported ${report.customSongsCount} custom songs, ${report.playlistsCount} playlists, ${report.favouritesCount} favourites.',
+              'Imported ${report.customSongsCount} custom songs, ${report.playlistsCount} playlists, ${report.favouritesCount} favorites.',
               'Zaimportowano ${report.customSongsCount} własnych piosenek, ${report.playlistsCount} playlist, ${report.favouritesCount} ulubionych.',
             ),
           ),
@@ -2233,18 +2361,24 @@ class _BackupAccountSettingsBodyState
           _busy = false;
           _driveSignedIn = loopbackOk;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              loopbackOk
-                  ? s.t('Signed in to Google Drive.', 'Zalogowano na Dysk Google.')
-                  : s.t(
-                      'Google Drive sign-in did not complete.',
-                      'Logowanie na Dysk Google nie zostało ukończone.',
-                    ),
+        if (loopbackOk) {
+          unawaited(
+            ref
+                .read(libraryControllerProvider.notifier)
+                .syncWithDriveNow(forcePull: true),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                s.t(
+                  'Google Drive sign-in did not complete.',
+                  'Logowanie na Dysk Google nie zostało ukończone.',
+                ),
+              ),
             ),
-          ),
-        );
+          );
+        }
         return;
       }
 
@@ -2266,46 +2400,29 @@ class _BackupAccountSettingsBodyState
         await Clipboard.setData(ClipboardData(text: authUri.toString()));
       }
       if (!mounted) return;
-      setState(() => _busy = false);
-
-      final pasted = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => _SimpleTextDialog(
-          title: s.t(
-            'Finish Google Drive sign-in',
-            'Dokończ logowanie na Dysk Google',
-          ),
-          label: s.t(
-            'Paste redirect URL or authorization code (if not redirected automatically)',
-            'Wklej adres przekierowania lub kod autoryzacji (jeśli nie przekierowało automatycznie)',
-          ),
-          confirmLabel: s.t('Connect', 'Połącz'),
-        ),
-      );
-      if (pasted == null || pasted.trim().isEmpty || !mounted) return;
-      setState(() => _busy = true);
-      final ok = await driveClient.completeAuthorizationWithCode(pasted);
-      if (!mounted) return;
       setState(() {
         _busy = false;
-        _driveSignedIn = ok;
+        _awaitingExternalSignIn = true;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ok
-                ? s.t('Connected to Google Drive.', 'Połączono z Dyskiem Google.')
-                : s.t(
-                    'Could not complete sign-in.',
-                    'Nie udało się ukończyć logowania.',
-                  ),
+      if (!opened) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'Sign-in link copied to clipboard. Open it in a browser, then return here.',
+                'Skopiowano link logowania do schowka. Otwórz go w przeglądarce i wróć tutaj.',
+              ),
+            ),
           ),
-        ),
-      );
+        );
+      }
     } catch (e) {
       if (mounted) {
         final msg = _formatSettingsError(s, e);
-        setState(() => _busy = false);
+        setState(() {
+          _busy = false;
+          _awaitingExternalSignIn = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -2317,6 +2434,73 @@ class _BackupAccountSettingsBodyState
           ),
         );
       }
+    }
+  }
+
+  Future<void> _cancelPendingDriveSignIn() async {
+    await ref.read(driveBackupClientProvider).cancelPendingAuthorization();
+    if (!mounted) return;
+    setState(() {
+      _awaitingExternalSignIn = false;
+      _busy = false;
+    });
+  }
+
+  Future<void> _pasteDriveSignInCodeManually() async {
+    final s = AppStrings.of(context);
+    final driveClient = ref.read(driveBackupClientProvider);
+    final pasted = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _SimpleTextDialog(
+        title: s.t(
+          'Finish Google Drive sign-in',
+          'Dokończ logowanie na Dysk Google',
+        ),
+        label: s.t(
+          'Paste redirect URL or authorization code',
+          'Wklej adres przekierowania lub kod autoryzacji',
+        ),
+        confirmLabel: s.t('Connect', 'Połącz'),
+      ),
+    );
+    if (pasted == null || pasted.trim().isEmpty || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final ok = await driveClient.completeAuthorizationWithCode(pasted);
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'Could not complete sign-in.',
+                'Nie udało się ukończyć logowania.',
+              ),
+            ),
+          ),
+        );
+      } else {
+        unawaited(
+          ref
+              .read(libraryControllerProvider.notifier)
+              .syncWithDriveNow(forcePull: true),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final msg = _formatSettingsError(s, e);
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Google Drive sign-in failed: $msg',
+              'Logowanie na Dysk Google nie powiodło się: $msg',
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -2356,11 +2540,26 @@ class _BackupAccountSettingsBodyState
                 leading: const Icon(Icons.person_outline),
                 title: Text(s.t('Display nickname', 'Wyświetlany nick')),
                 subtitle: Text(
-                  _nickname.isEmpty
-                      ? s.t('Not set (anonymous)', 'Nie ustawiono (anonimowy)')
-                      : _nickname,
+                  _nickname.isEmpty ? '...' : _nickname,
+                  key: const ValueKey<String>('settings_nickname_value'),
                 ),
-                trailing: const Icon(Icons.edit_outlined),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: const ValueKey<String>(
+                        'settings_regenerate_nickname_btn',
+                      ),
+                      tooltip: s.t(
+                        'Generate random name',
+                        'Wygeneruj losową nazwę',
+                      ),
+                      icon: const Icon(Icons.refresh),
+                      onPressed: () => unawaited(_regenerateNickname()),
+                    ),
+                    const Icon(Icons.edit_outlined),
+                  ],
+                ),
                 onTap: _editNickname,
               ),
               ListTile(
@@ -2378,7 +2577,7 @@ class _BackupAccountSettingsBodyState
           _SectionLabel(
             s.t('Google Drive (Songbook/ folder)', 'Dysk Google (folder Songbook/)'),
           ),
-          if (!_driveSignedIn)
+          if (!_driveSignedIn) ...[
             ListTile(
               leading: const Icon(Icons.add_to_drive),
               title: Text(s.t('Sign in with Google', 'Zaloguj przez Google')),
@@ -2389,11 +2588,66 @@ class _BackupAccountSettingsBodyState
                 ),
               ),
               trailing: FilledButton(
-                onPressed: _busy ? null : _signInWithGoogleDrive,
+                onPressed: (_busy || _awaitingExternalSignIn)
+                    ? null
+                    : _signInWithGoogleDrive,
                 child: Text(s.t('Sign in', 'Zaloguj')),
               ),
-            )
-          else ...[
+            ),
+            if (_awaitingExternalSignIn)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Card(
+                  key: const ValueKey<String>('drive_waiting_card'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                s.t(
+                                  'Waiting for Google sign-in in browser...',
+                                  'Oczekiwanie na logowanie Google w przeglądarce...',
+                                ),
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            TextButton(
+                              onPressed: _cancelPendingDriveSignIn,
+                              child: Text(s.cancelLabel),
+                            ),
+                            TextButton(
+                              onPressed: _pasteDriveSignInCodeManually,
+                              child: Text(
+                                s.t(
+                                  'Enter code manually',
+                                  'Wpisz kod ręcznie',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ] else ...[
             SwitchListTile(
               title: Text(
                 s.t(
@@ -2403,7 +2657,7 @@ class _BackupAccountSettingsBodyState
               ),
               subtitle: Text(
                 s.t(
-                  'Auto-syncs custom songs, playlists, and favourites after edits · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                  'Auto-syncs custom songs, playlists, and favorites after edits · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
                   'Automatycznie synchronizuje własne piosenki, playlisty i ulubione po zmianach · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
                 ),
               ),
@@ -2492,11 +2746,11 @@ class _BackupAccountSettingsBodyState
             subtitle: Text(
               bridge.supportsNativeFilePicker
                   ? s.t(
-                      'Save songbook-backup.json with all songs, playlists, favourites, and settings',
+                      'Save songbook-backup.json with all songs, playlists, favorites, and settings',
                       'Zapisz songbook-backup.json ze wszystkimi piosenkami, playlistami, ulubionymi i ustawieniami',
                     )
                   : s.t(
-                      'Copy all custom songs, playlists, favourites, tweaks, and settings',
+                      'Copy all custom songs, playlists, favorites, tweaks, and settings',
                       'Skopiuj wszystkie własne piosenki, playlisty, ulubione i ustawienia',
                     ),
             ),
@@ -2541,7 +2795,7 @@ class _BackupAccountSettingsBodyState
           ),
           subtitle: Text(
             s.t(
-              'Migrate songs, playlists, favourites, and transpositions from Songbook v1',
+              'Migrate songs, playlists, favorites, and transpositions from Songbook v1',
               'Przenieś piosenki, playlisty, ulubione i transpozycje z Songbooka v1',
             ),
           ),
@@ -2809,12 +3063,14 @@ class _SimpleTextDialog extends StatefulWidget {
     required this.label,
     required this.confirmLabel,
     this.initialValue = '',
+    this.onGenerateRandom,
   });
 
   final String title;
   final String label;
   final String confirmLabel;
   final String initialValue;
+  final String Function(String current)? onGenerateRandom;
 
   @override
   State<_SimpleTextDialog> createState() => _SimpleTextDialogState();
@@ -2846,6 +3102,23 @@ class _SimpleTextDialogState extends State<_SimpleTextDialog> {
         decoration: InputDecoration(
           labelText: widget.label,
           border: const OutlineInputBorder(),
+          suffixIcon: widget.onGenerateRandom == null
+              ? null
+              : IconButton(
+                  key: const ValueKey<String>('dialog_regenerate_name_btn'),
+                  tooltip: s.t(
+                    'Generate random name',
+                    'Wygeneruj losową nazwę',
+                  ),
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () {
+                    final next = widget.onGenerateRandom!(_ctrl.text);
+                    _ctrl.text = next;
+                    _ctrl.selection = TextSelection.collapsed(
+                      offset: next.length,
+                    );
+                  },
+                ),
         ),
         onSubmitted: (v) => Navigator.of(context).pop(v),
       ),

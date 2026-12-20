@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +22,6 @@ import '../preview/lyrics_canvas.dart';
 import '../preview/preview_panels.dart';
 import '../preview/strumming_bar.dart';
 import 'legacy_share_codec.dart';
-import 'qr_code_dialog.dart';
 import 'sb1_share_codec.dart';
 import 'share_service.dart';
 
@@ -218,11 +216,7 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final platformBridge = ref.watch(platformBridgeProvider);
-    final supportsNativeShare = platformBridge.supportsNativeFilePicker;
     final created = _created;
-    final canShowQr =
-        created != null &&
-        utf8.encode(created.url).length <= QrMatrix.maxByteCapacity;
 
     void copyTextAndNotify(String text, String message, {bool close = true}) {
       unawaited(Clipboard.setData(ClipboardData(text: text)));
@@ -307,75 +301,40 @@ class _CreateShareDialogState extends ConsumerState<_CreateShareDialog> {
           child: Text(s.closeLabel),
         ),
         if (created != null) ...[
-          TextButton.icon(
+          OutlinedButton.icon(
             onPressed: () => copyTextAndNotify(
-              created.sb1Code,
-              s.t('SB1 share code copied', 'Skopiowano kod SB1'),
-              close: false,
+              created.url,
+              s.t('Share link copied', 'Skopiowano link'),
             ),
-            icon: const Icon(Icons.data_object, size: 18),
-            label: Text(s.t('Copy SB1', 'Kopiuj SB1')),
+            icon: const Icon(Icons.copy, size: 18),
+            label: Text(s.t('Copy link', 'Kopiuj link')),
           ),
-          if (canShowQr)
-            OutlinedButton.icon(
-              onPressed: () => unawaited(
-                showQrCodeDialog(
-                  context,
-                  title: widget.title,
-                  data: created.url,
-                  subtitle: s.t(
-                    'Scan with a phone camera to open this shared link.',
-                    'Zeskanuj aparatem telefonu, aby otworzyć ten link.',
-                  ),
-                ),
-              ),
-              icon: const Icon(Icons.qr_code_2, size: 18),
-              label: Text(s.t('QR code', 'Kod QR')),
-            ),
-          if (supportsNativeShare) ...[
-            OutlinedButton.icon(
-              onPressed: () => copyTextAndNotify(
-                created.url,
-                s.t('Share link copied', 'Skopiowano link'),
-              ),
-              icon: const Icon(Icons.copy, size: 18),
-              label: Text(s.t('Copy link', 'Kopiuj link')),
-            ),
-            FilledButton.icon(
-              onPressed: () async {
-                final url = created.url;
-                final shared = await platformBridge.shareText(
-                  text: url,
-                  subject: widget.title,
-                );
+          FilledButton.icon(
+            onPressed: () async {
+              final url = created.url;
+              final shared = await platformBridge.shareText(
+                text: url,
+                subject: widget.title,
+              );
+              if (!shared) {
+                await Clipboard.setData(ClipboardData(text: url));
+              }
+              if (context.mounted) {
+                Navigator.of(context).pop();
                 if (!shared) {
-                  await Clipboard.setData(ClipboardData(text: url));
-                }
-                if (context.mounted) {
-                  Navigator.of(context).pop();
-                  if (!shared) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          s.t('Share link copied', 'Skopiowano link'),
-                        ),
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        s.t('Share link copied', 'Skopiowano link'),
                       ),
-                    );
-                  }
+                    ),
+                  );
                 }
-              },
-              icon: const Icon(Icons.share, size: 18),
-              label: Text(s.shareLabel),
-            ),
-          ] else
-            FilledButton.icon(
-              onPressed: () => copyTextAndNotify(
-                created.url,
-                s.t('Share link copied', 'Skopiowano link'),
-              ),
-              icon: const Icon(Icons.copy, size: 18),
-              label: Text(s.t('Copy link', 'Kopiuj link')),
-            ),
+              }
+            },
+            icon: const Icon(Icons.share, size: 18),
+            label: Text(s.shareLabel),
+          ),
         ],
       ],
     );

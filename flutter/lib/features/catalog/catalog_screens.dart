@@ -1089,7 +1089,7 @@ class _FavouritesScreenState extends ConsumerState<FavouritesScreen> {
         actions: [
           if (rawFavs.isNotEmpty) ...[
             PopupMenuButton<_FavouritesSort>(
-              tooltip: s.t('Sort favourites', 'Sortuj ulubione'),
+              tooltip: s.t('Sort favorites', 'Sortuj ulubione'),
               icon: const Icon(Icons.sort),
               onSelected: (next) => setState(() => _sort = next),
               itemBuilder: (menuContext) => [
@@ -1111,7 +1111,7 @@ class _FavouritesScreenState extends ConsumerState<FavouritesScreen> {
               ],
             ),
             IconButton(
-              tooltip: s.t('Shuffle favourites', 'Losuj z ulubionych'),
+              tooltip: s.t('Shuffle favorites', 'Losuj z ulubionych'),
               icon: const Icon(Icons.shuffle),
               onPressed: playableFavs.isEmpty
                   ? null
@@ -1129,9 +1129,9 @@ class _FavouritesScreenState extends ConsumerState<FavouritesScreen> {
           : resolvedEntries.isEmpty
           ? EmptyStateView(
               icon: Icons.star_outline,
-              title: s.t('No favourites yet', 'Brak ulubionych'),
+              title: s.t('No favorites yet', 'Brak ulubionych'),
               subtitle: s.t(
-                'Use "Manage playlists" on any song to add it to Favourites.',
+                'Use "Manage playlists" on any song to add it to Favorites.',
                 'Użyj „Zarządzaj playlistami” przy piosence, aby dodać ją do Ulubionych.',
               ),
               actionLabel: s.t('Browse songs', 'Przeglądaj piosenki'),
@@ -1174,7 +1174,7 @@ class _FavouritesScreenState extends ConsumerState<FavouritesScreen> {
                           SnackBar(
                             content: Text(
                               s.t(
-                                'Removed from favourites',
+                                'Removed from favorites',
                                 'Usunięto z ulubionych',
                               ),
                             ),

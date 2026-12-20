@@ -457,8 +457,9 @@ Future<CustomSong> savePersonalCopyAndNotify(
 Future<void> showSongContextMenu(
   BuildContext context,
   WidgetRef ref,
-  SongListItem item,
-) async {
+  SongListItem item, {
+  VoidCallback? onRemoveFromPlaylist,
+}) async {
   final libraryNotifier = ref.read(libraryControllerProvider.notifier);
   final isAdmin = ref.read(adminAuthProvider).isSignedIn;
 
@@ -485,6 +486,20 @@ Future<void> showSongContextMenu(
                     : null,
               ),
               const Divider(height: 1),
+              if (onRemoveFromPlaylist != null)
+                ListTile(
+                  leading: const Icon(Icons.playlist_remove),
+                  title: Text(
+                    s.t(
+                      'Remove from this playlist',
+                      'Usuń z tej playlisty',
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    onRemoveFromPlaylist();
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.queue_music_outlined),
                 title: Text(
