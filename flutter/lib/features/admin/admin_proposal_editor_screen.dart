@@ -10,6 +10,7 @@ import '../../platform/chord_audio.dart';
 import '../account/account_screens.dart';
 import '../account/line_diff_view.dart';
 import '../catalog/library_controller.dart';
+import '../editor/lyrics_editor_toolbar.dart';
 import '../editor/song_editor_screen.dart';
 import '../preview/lyrics_canvas.dart';
 import 'admin_artist_picker.dart';
@@ -60,6 +61,8 @@ class _AdminProposalEditorScreenState
   late final TextEditingController _reviewerNoteCtrl;
   late final TextEditingController _authorCtrl;
   late final TextEditingController _tagsCtrl;
+  final FocusNode _contentFocusNode = FocusNode();
+  late final LyricsEditorSession _editorSession;
   final LyricsCanvasController _previewController = LyricsCanvasController();
 
   late List<Artist> _selectedArtists;
@@ -75,7 +78,6 @@ class _AdminProposalEditorScreenState
   int _wideRightPane = 0; // 0 = Preview, 1 = Diff
   bool _busy = false;
   String? _error;
-  final List<String> _undoStack = <String>[];
 
   @override
   void initState() {
@@ -114,76 +116,35 @@ class _AdminProposalEditorScreenState
         _initialArtistSearch = matched.unmatched.join(', ');
       }
     }
+
+    _editorSession = LyricsEditorSession(
+      textController: _contentCtrl,
+      focusNode: _contentFocusNode,
+      getNotation: () => _notation,
+      getForceSharpNotes: () =>
+          ref.read(libraryControllerProvider).settings.forceSharpNotes,
+      getTrimWhitespaces: () =>
+          ref.read(libraryControllerProvider).settings.trimWhitespaces,
+      isMounted: () => mounted,
+      onStateChanged: () {
+        if (mounted) setState(() {});
+      },
+    )..runValidation();
   }
 
   @override
   void dispose() {
+    _editorSession.dispose();
     _titleCtrl.dispose();
     _langCtrl.dispose();
     _rankCtrl.dispose();
     _contentCtrl.dispose();
+    _contentFocusNode.dispose();
     _reviewerNoteCtrl.dispose();
     _authorCtrl.dispose();
     _tagsCtrl.dispose();
     _previewController.dispose();
     super.dispose();
-  }
-
-  void _pushUndo() {
-    if (_undoStack.isEmpty || _undoStack.last != _contentCtrl.text) {
-      _undoStack.add(_contentCtrl.text);
-      if (_undoStack.length > 30) _undoStack.removeAt(0);
-    }
-  }
-
-  void _undo() {
-    if (_undoStack.isEmpty) return;
-    final prev = _undoStack.removeLast();
-    setState(() {
-      _contentCtrl.value = TextEditingValue(
-        text: prev,
-        selection: TextSelection.collapsed(offset: prev.length),
-      );
-    });
-  }
-
-  void _applyContentTransform(String Function(String current) transform) {
-    _pushUndo();
-    final next = transform(_contentCtrl.text);
-    setState(() {
-      _contentCtrl.value = TextEditingValue(
-        text: next,
-        selection: TextSelection.collapsed(offset: next.length),
-      );
-    });
-  }
-
-  void _wrapSelectionWithBrackets() {
-    _pushUndo();
-    final text = _contentCtrl.text;
-    final sel = _contentCtrl.selection;
-    final start = sel.isValid ? sel.start : text.length;
-    final end = sel.isValid ? sel.end : text.length;
-    final next = start == end
-        ? '${text.substring(0, start)}[]${text.substring(end)}'
-        : '${text.substring(0, start)}[${text.substring(start, end)}]${text.substring(end)}';
-    final cursor = start == end ? start + 1 : end + 2;
-    setState(() {
-      _contentCtrl.value = TextEditingValue(
-        text: next,
-        selection: TextSelection.collapsed(offset: cursor),
-      );
-    });
-  }
-
-  void _transposeContent(int semitones) {
-    final settings = ref.read(libraryControllerProvider).settings;
-    final t = ChordsEditorTransformer(
-      chordsNotation: _notation,
-      forceSharpNotes: settings.forceSharpNotes,
-      trimWhitespaces: settings.trimWhitespaces,
-    );
-    _applyContentTransform((current) => t.transposeLyrics(current, semitones));
   }
 
   Future<void> _openAiHelper() async {
@@ -208,7 +169,7 @@ class _AdminProposalEditorScreenState
         composedTitle,
         composedArtist,
       }) {
-        _applyContentTransform((_) => formatted);
+        _editorSession.applyTextTransform((_) => formatted);
         if (!mounted) return;
         if (warning != null && warning.isNotEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -447,6 +408,7 @@ class _AdminProposalEditorScreenState
       child: TextField(
         key: const ValueKey<String>('admin_proposal_content_field'),
         controller: _contentCtrl,
+        focusNode: _contentFocusNode,
         enabled: !_busy,
         expands: true,
         maxLines: null,
@@ -462,7 +424,7 @@ class _AdminProposalEditorScreenState
           contentPadding: const EdgeInsets.all(12),
           hintText: s.t('Lyrics & chords...', 'Tekst i chwyty...'),
         ),
-        onChanged: (_) => setState(() {}),
+        onChanged: (_) => _editorSession.handleTextFieldChanged(),
       ),
     );
 
@@ -626,44 +588,10 @@ class _AdminProposalEditorScreenState
           ),
           if (_metadataExpanded) _buildMetadataSection(context, s, settings),
           const Divider(height: 1),
-          // Chord toolbar
-          SizedBox(
-            height: 44,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              children: [
-                ActionChip(
-                  avatar: const Icon(Icons.code, size: 16),
-                  label: const Text('[ ]'),
-                  onPressed: _busy ? null : _wrapSelectionWithBrackets,
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  label: const Text('-1'),
-                  onPressed: _busy ? null : () => _transposeContent(-1),
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  label: const Text('+1'),
-                  onPressed: _busy ? null : () => _transposeContent(1),
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.auto_awesome, size: 16),
-                  label: Text(s.t('AI Composer', 'Kompozytor AI')),
-                  onPressed: _busy ? null : () => unawaited(_openAiHelper()),
-                ),
-                if (_undoStack.isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    avatar: const Icon(Icons.undo, size: 16),
-                    label: Text(s.t('Undo', 'Cofnij')),
-                    onPressed: _busy ? null : _undo,
-                  ),
-                ],
-              ],
-            ),
+          SongLyricsToolbar(
+            session: _editorSession,
+            onOpenAiHelper: _openAiHelper,
+            enabled: !_busy,
           ),
           const Divider(height: 1),
           Expanded(

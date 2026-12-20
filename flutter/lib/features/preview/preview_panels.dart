@@ -774,6 +774,7 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           displayStyle: settings.chordsDisplayStyle,
           targetNotation: settings.chordsNotation,
           fontFamily: settings.fontFamily,
+          fontSize: settings.fontSize,
           forceSharps: settings.forceSharpNotes,
         ),
         const SizedBox(height: 16),
@@ -981,7 +982,7 @@ class ChordsDisplayStylePreview extends StatefulWidget {
     this.fontSize = 14.5,
     this.forceSharps = false,
     this.rawContent = kExampleSongSnippet,
-    this.height = 136,
+    this.height,
     this.interactive = false,
   });
 
@@ -991,7 +992,7 @@ class ChordsDisplayStylePreview extends StatefulWidget {
   final double fontSize;
   final bool forceSharps;
   final String rawContent;
-  final double height;
+  final double? height;
   final bool interactive;
 
   @override
@@ -1001,6 +1002,7 @@ class ChordsDisplayStylePreview extends StatefulWidget {
 
 class _ChordsDisplayStylePreviewState extends State<ChordsDisplayStylePreview> {
   final LyricsCanvasController _controller = LyricsCanvasController();
+  int? _arrangedLineCount;
 
   @override
   void didUpdateWidget(covariant ChordsDisplayStylePreview oldWidget) {
@@ -1008,7 +1010,10 @@ class _ChordsDisplayStylePreviewState extends State<ChordsDisplayStylePreview> {
     if (oldWidget.displayStyle != widget.displayStyle ||
         oldWidget.rawContent != widget.rawContent ||
         oldWidget.fontFamily != widget.fontFamily ||
-        oldWidget.fontSize != widget.fontSize) {
+        oldWidget.fontSize != widget.fontSize ||
+        oldWidget.targetNotation != widget.targetNotation ||
+        oldWidget.forceSharps != widget.forceSharps) {
+      _arrangedLineCount = null;
       _controller.resetScroll();
     }
   }
@@ -1041,12 +1046,33 @@ class _ChordsDisplayStylePreviewState extends State<ChordsDisplayStylePreview> {
       forceSharps: widget.forceSharps,
       horizontalScroll: false,
       showEyeFocus: false,
+      onPipelineUpdated: (result) {
+        final count = result.arranged.lines.length;
+        if (count > 0 && count != _arrangedLineCount && mounted) {
+          setState(() => _arrangedLineCount = count);
+        }
+      },
     );
 
+    final rawLineCount = widget.rawContent
+        .trimRight()
+        .split('\n')
+        .length
+        .clamp(1, 20);
+    final estimatedLines =
+        widget.displayStyle == ChordsDisplayStyle.chordsAbove
+        ? rawLineCount * 2
+        : rawLineCount;
+    final lineCount = _arrangedLineCount ?? estimatedLines;
+    final lineHeight = widget.fontSize * 1.38;
+    // Tight content-hugging height: 12px container padding + 2px canvas top + 2px border.
+    final effectiveHeight =
+        widget.height ?? (lineCount * lineHeight + 16.0).clamp(48.0, 240.0);
+
     return Container(
-      height: widget.height,
+      height: effectiveHeight,
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: canvasBg,
         border: Border.all(color: theme.colorScheme.outlineVariant),

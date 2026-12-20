@@ -9,7 +9,6 @@ import '../../core/api/api_exception.dart';
 import '../../core/models/models.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
-import '../shares/share_service.dart';
 import 'cast_models.dart';
 import 'cast_service.dart';
 
@@ -459,14 +458,51 @@ class CastController extends Notifier<CastUiState> {
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final library = ref.read(libraryControllerProvider);
-      final shared = await ref.read(shareServiceProvider).sharePlaylist(
-            playlist,
-            publicSongs: library.publicSongs,
-            customSongs: library.customSongs,
-          );
+      final publicById = {for (final s in library.publicSongs) s.id: s};
+      final customById = {for (final c in library.customSongs) c.id: c};
+      final songs = <Map<String, Object?>>[];
+      for (final songRef in playlist.songs) {
+        if (songRef.isCustom) {
+          final custom = customById[songRef.songId];
+          if (custom == null) continue;
+          songs.add(<String, Object?>{
+            'id': custom.id,
+            'title': custom.title,
+            if (custom.artist != null && custom.artist!.trim().isNotEmpty)
+              'artist': custom.artist!.trim(),
+            'content': custom.content,
+            'chords_notation_id':
+                (custom.chordsNotation ?? ChordsNotation.english).id,
+            'metadata': <String, Object?>{
+              ...custom.metadata,
+              if (custom.language != null) 'language': custom.language,
+            },
+          });
+        } else {
+          final pub = publicById[songRef.songId];
+          final ver = pub?.defaultVersion;
+          if (pub == null || ver == null) continue;
+          songs.add(<String, Object?>{
+            'id': pub.id,
+            'title': pub.title,
+            if (pub.artistsDisplay.isNotEmpty) 'artist': pub.artistsDisplay,
+            'content': ver.content,
+            'chords_notation_id':
+                (ver.chordsNotation ?? ChordsNotation.english).id,
+            'metadata': <String, Object?>{
+              ...pub.metadata,
+              ...ver.metadata,
+              if (ver.language != null) 'language': ver.language,
+            },
+          });
+        }
+      }
+      if (songs.isEmpty) {
+        throw StateError('Playlist has no playable songs.');
+      }
       await ref
           .read(castServiceProvider)
-          .setPlaylistByShortId(state.shortId!, shared.shortId);
+          .setPlaylist(state.shortId!, name: playlist.name, songs: songs);
       await refreshSession();
       state = state.copyWith(isBusy: false);
     } catch (e) {

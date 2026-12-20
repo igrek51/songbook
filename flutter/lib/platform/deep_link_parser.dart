@@ -1,20 +1,36 @@
 import '../features/shares/legacy_share_codec.dart';
+import '../features/shares/sb1_share_codec.dart';
 
-/// Parses an external Songbook URL (HTTPS App Link, legacy `/song?d=`,
+/// Parses an external Songbook URL (HTTPS App Link, Drive `/s2/{fileId}`,
+/// self-contained `/s#SB1:...`, raw `SB1:...`, legacy `/song?d=`,
 /// `/ui/cast/{id}/spectate`, `/app/#/...`, or `songbook://` URI) into an
 /// internal `go_router` route path, or returns `null` if unrecognized.
 String? parseSongbookDeepLink(String? rawUrl) {
   if (rawUrl == null || rawUrl.trim().isEmpty) return null;
-  final uri = Uri.tryParse(rawUrl.trim());
+  final trimmed = rawUrl.trim();
+
+  // Handle direct pasted `SB1:...` share code or `/s2/` / `/s#SB1:...` links.
+  final parsedShare = Sb1ShareCodec.parseShareInput(trimmed);
+  if (parsedShare.driveFileId != null) {
+    return '/s2/${Uri.encodeComponent(parsedShare.driveFileId!)}';
+  }
+  if (parsedShare.sb1Code != null) {
+    return '/s?d=${Uri.encodeQueryComponent(parsedShare.sb1Code!)}';
+  }
+  if (parsedShare.legacyEncodedData != null) {
+    return '/song?d=${Uri.encodeQueryComponent(parsedShare.legacyEncodedData!)}';
+  }
+
+  final uri = Uri.tryParse(trimmed);
   if (uri == null) return null;
 
-  // Handle legacy `/song?d=...` or Firebase Dynamic Links wrapper first.
+  // Handle legacy `/song?d=...` or Firebase Dynamic Links wrapper.
   final legacyParam = LegacyShareCodec.extractEncodedParam(uri);
   if (legacyParam != null && legacyParam.isNotEmpty) {
     return '/song?d=${Uri.encodeQueryComponent(legacyParam)}';
   }
 
-  // Handle `/app/#/cast/809102` or `/app/#/s/abc123` fragment routes.
+  // Handle `/app/#/cast/809102` or `/app/#/s2/<fileId>` fragment routes.
   if (uri.fragment.isNotEmpty) {
     final frag = uri.fragment.startsWith('/') ? uri.fragment : '/${uri.fragment}';
     final fragUri = Uri.tryParse('https://songbook.igrek.dev$frag');
@@ -29,10 +45,10 @@ String? parseSongbookDeepLink(String? rawUrl) {
 
 String? _matchPath(Uri uri) {
   final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-  // Handle host-less custom-scheme links like `songbook://s/{id}` or `songbook://c/{id}`.
+  // Handle host-less custom-scheme links like `songbook://s2/{id}` or `songbook://c/{id}`.
   if (uri.scheme == 'songbook' &&
       uri.host.isNotEmpty &&
-      const {'s', 'c', 'cast', 'custom-songs'}.contains(uri.host)) {
+      const {'s', 's2', 'c', 'cast', 'custom-songs'}.contains(uri.host)) {
     segments.insert(0, uri.host);
   }
   // Strip leading `/app/` prefix when links point into the Web PWA mount.
@@ -41,7 +57,23 @@ String? _matchPath(Uri uri) {
   }
   if (segments.isEmpty) return null;
 
-  // Unified share: /s/{short_id}
+  // Drive-backed share: /s2/{fileId}
+  if (segments[0] == 's2' && segments.length >= 2) {
+    return '/s2/${Uri.encodeComponent(segments[1])}';
+  }
+
+  // Self-contained share: /s?d=SB1:... or /s#SB1:...
+  if (segments[0] == 's' && segments.length == 1) {
+    final d = uri.queryParameters['d']?.trim();
+    if (d != null && d.isNotEmpty) {
+      return '/s?d=${Uri.encodeQueryComponent(d)}';
+    }
+    if (uri.fragment.trim().isNotEmpty) {
+      return '/s?d=${Uri.encodeQueryComponent(uri.fragment.trim())}';
+    }
+  }
+
+  // Legacy share path: /s/{short_id}
   if (segments[0] == 's' && segments.length >= 2) {
     return '/s/${Uri.encodeComponent(segments[1])}';
   }

@@ -533,7 +533,8 @@ void main() {
       expect(find.text('Wish You Were Here'), findsOneWidget);
       expect(find.text('1 song'), findsOneWidget);
       expect(find.byTooltip('Shuffle artist songs'), findsOneWidget);
-      expect(find.text('A-Z'), findsOneWidget);
+      expect(find.text('A-Z'), findsNothing);
+      expect(find.text('Popular'), findsNothing);
     },
   );
 

@@ -3,40 +3,50 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/api/api_exception.dart';
 import '../../core/api/api_providers.dart';
 import '../../core/models/models.dart';
+import '../settings/backup_service.dart';
+import 'sb1_share_codec.dart';
+
+const String kShareBaseHost = 'https://songbook.igrek.dev';
 
 @immutable
 class ShareCreated {
   const ShareCreated({
-    required this.id,
-    required this.shortId,
     required this.type,
     required this.url,
-    this.createdAt,
-    this.expiresAt,
+    required this.sb1Code,
+    required this.fallbackUrl,
+    required this.contentHash,
+    this.isDriveShortLink = false,
+    this.driveFileId,
+    this.fallbackReason,
   });
 
-  final String id;
-  final String shortId;
+  /// `'song'` or `'playlist'`
   final String type;
-  final String url;
-  final DateTime? createdAt;
-  final DateTime? expiresAt;
 
-  factory ShareCreated.fromJson(Map<String, Object?> json) {
-    final shortId = (json['short_id'] ?? '').toString();
-    return ShareCreated(
-      id: (json['id'] ?? '').toString(),
-      shortId: shortId,
-      type: (json['type'] ?? 'song').toString(),
-      url:
-          (json['url'] as String?) ??
-          'https://songbook.igrek.dev/s/$shortId',
-      createdAt: DateTime.tryParse((json['created_at'] as String?) ?? ''),
-      expiresAt: DateTime.tryParse((json['expires_at'] as String?) ?? ''),
-    );
-  }
+  /// Primary share URL (`https://songbook.igrek.dev/s2/<fileId>` or
+  /// `https://songbook.igrek.dev/s#SB1:...`).
+  final String url;
+
+  /// Self-contained `SB1:...` compressed share code (always available).
+  final String sb1Code;
+
+  /// Self-contained URL (`https://songbook.igrek.dev/s#SB1:...`).
+  final String fallbackUrl;
+
+  /// Deterministic SHA-256 content hash used for deduplication.
+  final String contentHash;
+
+  /// Whether [url] is backed by the user's Google Drive (`/s2/<fileId>`).
+  final bool isDriveShortLink;
+
+  final String? driveFileId;
+
+  /// Optional note if Google Drive sharing was unavailable and fell back to `SB1:`.
+  final String? fallbackReason;
 }
 
 @immutable
@@ -48,9 +58,9 @@ class SharedSongData {
     this.chordsNotation = ChordsNotation.english,
     this.language,
     this.metadata = const {},
-    this.shortId,
-    this.expiresAt,
     this.catalogSongId,
+    this.contentHash,
+    this.isFromOfficialCatalog = false,
   });
 
   final String title;
@@ -59,14 +69,25 @@ class SharedSongData {
   final ChordsNotation chordsNotation;
   final String? language;
   final Map<String, Object?> metadata;
-  final String? shortId;
-  final DateTime? expiresAt;
   final String? catalogSongId;
+  final String? contentHash;
+  final bool isFromOfficialCatalog;
 
   String? get strummingPattern => metadata['strumming_pattern'] as String?;
   int? get tempoBpm => (metadata['tempo_bpm'] as num?)?.toInt();
   String? get metre => metadata['metre'] as String?;
   String? get tabs => metadata['tabs'] as String?;
+
+  String get effectiveContentHash =>
+      contentHash ??
+      Sb1ShareCodec.hashCustomSongFields(
+        title: title,
+        artist: artistDisplay.isEmpty ? null : artistDisplay,
+        content: content,
+        chordsNotation: chordsNotation,
+        language: language,
+        metadata: metadata,
+      );
 
   CustomSong toCustomSong({required String id, int? nowMs}) {
     final ts = nowMs ?? DateTime.now().millisecondsSinceEpoch;
@@ -84,62 +105,34 @@ class SharedSongData {
     );
   }
 
-  factory SharedSongData.fromPortableSongJson(
-    Map<String, Object?> songJson, {
-    String? shortId,
-    DateTime? expiresAt,
-    String? catalogSongId,
-  }) {
-    final rawArtists = (songJson['artists'] as List<Object?>?) ?? const [];
-    final artistNames = <String>[
-      for (final a in rawArtists)
-        if (a is Map && (a['name'] as String?)?.trim().isNotEmpty == true)
-          (a['name'] as String).trim(),
-    ];
-
-    final rawVersions = (songJson['versions'] as List<Object?>?) ?? const [];
-    Map<String, Object?>? primaryVer;
-    for (final v in rawVersions) {
-      if (v is Map) {
-        final vm = v.map((k, val) => MapEntry(k.toString(), val));
-        primaryVer ??= vm;
-        if (vm['is_default'] == true) {
-          primaryVer = vm;
-          break;
-        }
-      }
-    }
-
-    final songMeta = songJson['metadata'] is Map
-        ? (songJson['metadata'] as Map).map(
-            (k, v) => MapEntry(k.toString(), v),
-          )
-        : const <String, Object?>{};
-    final verMeta = primaryVer?['metadata'] is Map
-        ? (primaryVer!['metadata'] as Map).map(
-            (k, v) => MapEntry(k.toString(), v),
-          )
-        : const <String, Object?>{};
-    final mergedMeta = <String, Object?>{...songMeta, ...verMeta};
-
-    final notationId =
-        (verMeta['chords_notation'] as num?)?.toInt() ??
-        (verMeta['chords_notation_id'] as num?)?.toInt() ??
-        (songJson['chords_notation_id'] as num?)?.toInt();
-
+  factory SharedSongData.fromCatalogSong(Song song) {
+    final ver = song.defaultVersion;
+    final mergedMeta = <String, Object?>{
+      ...song.metadata,
+      if (ver != null) ...ver.metadata,
+    };
     return SharedSongData(
-      title: (songJson['title'] as String?) ?? 'Shared Song',
-      artistDisplay: artistNames.join(', '),
-      content:
-          (primaryVer?['content'] as String?) ??
-          (songJson['content'] as String?) ??
-          '',
-      chordsNotation: ChordsNotation.fromId(notationId) ?? ChordsNotation.english,
-      language: primaryVer?['language'] as String?,
+      title: song.title,
+      artistDisplay: song.artistsDisplay,
+      content: ver?.content ?? '',
+      chordsNotation: ver?.chordsNotation ?? ChordsNotation.english,
+      language: ver?.language,
       metadata: mergedMeta,
-      shortId: shortId,
-      expiresAt: expiresAt,
-      catalogSongId: catalogSongId,
+      catalogSongId: song.id,
+      isFromOfficialCatalog: true,
+    );
+  }
+
+  factory SharedSongData.fromSb1Custom(Sb1CustomSongPayload payload) {
+    return SharedSongData(
+      title: payload.title,
+      artistDisplay: payload.artist ?? '',
+      content: payload.content,
+      chordsNotation: payload.chordsNotation,
+      language: payload.language,
+      metadata: payload.metadata,
+      contentHash: payload.contentHash,
+      isFromOfficialCatalog: false,
     );
   }
 }
@@ -149,74 +142,34 @@ class ResolvedPlaylistEntry {
   const ResolvedPlaylistEntry({
     required this.type,
     this.song,
-    this.shortId,
+    this.catalogSongId,
+    this.fallbackTitle,
+    this.fallbackArtist,
     this.unavailable = false,
   });
 
-  final String type; // 'catalog' | 'shared_song'
+  /// `'catalog'` or `'custom'`
+  final String type;
   final SharedSongData? song;
-  final String? shortId;
+  final String? catalogSongId;
+  final String? fallbackTitle;
+  final String? fallbackArtist;
   final bool unavailable;
 
-  factory ResolvedPlaylistEntry.fromJson(Map<String, Object?> json) {
-    final type = (json['type'] ?? 'shared_song').toString();
-    final unavailable = json['unavailable'] == true;
-    final rawSong = json['song'];
-    SharedSongData? parsedSong;
-    if (!unavailable && rawSong is Map) {
-      final songMap = rawSong.map((k, v) => MapEntry(k.toString(), v));
-      // Shared song wrapper may contain nested 'song' or be direct portable song.
-      final inner = songMap['song'] is Map
-          ? (songMap['song'] as Map).map((k, v) => MapEntry(k.toString(), v))
-          : songMap;
-      parsedSong = SharedSongData.fromPortableSongJson(
-        inner,
-        shortId: (json['short_id'] ?? songMap['short_id'])?.toString(),
-        catalogSongId: type == 'catalog' ? (inner['id'] as String?) : null,
-      );
-    }
-
-    return ResolvedPlaylistEntry(
-      type: type,
-      song: parsedSong,
-      shortId: json['short_id']?.toString(),
-      unavailable: unavailable || parsedSong == null,
-    );
-  }
+  bool get isCatalog => type == 'catalog';
 }
 
 @immutable
 class ResolvedSharedPlaylist {
   const ResolvedSharedPlaylist({
-    required this.shortId,
     required this.name,
     required this.entries,
-    this.createdAt,
-    this.expiresAt,
+    required this.contentHash,
   });
 
-  final String shortId;
   final String name;
   final List<ResolvedPlaylistEntry> entries;
-  final DateTime? createdAt;
-  final DateTime? expiresAt;
-
-  factory ResolvedSharedPlaylist.fromJson(Map<String, Object?> json) {
-    final rawEntries = (json['entries'] as List<Object?>?) ?? const [];
-    return ResolvedSharedPlaylist(
-      shortId: (json['short_id'] ?? '').toString(),
-      name: (json['name'] as String?) ?? 'Shared Playlist',
-      createdAt: DateTime.tryParse((json['created_at'] as String?) ?? ''),
-      expiresAt: DateTime.tryParse((json['expires_at'] as String?) ?? ''),
-      entries: [
-        for (final item in rawEntries)
-          if (item is Map)
-            ResolvedPlaylistEntry.fromJson(
-              item.map((k, v) => MapEntry(k.toString(), v)),
-            ),
-      ],
-    );
-  }
+  final String contentHash;
 }
 
 @immutable
@@ -225,195 +178,311 @@ class ShareResolution {
     required this.type,
     this.song,
     this.playlist,
+    this.isDriveBacked = false,
+    this.isSelfContained = false,
   });
 
-  final String type; // 'song' | 'playlist'
+  /// `'song'` or `'playlist'`
+  final String type;
   final SharedSongData? song;
   final ResolvedSharedPlaylist? playlist;
+  final bool isDriveBacked;
+  final bool isSelfContained;
 
   bool get isPlaylist => type == 'playlist' && playlist != null;
   bool get isSong => type == 'song' && song != null;
-
-  factory ShareResolution.fromJson(Map<String, Object?> json) {
-    final type = (json['type'] ?? 'song').toString();
-    final rawSong = json['song'];
-    final rawPlaylist = json['playlist'];
-
-    SharedSongData? parsedSong;
-    if (rawSong is Map) {
-      final wrapper = rawSong.map((k, v) => MapEntry(k.toString(), v));
-      final inner = wrapper['song'] is Map
-          ? (wrapper['song'] as Map).map((k, v) => MapEntry(k.toString(), v))
-          : wrapper;
-      parsedSong = SharedSongData.fromPortableSongJson(
-        inner,
-        shortId: wrapper['short_id']?.toString(),
-        expiresAt: DateTime.tryParse((wrapper['expires_at'] as String?) ?? ''),
-      );
-    }
-
-    ResolvedSharedPlaylist? parsedPlaylist;
-    if (rawPlaylist is Map) {
-      parsedPlaylist = ResolvedSharedPlaylist.fromJson(
-        rawPlaylist.map((k, v) => MapEntry(k.toString(), v)),
-      );
-    }
-
-    return ShareResolution(
-      type: type,
-      song: parsedSong,
-      playlist: parsedPlaylist,
-    );
-  }
 }
 
-/// API v2 `/api/v2/shares` client for unified 30-day short links.
+/// Stateless sharing engine:
+/// - Encodes songs & playlists into deterministic compressed `SB1:` payloads.
+/// - When signed into Google Drive, stores/reuses a public file in the user's
+///   `Songbook/Shares/` folder and returns `https://songbook.igrek.dev/s2/<fileId>`.
+/// - Reuses the exact same Drive file ID when content hash is unchanged.
+/// - Gracefully falls back to `https://songbook.igrek.dev/s#SB1:...` when not
+///   signed into Google Drive or if Drive public sharing fails.
+/// - Resolves `/s2/<fileId>` via direct Drive fetch (native) or the stateless
+///   `/api/v2/drive/public/{file_id}` CORS relay (Web PWA / fallback), and
+///   decodes `/s#SB1:...` completely offline.
 class ShareService {
-  ShareService(this.dio);
+  ShareService({
+    required this.apiDio,
+    required this.driveClient,
+    Dio? rawDio,
+  }) : _rawDio =
+           rawDio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 12),
+               receiveTimeout: const Duration(seconds: 20),
+               followRedirects: true,
+             ),
+           );
 
-  final Dio dio;
+  final Dio apiDio;
+  final DriveBackupClient driveClient;
+  final Dio _rawDio;
 
-  Map<String, Object?> _asMap(Object? data) {
-    if (data is Map) {
-      return data.map((k, v) => MapEntry(k.toString(), v));
+  Future<ShareCreated> _publishSb1({
+    required String type,
+    required String sb1Code,
+    required String contentHash,
+    required String filenameHint,
+  }) async {
+    final fallbackUrl = '$kShareBaseHost/s#$sb1Code';
+
+    var signedIn = false;
+    try {
+      signedIn = await driveClient.isSignedIn();
+    } catch (_) {
+      signedIn = false;
     }
-    return const {};
+
+    if (signedIn) {
+      try {
+        final fileId = await driveClient.uploadOrReusePublicShare(
+          sb1Payload: sb1Code,
+          contentHash: contentHash,
+          filenameHint: filenameHint,
+        );
+        if (fileId.isNotEmpty) {
+          return ShareCreated(
+            type: type,
+            url: '$kShareBaseHost/s2/$fileId',
+            sb1Code: sb1Code,
+            fallbackUrl: fallbackUrl,
+            contentHash: contentHash,
+            isDriveShortLink: true,
+            driveFileId: fileId,
+          );
+        }
+      } catch (e) {
+        return ShareCreated(
+          type: type,
+          url: fallbackUrl,
+          sb1Code: sb1Code,
+          fallbackUrl: fallbackUrl,
+          contentHash: contentHash,
+          isDriveShortLink: false,
+          fallbackReason: e.toString(),
+        );
+      }
+    }
+
+    return ShareCreated(
+      type: type,
+      url: fallbackUrl,
+      sb1Code: sb1Code,
+      fallbackUrl: fallbackUrl,
+      contentHash: contentHash,
+      isDriveShortLink: false,
+    );
   }
 
-  Future<ShareCreated> shareCustomSong(
-    CustomSong song, {
-    int expiresInDays = 30,
-  }) async {
-    final payload = {
-      'song': {
-        'title': song.title,
-        'artists': [
-          if (song.artist != null && song.artist!.trim().isNotEmpty)
-            {'name': song.artist!.trim()},
-        ],
-        'metadata': {
-          if (song.author != null) 'author': song.author,
-          if (song.comment != null) 'comment': song.comment,
-        },
-        'versions': [
-          {
-            'version_number': song.versionNumber,
-            if (song.language != null) 'language': song.language,
-            'content': song.content,
-            'metadata': {
-              'chords_notation':
-                  (song.chordsNotation ?? ChordsNotation.english).id,
-              if (song.tempoBpm != null) 'tempo_bpm': song.tempoBpm,
-              if (song.metre != null) 'metre': song.metre,
-              if (song.strummingPattern != null)
-                'strumming_pattern': song.strummingPattern,
-            },
-          },
-        ],
-      },
-      'expires_in_days': expiresInDays.clamp(1, 30),
-    };
-
-    final data = await runApiRequest(() async {
-      final resp = await dio.post<Object?>('/shares/songs', data: payload);
-      return _asMap(resp.data);
-    });
-    return ShareCreated.fromJson(data);
+  Future<ShareCreated> shareCustomSong(CustomSong song) async {
+    final encoded = Sb1ShareCodec.encodeCustomSong(song);
+    return _publishSb1(
+      type: 'song',
+      sb1Code: encoded.code,
+      contentHash: encoded.contentHash,
+      filenameHint: song.title,
+    );
   }
 
-  Future<ShareCreated> sharePublicSong(
-    Song song, {
-    SongVersion? version,
-    int expiresInDays = 30,
-  }) async {
-    final ver = version ?? song.defaultVersion;
-    final payload = {
-      'song': {
-        'title': song.title,
-        'artists': [for (final a in song.artists) {'name': a.name}],
-        'metadata': song.metadata,
-        'versions': [
-          if (ver != null)
-            {
-              'version_number': ver.versionNumber,
-              if (ver.language != null) 'language': ver.language,
-              'content': ver.content,
-              'metadata': ver.metadata,
-            },
-        ],
-      },
-      'expires_in_days': expiresInDays.clamp(1, 30),
-    };
-
-    final data = await runApiRequest(() async {
-      final resp = await dio.post<Object?>('/shares/songs', data: payload);
-      return _asMap(resp.data);
-    });
-    return ShareCreated.fromJson(data);
+  Future<ShareCreated> sharePublicSong(Song song) async {
+    final encoded = Sb1ShareCodec.encodePublicSong(song);
+    return _publishSb1(
+      type: 'song',
+      sb1Code: encoded.code,
+      contentHash: encoded.contentHash,
+      filenameHint: song.title,
+    );
   }
 
-  /// Share a playlist by uploading any referenced custom songs once and
-  /// referencing official catalog songs by UUID.
   Future<ShareCreated> sharePlaylist(
     Playlist playlist, {
     required List<Song> publicSongs,
     required List<CustomSong> customSongs,
-    int expiresInDays = 30,
   }) async {
-    final publicById = {for (final s in publicSongs) s.id: s};
-    final customById = {for (final c in customSongs) c.id: c};
-    final uploadedCustomShortIds = <String, String>{};
-    final entries = <Map<String, Object?>>[];
+    final encoded = Sb1ShareCodec.encodePlaylist(
+      playlist,
+      publicSongs: publicSongs,
+      customSongs: customSongs,
+    );
+    return _publishSb1(
+      type: 'playlist',
+      sb1Code: encoded.code,
+      contentHash: encoded.contentHash,
+      filenameHint: playlist.name,
+    );
+  }
 
-    for (final songRef in playlist.songs) {
-      if (songRef.isCustom) {
-        final custom = customById[songRef.songId];
-        if (custom == null) continue;
-        var shortId = uploadedCustomShortIds[custom.id];
-        if (shortId == null) {
-          final created = await shareCustomSong(
-            custom,
-            expiresInDays: expiresInDays,
-          );
-          shortId = created.shortId;
-          uploadedCustomShortIds[custom.id] = shortId;
+  /// Resolves a public Google Drive `/s2/<fileId>` share without requiring the
+  /// recipient to sign in to Google.
+  Future<ShareResolution> resolveDriveShare(
+    String fileId, {
+    required List<Song> publicSongs,
+  }) async {
+    final trimmed = fileId.trim();
+    if (!Sb1ShareCodec.driveFileIdRegex.hasMatch(trimmed)) {
+      throw const FormatException('Invalid Google Drive share ID');
+    }
+
+    String? sb1Payload;
+
+    // On native platforms, try direct public Google Drive download first
+    // (zero load on songbook.igrek.dev).
+    if (!kIsWeb) {
+      try {
+        final direct = await _rawDio.get<Object?>(
+          'https://drive.google.com/uc',
+          queryParameters: <String, Object?>{
+            'export': 'download',
+            'id': trimmed,
+          },
+          options: Options(responseType: ResponseType.plain),
+        );
+        final text = direct.data?.toString().trim() ?? '';
+        if (text.startsWith(Sb1ShareCodec.prefix)) {
+          sb1Payload = text;
         }
-        entries.add({'type': 'shared_song', 'short_id': shortId});
-      } else {
-        final pub = publicById[songRef.songId];
-        if (pub == null) continue;
-        entries.add({'type': 'catalog', 'song_id': pub.id});
+      } catch (_) {
+        // Fall through to stateless relay.
       }
     }
 
-    if (entries.isEmpty) {
-      throw StateError('Playlist has no shareable songs.');
+    // On Web PWA (CORS) or native fallback, use the stateless server relay.
+    if (sb1Payload == null) {
+      final data = await runApiRequest(() async {
+        final resp = await apiDio.get<Object?>(
+          '/drive/public/${Uri.encodeComponent(trimmed)}',
+        );
+        if (resp.data is Map) {
+          return (resp.data! as Map).map((k, v) => MapEntry(k.toString(), v));
+        }
+        return const <String, Object?>{};
+      });
+      final text = (data['payload'] as String?)?.trim() ?? '';
+      if (!text.startsWith(Sb1ShareCodec.prefix)) {
+        throw const ApiException(
+          statusCode: 404,
+          code: 'share_not_found',
+          message: 'Shared item is unavailable or private.',
+        );
+      }
+      sb1Payload = text;
     }
 
-    final data = await runApiRequest(() async {
-      final resp = await dio.post<Object?>(
-        '/shares/playlists',
-        data: {
-          'name': playlist.name,
-          'entries': entries,
-          'expires_in_days': expiresInDays.clamp(1, 30),
-        },
-      );
-      return _asMap(resp.data);
-    });
-    return ShareCreated.fromJson(data);
+    return resolveSb1Payload(
+      sb1Payload,
+      publicSongs: publicSongs,
+      isDriveBacked: true,
+    );
   }
 
-  Future<ShareResolution> resolveShare(String shortId) async {
-    final encoded = Uri.encodeComponent(shortId);
-    final data = await runApiRequest(() async {
-      final resp = await dio.get<Object?>('/shares/$encoded');
-      return _asMap(resp.data);
-    });
-    return ShareResolution.fromJson(data);
+  /// Decodes an `SB1:...` payload locally (completely offline for custom songs
+  /// and cached catalog songs; fetches missing catalog songs from `/catalog/songs/:id`).
+  Future<ShareResolution> resolveSb1Payload(
+    String sb1Code, {
+    required List<Song> publicSongs,
+    bool isDriveBacked = false,
+  }) async {
+    final decoded = Sb1ShareCodec.decode(sb1Code);
+    final publicById = {for (final s in publicSongs) s.id: s};
+
+    switch (decoded.kind) {
+      case Sb1PayloadKind.publicSong:
+        final songId = decoded.catalogSongId!;
+        final catalogSong =
+            publicById[songId] ?? await _fetchCatalogSongFallback(songId);
+        if (catalogSong == null) {
+          throw const ApiException(
+            statusCode: 404,
+            code: 'song_not_found',
+            message: 'Official catalog song could not be found.',
+          );
+        }
+        return ShareResolution(
+          type: 'song',
+          song: SharedSongData.fromCatalogSong(catalogSong),
+          isDriveBacked: isDriveBacked,
+          isSelfContained: !isDriveBacked,
+        );
+
+      case Sb1PayloadKind.customSong:
+        return ShareResolution(
+          type: 'song',
+          song: SharedSongData.fromSb1Custom(decoded.customSong!),
+          isDriveBacked: isDriveBacked,
+          isSelfContained: !isDriveBacked,
+        );
+
+      case Sb1PayloadKind.playlist:
+        final entries = <ResolvedPlaylistEntry>[];
+        for (final item in decoded.playlistItems) {
+          if (item.isCustom && item.customSong != null) {
+            entries.add(
+              ResolvedPlaylistEntry(
+                type: 'custom',
+                song: SharedSongData.fromSb1Custom(item.customSong!),
+              ),
+            );
+          } else if (item.catalogSongId != null) {
+            final songId = item.catalogSongId!;
+            final pub =
+                publicById[songId] ?? await _fetchCatalogSongFallback(songId);
+            if (pub != null) {
+              entries.add(
+                ResolvedPlaylistEntry(
+                  type: 'catalog',
+                  song: SharedSongData.fromCatalogSong(pub),
+                  catalogSongId: pub.id,
+                ),
+              );
+            } else {
+              entries.add(
+                ResolvedPlaylistEntry(
+                  type: 'catalog',
+                  catalogSongId: songId,
+                  fallbackTitle: item.fallbackTitle,
+                  fallbackArtist: item.fallbackArtist,
+                  unavailable: true,
+                ),
+              );
+            }
+          }
+        }
+        return ShareResolution(
+          type: 'playlist',
+          playlist: ResolvedSharedPlaylist(
+            name: decoded.playlistName ?? 'Shared Playlist',
+            entries: entries,
+            contentHash: decoded.contentHash,
+          ),
+          isDriveBacked: isDriveBacked,
+          isSelfContained: !isDriveBacked,
+        );
+    }
+  }
+
+  Future<Song?> _fetchCatalogSongFallback(String songId) async {
+    try {
+      final resp = await apiDio.get<Object?>(
+        '/catalog/songs/${Uri.encodeComponent(songId)}',
+      );
+      if (resp.data is Map) {
+        final map = (resp.data! as Map).map((k, v) => MapEntry(k.toString(), v));
+        return Song.fromJson(map);
+      }
+    } catch (_) {
+      // Offline or deleted catalog song.
+    }
+    return null;
   }
 }
 
 final shareServiceProvider = Provider<ShareService>((ref) {
-  return ShareService(ref.watch(songbookDioProvider));
+  return ShareService(
+    apiDio: ref.watch(songbookDioProvider),
+    driveClient: ref.watch(driveBackupClientProvider),
+  );
 });

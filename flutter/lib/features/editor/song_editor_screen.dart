@@ -18,28 +18,7 @@ import '../preview/preview_panels.dart';
 import '../settings/backup_service.dart';
 import 'cross_track_service.dart';
 import 'gemini_api_client.dart';
-
-String _plChords(int count) {
-  final mod10 = count % 10;
-  final mod100 = count % 100;
-  if (count == 1) return '1 chwyt';
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    return '$count chwyty';
-  }
-  return '$count chwytów';
-}
-
-String _plSemitones(int step) {
-  final abs = step.abs();
-  final prefix = step > 0 ? '+$step' : '$step';
-  final mod10 = abs % 10;
-  final mod100 = abs % 100;
-  if (abs == 1) return '$prefix półton';
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    return '$prefix półtony';
-  }
-  return '$prefix półtonów';
-}
+import 'lyrics_editor_toolbar.dart';
 
 /// Modal bottom sheet showing rolling local version history snapshots for a
 /// custom song with line-by-line diff preview and one-tap restore.
@@ -290,44 +269,10 @@ class SongEditorScreen extends ConsumerStatefulWidget {
   ConsumerState<SongEditorScreen> createState() => _SongEditorScreenState();
 }
 
-enum _ValidationKind {
-  nestedOpenBracket,
-  unexpectedCloseBracket,
-  missingCloseBracket,
-  unknownChord,
-  formattingCleanup,
-}
-
-class _ValidationIssue {
-  const _ValidationIssue({
-    required this.kind,
-    required this.lineNumber,
-    required this.charOffset,
-    this.token,
-    this.canAutoFix = false,
-  });
-
-  final _ValidationKind kind;
-  final int lineNumber;
-  final int charOffset;
-  final String? token;
-  final bool canAutoFix;
-}
-
 class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   static const _uuid = Uuid();
   static const double _splitPreviewBreakpoint = 840;
   static const String _newFolderSentinel = '__create_new_folder__';
-
-  static final RegExp _tabStartRegex = RegExp(
-    r'^\s*\{(?:section\s*:\s*tab|start_of_tab|sot)\}\s*$',
-    caseSensitive: false,
-  );
-  static final RegExp _tabEndRegex = RegExp(
-    r'^\s*\{(?:/section|end_of_tab|eot)\}\s*$',
-    caseSensitive: false,
-  );
-  static final RegExp _bracketGroupRegex = RegExp(r'\[([^\[\]]+)\]');
 
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _artistController = TextEditingController();
@@ -338,15 +283,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   final TextEditingController _languageController = TextEditingController();
   final TextEditingController _commentController = TextEditingController();
 
-  final EditorUndoHistory _undoHistory = EditorUndoHistory();
   final LyricsCanvasController _previewController = LyricsCanvasController();
   final FocusNode _artistFocusNode = FocusNode();
   final FocusNode _lyricsFocusNode = FocusNode();
-
-  Timer? _typingUndoTimer;
-  EditorBufferState _lastSettledBuffer = const EditorBufferState(text: '');
-  bool _suppressTypingUndo = false;
-  bool _pendingTypingBurst = false;
+  late final LyricsEditorSession _editorSession;
 
   CustomSong? _editingSong;
   ChordsNotation _notation = ChordsNotation.english;
@@ -358,8 +298,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   ChordsDisplayStyle? _previewStyleOverride;
   bool _initialized = false;
   bool _isDirty = false;
-  _ValidationIssue? _validationIssue;
-  List<String> _detectedChords = const [];
   Map<String, String> _savedFieldSnapshot = const {};
 
   Map<String, String> _captureFieldSnapshot() => {
@@ -389,6 +327,21 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   void initState() {
     super.initState();
     _driveModifiedTime = widget.initialDriveModifiedTime;
+    _editorSession = LyricsEditorSession(
+      textController: _lyricsController,
+      focusNode: _lyricsFocusNode,
+      getNotation: () => _notation,
+      getForceSharpNotes: () =>
+          ref.read(libraryControllerProvider).settings.forceSharpNotes,
+      getTrimWhitespaces: () =>
+          ref.read(libraryControllerProvider).settings.trimWhitespaces,
+      isMounted: () => mounted,
+      onStateChanged: () {
+        if (!_initialized) return;
+        _isDirty = _hasFieldChanges();
+        if (mounted) setState(() {});
+      },
+    );
     _lyricsController.addListener(_onLyricsChanged);
     _titleController.addListener(_markDirty);
     _artistController.addListener(_markDirty);
@@ -411,7 +364,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     CustomSong song,
     ChordsNotation fallbackNotation,
   ) {
-    _suppressTypingUndo = true;
     _editingSong = song;
     _titleController.text = song.title;
     _artistController.text = song.artist ?? '';
@@ -425,12 +377,9 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _strummingController.text = song.strummingPattern ?? '';
     _languageController.text = song.language ?? '';
     _commentController.text = song.comment ?? '';
-    _suppressTypingUndo = false;
-    _undoHistory.clear();
-    _lastSettledBuffer = _currentBuffer();
+    _editorSession.resetTracking();
     _savedFieldSnapshot = _captureFieldSnapshot();
     _isDirty = false;
-    _runValidation();
   }
 
   void _initFromLibrary(LibraryState library) {
@@ -467,390 +416,15 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
     _notation = library.settings.chordsNotation;
     _folder = widget.initialFolder;
-    _lastSettledBuffer = _currentBuffer();
+    _editorSession.resetTracking();
     _savedFieldSnapshot = _captureFieldSnapshot();
     _isDirty = false;
     _initialized = true;
-    _runValidation();
-  }
-
-  ChordsEditorTransformer _transformer() {
-    final settings = ref.read(libraryControllerProvider).settings;
-    return ChordsEditorTransformer(
-      chordsNotation: _notation,
-      forceSharpNotes: settings.forceSharpNotes,
-      trimWhitespaces: settings.trimWhitespaces,
-    );
-  }
-
-  EditorBufferState _currentBuffer() {
-    final sel = _lyricsController.selection;
-    final start = sel.isValid ? sel.start : _lyricsController.text.length;
-    final end = sel.isValid ? sel.end : _lyricsController.text.length;
-    return EditorBufferState(
-      text: _lyricsController.text,
-      selectionStart: start,
-      selectionEnd: end,
-    );
-  }
-
-  void _applyBuffer(EditorBufferState next, {bool recordUndo = true}) {
-    _typingUndoTimer?.cancel();
-    _pendingTypingBurst = false;
-    if (recordUndo) {
-      _undoHistory.push(_currentBuffer());
-    }
-    final previousText = _lyricsController.text;
-    _suppressTypingUndo = true;
-    _lyricsController.value = TextEditingValue(
-      text: next.text,
-      selection: TextSelection(
-        baseOffset: next.selectionStart.clamp(0, next.text.length),
-        extentOffset: next.selectionEnd.clamp(0, next.text.length),
-      ),
-    );
-    _suppressTypingUndo = false;
-    _lastSettledBuffer = _currentBuffer();
-    if (next.text != previousText) {
-      _isDirty = true;
-      _runValidation();
-    }
-    setState(() {});
-  }
-
-  void _moveCursor(int delta) {
-    final text = _lyricsController.text;
-    final sel = _lyricsController.selection;
-    final base = sel.isValid ? sel.baseOffset : text.length;
-    final extent = sel.isValid ? sel.extentOffset : text.length;
-    if (base != extent) {
-      final nextExtent = (extent + delta).clamp(0, text.length);
-      _lyricsController.selection = TextSelection(
-        baseOffset: base,
-        extentOffset: nextExtent,
-      );
-    } else {
-      final nextPos = (base + delta).clamp(0, text.length);
-      _lyricsController.selection = TextSelection.collapsed(offset: nextPos);
-    }
-    setState(() {});
-  }
-
-  int _mapCursorOffset(String oldText, int oldOffset, String newText) {
-    if (newText.isEmpty) return 0;
-    final clamped = oldOffset.clamp(0, oldText.length);
-    final oldLines = oldText.split('\n');
-    final newLines = newText.split('\n');
-
-    var lineIdx = 0;
-    var lineStart = 0;
-    for (var i = 0; i < clamped; i++) {
-      if (oldText.codeUnitAt(i) == 10) {
-        lineIdx++;
-        lineStart = i + 1;
-      }
-    }
-    final col = clamped - lineStart;
-
-    final int targetLine;
-    if (oldLines.length == newLines.length) {
-      targetLine = lineIdx.clamp(0, newLines.length - 1);
-    } else if (oldLines.length <= 1 || newLines.length <= 1) {
-      targetLine = 0;
-    } else {
-      targetLine = ((lineIdx * (newLines.length - 1)) / (oldLines.length - 1))
-          .round()
-          .clamp(0, newLines.length - 1);
-    }
-
-    var newOffset = 0;
-    for (var i = 0; i < targetLine; i++) {
-      newOffset += newLines[i].length + 1;
-    }
-    newOffset += col.clamp(0, newLines[targetLine].length);
-    return newOffset.clamp(0, newText.length);
-  }
-
-  void _applyTextTransform(String Function(String text) fn) {
-    final current = _currentBuffer();
-    final updated = fn(current.text);
-    if (updated == current.text) return;
-    final mappedOffset = _mapCursorOffset(
-      current.text,
-      current.selectionStart,
-      updated,
-    );
-    _applyBuffer(
-      EditorBufferState(
-        text: updated,
-        selectionStart: mappedOffset,
-        selectionEnd: mappedOffset,
-      ),
-    );
-  }
-
-  void _insertChordAtCursor(String chord) {
-    final current = _currentBuffer();
-    final len = current.text.length;
-    final a = current.selectionStart.clamp(0, len);
-    final b = current.selectionEnd.clamp(0, len);
-    final start = a <= b ? a : b;
-    final end = a <= b ? b : a;
-    final insertion = '[$chord]';
-    final nextText =
-        '${current.text.substring(0, start)}$insertion${current.text.substring(end)}';
-    final nextOffset = start + insertion.length;
-    _applyBuffer(
-      EditorBufferState(
-        text: nextText,
-        selectionStart: nextOffset,
-        selectionEnd: nextOffset,
-      ),
-    );
-    _lyricsFocusNode.requestFocus();
   }
 
   void _onLyricsChanged() {
     if (!_initialized) return;
-    final textChanged = _lyricsController.text != _lastSettledBuffer.text;
-    if (!_suppressTypingUndo && textChanged) {
-      if (!_pendingTypingBurst) {
-        _undoHistory.push(_lastSettledBuffer);
-        _pendingTypingBurst = true;
-      }
-      _typingUndoTimer?.cancel();
-      _typingUndoTimer = Timer(const Duration(milliseconds: 600), () {
-        _pendingTypingBurst = false;
-        if (mounted) {
-          _lastSettledBuffer = _currentBuffer();
-        }
-      });
-    }
-    if (!textChanged && !_hasFieldChanges()) return;
-    _isDirty = _hasFieldChanges();
-    _runValidation();
-    if (mounted) setState(() {});
-  }
-
-  List<String> _extractUniqueChords(String text) {
-    if (!text.contains('[')) return const [];
-    final model = const LyricsExtractor(trimWhitespaces: false).parseLyrics(
-      text,
-    );
-    ChordParser(_notation).parseAndFillChords(model);
-    return const UniqueChordsFinder()
-        .findUniqueChordNamesInLyrics(model)
-        .toList(growable: false);
-  }
-
-  _ValidationIssue? _analyzeValidation(String text) {
-    final lines = text.split('\n');
-    var inBracket = false;
-    var openBracketLine = 1;
-    var openBracketOffset = 0;
-    var openBracketSnippet = '[';
-    var inTab = false;
-    var lineStartOffset = 0;
-
-    for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-      final line = lines[lineIdx];
-      final lineNumber = lineIdx + 1;
-      if (_tabStartRegex.hasMatch(line)) {
-        inTab = true;
-        lineStartOffset += line.length + 1;
-        continue;
-      }
-      if (_tabEndRegex.hasMatch(line)) {
-        inTab = false;
-        lineStartOffset += line.length + 1;
-        continue;
-      }
-      if (!inTab) {
-        for (var i = 0; i < line.length; i++) {
-          final ch = line[i];
-          if (ch == '[') {
-            if (inBracket) {
-              return _ValidationIssue(
-                kind: _ValidationKind.nestedOpenBracket,
-                lineNumber: lineNumber,
-                charOffset: lineStartOffset + i,
-                token: '[',
-              );
-            }
-            inBracket = true;
-            openBracketLine = lineNumber;
-            openBracketOffset = lineStartOffset + i;
-            final endPreview = (i + 12).clamp(i, line.length);
-            openBracketSnippet = line.substring(i, endPreview).trim();
-          } else if (ch == ']') {
-            if (!inBracket) {
-              return _ValidationIssue(
-                kind: _ValidationKind.unexpectedCloseBracket,
-                lineNumber: lineNumber,
-                charOffset: lineStartOffset + i,
-                token: ']',
-              );
-            }
-            inBracket = false;
-          }
-        }
-      }
-      lineStartOffset += line.length + 1;
-    }
-
-    if (inBracket) {
-      return _ValidationIssue(
-        kind: _ValidationKind.missingCloseBracket,
-        lineNumber: openBracketLine,
-        charOffset: openBracketOffset,
-        token: openBracketSnippet,
-      );
-    }
-
-    final parser = ChordParser(_notation);
-    inTab = false;
-    lineStartOffset = 0;
-    for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-      final line = lines[lineIdx];
-      final lineNumber = lineIdx + 1;
-      if (_tabStartRegex.hasMatch(line)) {
-        inTab = true;
-        lineStartOffset += line.length + 1;
-        continue;
-      }
-      if (_tabEndRegex.hasMatch(line)) {
-        inTab = false;
-        lineStartOffset += line.length + 1;
-        continue;
-      }
-      if (!inTab) {
-        for (final match in _bracketGroupRegex.allMatches(line)) {
-          final group = match.group(1)!;
-          if (group.trim().isEmpty) continue;
-          final unknowns = <String>{};
-          parser.parseChordFragments(group, unknowns);
-          if (unknowns.isNotEmpty) {
-            return _ValidationIssue(
-              kind: _ValidationKind.unknownChord,
-              lineNumber: lineNumber,
-              charOffset: lineStartOffset + match.start,
-              token: unknowns.first,
-            );
-          }
-        }
-      }
-      lineStartOffset += line.length + 1;
-    }
-
-    final t = _transformer();
-    if (text.trim().isNotEmpty) {
-      final reformatted = t.reformatAndTrim(text);
-      if (text != reformatted) {
-        final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-        final rawLines = normalized.split('\n');
-        final cleanLines = reformatted.split('\n');
-        var diffLine = 1;
-        var diffOffset = 0;
-        var runningOffset = 0;
-        for (var i = 0; i < rawLines.length; i++) {
-          if (i >= cleanLines.length || rawLines[i] != cleanLines[i]) {
-            diffLine = i + 1;
-            diffOffset = runningOffset;
-            break;
-          }
-          runningOffset += rawLines[i].length + 1;
-        }
-        return _ValidationIssue(
-          kind: _ValidationKind.formattingCleanup,
-          lineNumber: diffLine,
-          charOffset: diffOffset,
-          canAutoFix: true,
-        );
-      }
-    }
-
-    return null;
-  }
-
-  String _validationIssueMessage(AppStrings s, _ValidationIssue issue) {
-    final line = issue.lineNumber;
-    final token = issue.token ?? '';
-    return switch (issue.kind) {
-      _ValidationKind.nestedOpenBracket => s.t(
-        'Line $line: Nested "[" before closing previous bracket.',
-        'Linia $line: Zagnieżdżony "[" przed zamknięciem poprzedniego nawiasu.',
-      ),
-      _ValidationKind.unexpectedCloseBracket => s.t(
-        'Line $line: Unexpected "]" without opening "[".',
-        'Linia $line: Nieoczekiwany "]" bez otwierającego "[".',
-      ),
-      _ValidationKind.missingCloseBracket => s.t(
-        'Line $line: Missing closing "]" near "$token".',
-        'Linia $line: Brak zamykającego "]" przy "$token".',
-      ),
-      _ValidationKind.unknownChord => s.t(
-        'Line $line: Unrecognized chord "$token" (${chordsNotationLabel(_notation, s)}).',
-        'Linia $line: Nierozpoznany chwyt "$token" (${chordsNotationLabel(_notation, s)}).',
-      ),
-      _ValidationKind.formattingCleanup => s.t(
-        'Line $line: Formatting can be cleaned up.',
-        'Linia $line: Można oczyścić formatowanie.',
-      ),
-    };
-  }
-
-  void _jumpToValidationIssue(_ValidationIssue issue) {
-    final textLen = _lyricsController.text.length;
-    final offset = issue.charOffset.clamp(0, textLen);
-    _lyricsFocusNode.requestFocus();
-    _lyricsController.selection = TextSelection.collapsed(offset: offset);
-  }
-
-  void _tryAutoFixValidation() {
-    final issue = _validationIssue;
-    if (issue == null) return;
-    final s = AppStrings.of(context);
-    if (!issue.canAutoFix) {
-      _jumpToValidationIssue(issue);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.t(
-              'Manual edit needed on line ${issue.lineNumber}. Check brackets or chord spelling.',
-              'Wymagana ręczna poprawka w linii ${issue.lineNumber}. Sprawdź nawiasy lub pisownię chwytu.',
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-
-    final before = _lyricsController.text;
-    final t = _transformer();
-    final cleaned = t.reformatAndTrim(t.reformatAndTrim(before));
-    if (cleaned != before) {
-      _applyTextTransform((_) => cleaned);
-    }
-    final remaining = _validationIssue;
-    if (remaining != null && !remaining.canAutoFix) {
-      _jumpToValidationIssue(remaining);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.t(
-              'Manual bracket or chord edit still needed on line ${remaining.lineNumber}.',
-              'Nadal wymagana ręczna poprawka nawiasów lub chwytu w linii ${remaining.lineNumber}.',
-            ),
-          ),
-        ),
-      );
-    }
-  }
-
-  void _runValidation() {
-    final text = _lyricsController.text;
-    _validationIssue = _analyzeValidation(text);
-    _detectedChords = _extractUniqueChords(text);
+    _editorSession.handleTextFieldChanged();
   }
 
   void _toggleMobilePreview() {
@@ -861,19 +435,9 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     setState(() => _showMobilePreview = next);
   }
 
-  void _undo() {
-    final prev = _undoHistory.undo(_currentBuffer());
-    if (prev != null) {
-      _applyBuffer(prev, recordUndo: false);
-    }
-  }
+  void _undo() => _editorSession.undo();
 
-  void _redo() {
-    final next = _undoHistory.redo(_currentBuffer());
-    if (next != null) {
-      _applyBuffer(next, recordUndo: false);
-    }
-  }
+  void _redo() => _editorSession.redo();
 
   CustomSong _buildCurrentDraftSong() {
     final metadata = Map<String, Object?>.of(_editingSong?.metadata ?? const {});
@@ -1111,293 +675,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         context.go(AppRoutes.customSongs);
       }
     }
-  }
-
-  Future<void> _showChordToolsSheet() async {
-    final s = AppStrings.of(context);
-    final t = _transformer();
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.72,
-          maxChildSize: 0.92,
-          builder: (context, scrollCtrl) => ListView(
-            controller: scrollCtrl,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-            children: [
-              Text(
-                s.t('Chord Editor Tools', 'Narzędzia edytora chwytów'),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              _ToolTile(
-                icon: Icons.auto_fix_high,
-                title: s.t(
-                  'Detect & move chords inline',
-                  'Wykryj i wstaw chwyty w tekst',
-                ),
-                subtitle: s.t(
-                  'Find unmarked chords above lyrics and merge them inline',
-                  'Znajdź nieoznaczone chwyty nad tekstem i przenieś je do tekstu',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyTextTransform(t.detectAndMoveChordsAboveToInline);
-                },
-              ),
-              _ToolTile(
-                icon: Icons.find_in_page_outlined,
-                title: s.t('Detect & mark chords', 'Wykryj i oznacz chwyty'),
-                subtitle: s.t(
-                  'Wrap recognized unmarked chords in [brackets]',
-                  'Oznacz rozpoznane chwyty nawiasami [ ]',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  final (next, count) = t.detectChords(_lyricsController.text);
-                  _applyTextTransform((_) => next);
-                  ScaffoldMessenger.of(this.context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        s.t(
-                          'Marked $count chord(s)',
-                          'Oznaczono ${_plChords(count)}',
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              _ToolTile(
-                icon: Icons.vertical_align_center,
-                title: s.t(
-                  'Move chords above -> inline',
-                  'Przenieś chwyty z góry -> w tekst',
-                ),
-                subtitle: s.t(
-                  'Merge marked [chord] lines into the lyric line below',
-                  'Scal linie z oznaczonymi [chwytami] z linią tekstu poniżej',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyTextTransform(t.moveChordsAboveToInline);
-                },
-              ),
-              _ToolTile(
-                icon: Icons.format_align_right,
-                title: s.t(
-                  'Move chords above -> right',
-                  'Przenieś chwyty z góry -> na prawo',
-                ),
-                subtitle: s.t(
-                  'Append marked [chord] lines to the end of lyric lines',
-                  'Dopisz oznaczone [chwyty] na końcu linii tekstu',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyTextTransform(t.moveChordsAboveToRight);
-                },
-              ),
-              _ToolTile(
-                icon: Icons.space_bar,
-                title: s.t(
-                  'Align misplaced mid-word chords',
-                  'Wyrównaj chwyty w środku słów',
-                ),
-                subtitle: s.t(
-                  'Move misplaced chords like i[Am]nvalid to [Am]invalid',
-                  'Przesuń źle wstawione chwyty, np. s[Am]łowo na [Am]słowo',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyTextTransform(t.alignMisplacedChords);
-                },
-              ),
-              _ToolTile(
-                icon: Icons.cleaning_services_outlined,
-                title: s.t('Reformat & trim', 'Przeformatuj i wyczyść'),
-                subtitle: s.t(
-                  'Clean spaces, merge adjacent brackets, preserve tab blocks',
-                  'Usuń zbędne spacje, połącz sąsiednie nawiasy, zachowaj tabulatury',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyTextTransform(
-                    (text) => t.reformatAndTrim(t.reformatAndTrim(text)),
-                  );
-                },
-              ),
-              _ToolTile(
-                leading: const TransposeIcon(),
-                title: s.t(
-                  'Transpose chords permanently (+1 / -1)',
-                  'Transponuj chwyty na stałe (+1 / -1)',
-                ),
-                subtitle: s.t(
-                  'Rewrite all bracketed chords up or down a semitone',
-                  'Przepisz wszystkie chwyty w nawiasach wyżej lub niżej o półtony',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  unawaited(_showPermanentTransposeDialog());
-                },
-              ),
-              _ToolTile(
-                icon: Icons.translate,
-                title: s.t(
-                  'Convert from another notation',
-                  'Konwertuj z innej notacji',
-                ),
-                subtitle: s.t(
-                  'Convert German/Solfege/Dutch chords into current notation',
-                  'Zamień chwyty z notacji niemieckiej/solmizacyjnej/holenderskiej na bieżącą',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  unawaited(_showConvertNotationDialog());
-                },
-              ),
-              _ToolTile(
-                icon: Icons.tag,
-                title: s.t('Convert -is to #', 'Zamień -is na #'),
-                subtitle: s.t(
-                  'Replace Fis/Cis suffixes with F#/C# inside brackets',
-                  'Zamień końcówki Fis/Cis na F#/C# wewnątrz nawiasów',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyTextTransform(t.chordsFisToSharp);
-                },
-              ),
-              _ToolTile(
-                icon: Icons.compress,
-                title: s.t(
-                  'Remove double blank lines',
-                  'Usuń podwójne puste linie',
-                ),
-                subtitle: s.t(
-                  'Collapse extra blank lines between verses',
-                  'Zredukuj nadmiarowe puste linie między zwrotkami',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyTextTransform(t.removeDoubleEmptyLines);
-                },
-              ),
-              _ToolTile(
-                icon: Icons.code_off,
-                title: s.t(
-                  'Unmark chords (remove [ ])',
-                  'Odznacz chwyty (usuń [ ])',
-                ),
-                subtitle: s.t(
-                  'Remove bracket symbols while keeping chord text',
-                  'Usuń nawiasy kwadratowe, zachowując nazwy chwytów',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyTextTransform(t.unmarkChords);
-                },
-              ),
-              _ToolTile(
-                icon: Icons.delete_sweep_outlined,
-                title: s.t('Remove all chords', 'Usuń wszystkie chwyty'),
-                subtitle: s.t(
-                  'Strip all [chord] brackets and their contents',
-                  'Usuń wszystkie nawiasy [chwyt] wraz z zawartością',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyTextTransform(t.removeBracketsContent);
-                },
-              ),
-              _ToolTile(
-                icon: Icons.content_copy,
-                title: s.t('Duplicate current line', 'Duplikuj bieżącą linię'),
-                subtitle: s.t(
-                  'Repeat the selected lines or current line below',
-                  'Powiel zaznaczone linie lub bieżącą linię poniżej',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyBuffer(t.duplicateSelection(_currentBuffer()));
-                },
-              ),
-              _ToolTile(
-                icon: Icons.select_all,
-                title: s.t('Select current line', 'Zaznacz bieżącą linię'),
-                subtitle: s.t(
-                  'Expand selection to cover full line(s)',
-                  'Rozszerz zaznaczenie na pełne linie',
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _applyBuffer(
-                    t.selectNextLine(_currentBuffer()),
-                    recordUndo: false,
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showPermanentTransposeDialog() async {
-    final s = AppStrings.of(context);
-    final semitones = await showDialog<int>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: Text(
-          s.t('Transpose chords permanently', 'Transponuj chwyty na stałe'),
-        ),
-        children: [
-          for (final step in const [-5, -2, -1, 1, 2, 5])
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(step),
-              child: Text(
-                s.t(
-                  step > 0
-                      ? '+$step semitone${step == 1 ? '' : 's'}'
-                      : '$step semitone${step == -1 ? '' : 's'}',
-                  _plSemitones(step),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-    if (semitones == null) return;
-    _applyTextTransform((text) => _transformer().transposeLyrics(text, semitones));
-  }
-
-  Future<void> _showConvertNotationDialog() async {
-    final s = AppStrings.of(context);
-    final source = await showDialog<ChordsNotation>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: Text(
-          s.t('Convert chords from notation', 'Konwertuj chwyty z notacji'),
-        ),
-        children: [
-          for (final n in ChordsNotation.values)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(n),
-              child: Text(chordsNotationLabel(n, s)),
-            ),
-        ],
-      ),
-    );
-    if (source == null) return;
-    _applyTextTransform(
-      (text) => _transformer().convertFromNotation(text, source),
-    );
   }
 
   Future<String?> _promptNewFolderName() async {
@@ -1783,7 +1060,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                           setState(() {
                             _notation = v;
                             _isDirty = _hasFieldChanges();
-                            _runValidation();
+                            _editorSession.runValidation();
                           });
                           sheetSetState(() {});
                         }
@@ -1844,7 +1121,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               _artistController.text.trim().isEmpty) {
             _artistController.text = composedArtist.trim();
           }
-          _applyTextTransform((_) => formatted);
+          _editorSession.applyTextTransform((_) => formatted);
           if (!mounted) return;
           if (showUndo || warning != null) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -1872,7 +1149,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   @override
   void dispose() {
-    _typingUndoTimer?.cancel();
+    _editorSession.dispose();
     _lyricsController.removeListener(_onLyricsChanged);
     _titleController.removeListener(_markDirty);
     _artistController.removeListener(_markDirty);
@@ -1936,7 +1213,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     final isSplitDesktop = width >= _splitPreviewBreakpoint;
     final colorScheme = Theme.of(context).colorScheme;
     final metadataParts = _metadataSummaryParts(s, library);
-    final issue = _validationIssue;
 
     final editorPane = Column(
       children: [
@@ -2019,216 +1295,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
           ),
         ),
         const Divider(height: 1),
-        // Compact quick action bar with right-edge scroll fade
-        Material(
-          color: colorScheme.surfaceContainerLow,
-          child: Stack(
-            children: [
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(8, 4, 24, 4),
-                child: Row(
-                  children: [
-                    ActionChip(
-                      label: const Text('[ ]'),
-                      visualDensity: VisualDensity.compact,
-                      tooltip: s.t(
-                        'Wrap selection or insert chord brackets',
-                        'Owiń zaznaczenie lub wstaw nawiasy chwytu',
-                      ),
-                      onPressed: () => _applyBuffer(
-                        _transformer().wrapChord(_currentBuffer()),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    IconButton(
-                      tooltip: s.t('Undo', 'Cofnij'),
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.undo, size: 20),
-                      onPressed: _undoHistory.canUndo ? _undo : null,
-                    ),
-                    IconButton(
-                      tooltip: s.t('Redo', 'Ponów'),
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.redo, size: 20),
-                      onPressed: _undoHistory.canRedo ? _redo : null,
-                    ),
-                    const SizedBox(width: 4),
-                    ActionChip(
-                      avatar: const Icon(Icons.auto_fix_high, size: 16),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(s.t('Detect & Inline', 'Wykryj i wstaw')),
-                      onPressed: () => _applyTextTransform(
-                        _transformer().detectAndMoveChordsAboveToInline,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      avatar: const Icon(Icons.handyman_outlined, size: 16),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(s.t('Tools', 'Narzędzia')),
-                      onPressed: () => unawaited(_showChordToolsSheet()),
-                    ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      avatar: const Icon(Icons.auto_awesome, size: 16),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(s.t('AI Helper', 'Asystent AI')),
-                      onPressed: () => unawaited(_showAiHelperSheet()),
-                    ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      avatar: const Icon(Icons.table_rows_outlined, size: 16),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(s.t('+ Tab', '+ Tab')),
-                      onPressed: () => _applyBuffer(
-                        _transformer().insertTabSection(_currentBuffer()),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      label: const Text('['),
-                      visualDensity: VisualDensity.compact,
-                      tooltip: s.t(
-                        'Insert opening or closing chord bracket',
-                        'Wstaw otwierający lub zamykający nawias chwytu',
-                      ),
-                      onPressed: () => _applyBuffer(
-                        _transformer().addChordSplitter(_currentBuffer()),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    IconButton(
-                      tooltip: s.t('Cursor left', 'Kursor w lewo'),
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.chevron_left, size: 20),
-                      onPressed: () => _moveCursor(-1),
-                    ),
-                    IconButton(
-                      tooltip: s.t('Cursor right', 'Kursor w prawo'),
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.chevron_right, size: 20),
-                      onPressed: () => _moveCursor(1),
-                    ),
-                  ],
-                ),
-              ),
-              Positioned(
-                top: 0,
-                right: 0,
-                bottom: 0,
-                width: 24,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                        colors: [
-                          colorScheme.surfaceContainerLow.withValues(alpha: 0),
-                          colorScheme.surfaceContainerLow,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+        SongLyricsToolbar(
+          session: _editorSession,
+          onOpenAiHelper: _showAiHelperSheet,
         ),
-        if (_detectedChords.isNotEmpty) ...[
-          const Divider(height: 1),
-          Material(
-            color: colorScheme.surfaceContainerLowest,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.music_note,
-                    size: 14,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 6),
-                  for (final chord in _detectedChords) ...[
-                    ActionChip(
-                      visualDensity: const VisualDensity(
-                        horizontal: -3,
-                        vertical: -4,
-                      ),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      label: Text(
-                        '[$chord]',
-                        style: const TextStyle(
-                          fontFamily: 'RobotoMono',
-                          fontSize: 12,
-                        ),
-                      ),
-                      tooltip: s.t(
-                        'Insert [$chord] at cursor',
-                        'Wstaw [$chord] przy kursorze',
-                      ),
-                      onPressed: () => _insertChordAtCursor(chord),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-        if (issue != null)
-          Material(
-            color: colorScheme.errorContainer.withValues(alpha: 0.45),
-            child: InkWell(
-              onTap: () => _jumpToValidationIssue(issue),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      size: 18,
-                      color: colorScheme.error,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _validationIssueMessage(s, issue),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                    if (issue.canAutoFix)
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onPressed: _tryAutoFixValidation,
-                        child: Text(s.t('Fix', 'Napraw')),
-                      )
-                    else
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onPressed: _tryAutoFixValidation,
-                        child: Text(
-                          s.t(
-                            'Line ${issue.lineNumber}',
-                            'Linia ${issue.lineNumber}',
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
         const Divider(height: 1),
         Expanded(
           child: Padding(
@@ -2563,32 +1633,6 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
           child: Text(s.createLabel),
         ),
       ],
-    );
-  }
-}
-
-class _ToolTile extends StatelessWidget {
-  const _ToolTile({
-    this.icon,
-    this.leading,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  }) : assert(icon != null || leading != null);
-
-  final IconData? icon;
-  final Widget? leading;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      leading: leading ?? Icon(icon),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      onTap: onTap,
     );
   }
 }

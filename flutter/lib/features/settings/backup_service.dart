@@ -699,10 +699,15 @@ class DriveBackupClient {
   static const String _pendingStateKey = 'songbook.drive.pkce_state';
   static const String _cachedClientIdKey = 'songbook.drive.client_id';
   static const String _cachedFolderIdKey = 'songbook.drive.folder_id';
+  static const String _cachedSharesFolderIdKey =
+      'songbook.drive.shares_folder_id';
   static const String _cachedBackupFileIdKey = 'songbook.drive.backup_file_id';
   static const String _lastSyncedMd5Key = 'songbook.drive.last_synced_md5';
   static const String _lastSyncedLocalDigestKey =
       'songbook.drive.last_synced_local_digest';
+  static const String _sharesFolderName = 'Shares';
+  static const String _roleSharesFolder = 'shares_folder';
+  static const String _rolePublicShare = 'public_share';
 
   final SecureKvStore kv;
   final Dio _dio;
@@ -1096,6 +1101,7 @@ class DriveBackupClient {
     await kv.delete(_expiresAtKey);
     await kv.delete(_accountEmailKey);
     await kv.delete(_cachedFolderIdKey);
+    await kv.delete(_cachedSharesFolderIdKey);
     await kv.delete(_cachedBackupFileIdKey);
     await kv.delete(_lastSyncedMd5Key);
     await kv.delete(_lastSyncedLocalDigestKey);
@@ -1541,6 +1547,172 @@ class DriveBackupClient {
       return ((createResp.data! as Map)['id'] as String?) ?? '';
     }
     return '';
+  });
+
+  Future<String> _findOrCreateSharesFolderWithToken(String token) async {
+    final cachedId = await kv.read(_cachedSharesFolderIdKey);
+    if (cachedId != null && cachedId.isNotEmpty) {
+      final meta = await _fetchFileMeta(cachedId, token);
+      if (meta != null) return meta.id;
+    }
+
+    final taggedResp = await _dio.get<Object?>(
+      'https://www.googleapis.com/drive/v3/files',
+      queryParameters: const <String, Object?>{
+        'q':
+            "mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='songbook_role' and value='$_roleSharesFolder' } and trashed = false",
+        'fields': 'files(id,name,modifiedTime)',
+        'orderBy': 'modifiedTime desc',
+        'spaces': 'drive',
+      },
+      options: _authOptions(token),
+    );
+    final tagged = _extractFiles(taggedResp.data);
+    if (tagged.isNotEmpty) {
+      await kv.write(_cachedSharesFolderIdKey, tagged.first.id);
+      return tagged.first.id;
+    }
+
+    final rootFolderId = await _findOrCreateSongbookFolderWithToken(token);
+    final listResp = await _dio.get<Object?>(
+      'https://www.googleapis.com/drive/v3/files',
+      queryParameters: <String, Object?>{
+        'q':
+            "'$rootFolderId' in parents and mimeType = 'application/vnd.google-apps.folder' and name = '$_sharesFolderName' and trashed = false",
+        'fields': 'files(id,name,modifiedTime)',
+        'orderBy': 'modifiedTime desc',
+        'spaces': 'drive',
+      },
+      options: _authOptions(token),
+    );
+    final existing = _extractFiles(listResp.data);
+    if (existing.isNotEmpty) {
+      await kv.write(_cachedSharesFolderIdKey, existing.first.id);
+      return existing.first.id;
+    }
+
+    final createResp = await _dio.post<Object?>(
+      'https://www.googleapis.com/drive/v3/files',
+      data: <String, Object?>{
+        'name': _sharesFolderName,
+        'parents': [rootFolderId],
+        'mimeType': 'application/vnd.google-apps.folder',
+        'appProperties': const {'songbook_role': _roleSharesFolder},
+      },
+      options: _authOptions(token, contentType: Headers.jsonContentType),
+    );
+    if (createResp.data is Map) {
+      final id = (createResp.data! as Map)['id'] as String?;
+      if (id != null && id.isNotEmpty) {
+        await kv.write(_cachedSharesFolderIdKey, id);
+        return id;
+      }
+    }
+    throw StateError('Could not create Songbook/Shares folder on Google Drive.');
+  }
+
+  Future<void> _ensureAnyoneReaderPermission(String fileId, String token) async {
+    await _dio.post<Object?>(
+      'https://www.googleapis.com/drive/v3/files/$fileId/permissions',
+      data: const <String, Object?>{'role': 'reader', 'type': 'anyone'},
+      options: _authOptions(token, contentType: Headers.jsonContentType),
+    );
+  }
+
+  /// Uploads an `SB1:` payload into `Songbook/Shares/` with `anyone`/`reader`
+  /// permission, or reuses an existing Drive share file with matching
+  /// deterministic [contentHash] so unchanged shares always return the same ID.
+  Future<String> uploadOrReusePublicShare({
+    required String sb1Payload,
+    required String contentHash,
+    String? filenameHint,
+  }) => _withAuthorizedRetry((token) async {
+    final safeHash = contentHash.replaceAll(RegExp(r'[^a-fA-F0-9]'), '');
+    if (safeHash.isNotEmpty) {
+      final searchResp = await _dio.get<Object?>(
+        'https://www.googleapis.com/drive/v3/files',
+        queryParameters: <String, Object?>{
+          'q':
+              "appProperties has { key='songbook_share_hash' and value='$safeHash' } and trashed = false",
+          'fields': 'files(id,name,modifiedTime)',
+          'orderBy': 'modifiedTime desc',
+          'spaces': 'drive',
+        },
+        options: _authOptions(token),
+      );
+      final existing = _extractFiles(searchResp.data)
+          .where((f) => f.mimeType != 'application/vnd.google-apps.folder')
+          .toList();
+      if (existing.isNotEmpty && existing.first.id.isNotEmpty) {
+        final existingId = existing.first.id;
+        await _ensureAnyoneReaderPermission(existingId, token);
+        return existingId;
+      }
+    }
+
+    final sharesFolderId = await _findOrCreateSharesFolderWithToken(token);
+    final shortHash = safeHash.length >= 12 ? safeHash.substring(0, 12) : safeHash;
+    final cleanHint = (filenameHint ?? '')
+        .replaceAll(RegExp(r'[^A-Za-z0-9 _-]+'), '')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '_');
+    final prefix = cleanHint.isEmpty
+        ? 'share'
+        : (cleanHint.length > 32 ? cleanHint.substring(0, 32) : cleanHint);
+    final filename = '${prefix}_$shortHash.sb1';
+
+    const boundary = 'songbook_drive_share_boundary_v2';
+    final metadata = jsonEncode(<String, Object?>{
+      'name': filename,
+      'parents': [sharesFolderId],
+      'mimeType': 'text/plain',
+      'appProperties': <String, String>{
+        'songbook_role': _rolePublicShare,
+        if (safeHash.isNotEmpty) 'songbook_share_hash': safeHash,
+      },
+    });
+    final body =
+        '--$boundary\r\n'
+        'Content-Type: application/json; charset=UTF-8\r\n\r\n'
+        '$metadata\r\n'
+        '--$boundary\r\n'
+        'Content-Type: text/plain; charset=UTF-8\r\n\r\n'
+        '$sb1Payload\r\n'
+        '--$boundary--';
+
+    final createResp = await _dio.post<Object?>(
+      'https://www.googleapis.com/upload/drive/v3/files',
+      queryParameters: const <String, Object?>{
+        'uploadType': 'multipart',
+        'fields': 'id,name',
+      },
+      data: body,
+      options: _authOptions(
+        token,
+        contentType: 'multipart/related; boundary=$boundary',
+      ),
+    );
+    final fileId = createResp.data is Map
+        ? ((createResp.data! as Map)['id'] as String?) ?? ''
+        : '';
+    if (fileId.isEmpty) {
+      throw StateError('Google Drive did not return a file ID for shared item.');
+    }
+
+    try {
+      await _ensureAnyoneReaderPermission(fileId, token);
+    } catch (_) {
+      // Best-effort cleanup if the user's Workspace blocks public link sharing.
+      try {
+        await _dio.delete<Object?>(
+          'https://www.googleapis.com/drive/v3/files/$fileId',
+          options: _authOptions(token),
+        );
+      } catch (_) {}
+      rethrow;
+    }
+
+    return fileId;
   });
 
   List<DriveFileEntry> _extractFiles(Object? raw) {

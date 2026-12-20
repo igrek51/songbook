@@ -44,11 +44,13 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
 
-            <!-- HTTPS App Links: unified shares (/s/), SongCast room links (/c/, /ui/cast/), legacy shares (/song), Android Drive OAuth (/oauth/android) -->
+            <!-- HTTPS App Links: stateless shares (/s2/, /s), SongCast room links (/c/, /ui/cast/), legacy shares (/song), Android Drive OAuth (/oauth/android) -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="songbook.igrek.dev" android:pathPrefix="/s2/" />
+                <data android:scheme="https" android:host="songbook.igrek.dev" android:path="/s" />
                 <data android:scheme="https" android:host="songbook.igrek.dev" android:pathPrefix="/s/" />
                 <data android:scheme="https" android:host="songbook.igrek.dev" android:pathPrefix="/c/" />
                 <data android:scheme="https" android:host="songbook.igrek.dev" android:pathPrefix="/song" />

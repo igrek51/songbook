@@ -289,22 +289,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Display & Reading'), findsOneWidget);
-      expect(find.text('Chords & Instruments'), findsOneWidget);
-      expect(find.text('Autoscroll & Controls'), findsOneWidget);
-      expect(find.text('Catalog & Languages'), findsOneWidget);
-      expect(find.text('Backup, Sync & Account'), findsOneWidget);
-      expect(find.text('About & Help'), findsOneWidget);
+      expect(find.text('Display'), findsOneWidget);
+      expect(find.text('Chords'), findsOneWidget);
+      expect(find.text('Controls'), findsOneWidget);
+      expect(find.text('Catalog'), findsOneWidget);
+      expect(find.text('Sync'), findsOneWidget);
+      expect(find.text('About'), findsOneWidget);
 
       // Search for AMOLED filters to Pure black entry
       await tester.enterText(find.byType(TextField), 'amoled');
       await tester.pumpAndSettle();
       expect(find.text('Pure black (AMOLED)'), findsOneWidget);
 
-      // Clear search and drill into Backup, Sync & Account
+      // Clear search and drill into Sync
       await tester.tap(find.byTooltip('Clear search'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Backup, Sync & Account'));
+      await tester.tap(find.text('Sync'));
       await tester.pumpAndSettle();
 
       expect(find.text('Export portable backup (JSON)'), findsOneWidget);
@@ -312,10 +312,10 @@ void main() {
       // Unconfigured build omits Google Drive section cleanly.
       expect(find.text('Sign in with Google'), findsNothing);
 
-      // Go back and drill into Display & Reading to verify live chords style preview.
+      // Go back and drill into Display to verify live chords style preview.
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Display & Reading'));
+      await tester.tap(find.text('Display'));
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
@@ -325,14 +325,36 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(ChordsDisplayStylePreview), findsOneWidget);
-      expect(
-        tester
-            .widget<ChordsDisplayStylePreview>(
-              find.byType(ChordsDisplayStylePreview),
-            )
-            .rawContent,
-        kExampleSongSnippet,
+      final stylePreview = tester.widget<ChordsDisplayStylePreview>(
+        find.byType(ChordsDisplayStylePreview),
       );
+      expect(stylePreview.rawContent, kExampleSongSnippet);
+      expect(stylePreview.fontSize, AppSettings().fontSize);
+
+      // Verify legacy random_favourite_songs_only JSON maps into randomPlaylistSongs.
+      expect(
+        AppSettings.fromJson(const {'random_favourite_songs_only': true})
+            .randomPlaylistSongs,
+        isTrue,
+      );
+
+      // Go back and drill into Catalog to verify merged random song toggle.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Catalog'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Pick from playlists and favorites only'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Pick from playlists and favorites only'),
+        findsOneWidget,
+      );
+      expect(find.text('Pick from favourites only'), findsNothing);
+      expect(find.text('Pick from playlists only'), findsNothing);
 
       // Verify chord notation ordering (English first) and Option 1 labels.
       expect(ChordsNotation.values, const [
@@ -390,7 +412,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Both master list and active Display body are visible simultaneously.
-        expect(find.text('Chords & Instruments'), findsOneWidget);
+        expect(find.text('Chords'), findsOneWidget);
         expect(find.text('Appearance'), findsOneWidget);
 
         // Search newly indexed setting ("restore transposition") and jump to Chords.

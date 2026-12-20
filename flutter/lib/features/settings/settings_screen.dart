@@ -30,32 +30,32 @@ import 'backup_service.dart';
 
 enum _SettingsCategory {
   display(
-    title: 'Display & Reading',
+    title: 'Display',
     subtitle: 'Theme, pure black, fonts, chords layout, top bar shortcuts',
     icon: Icons.palette_outlined,
   ),
   chords(
-    title: 'Chords & Instruments',
+    title: 'Chords',
     subtitle: 'Chord notation, sharp notes, instrument, diagram orientation',
     icon: Icons.music_note_outlined,
   ),
   autoscroll(
-    title: 'Autoscroll & Controls',
+    title: 'Controls',
     subtitle: 'Scroll speed, auto-start, eye guide, volume & media keys',
     icon: Icons.speed_outlined,
   ),
   catalog(
-    title: 'Catalog & Languages',
+    title: 'Catalog',
     subtitle: 'Language filter, lyrics search, catalog sync, random pool',
     icon: Icons.translate_outlined,
   ),
   backup(
-    title: 'Backup, Sync & Account',
+    title: 'Sync',
     subtitle: 'Nickname, CrossTrack, JSON & v1 .bak backups, Drive sync',
     icon: Icons.cloud_sync_outlined,
   ),
   about(
-    title: 'About & Help',
+    title: 'About',
     subtitle: 'Chord format guide, FOSS license, admin login, secret commands',
     icon: Icons.info_outline,
   );
@@ -103,11 +103,12 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   ),
   _SearchableSettingEntry(
     keyId: 'theme',
-    title: 'Theme (Dark / Light / System)',
-    titlePl: 'Motyw (Ciemny / Jasny / Systemowy)',
-    subtitle: 'Choose app appearance',
-    subtitlePl: 'Wybierz wygląd aplikacji',
-    keywords: 'theme dark light system color scheme motyw ciemny jasny wygląd',
+    title: 'Theme (Dark Side of the Moon / Whiter Shade of Pale)',
+    titlePl: 'Motyw (Dark Side of the Moon / Whiter Shade of Pale)',
+    subtitle: 'Choose app color theme',
+    subtitlePl: 'Wybierz motyw kolorystyczny aplikacji',
+    keywords:
+        'theme dark light system side moon whiter shade pale color scheme motyw ciemny jasny wygląd',
     category: _SettingsCategory.display,
   ),
   _SearchableSettingEntry(
@@ -261,15 +262,6 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     subtitle: 'Control scrolling and next song with hardware keys',
     subtitlePl: 'Steruj przewijaniem i następną piosenką klawiszami',
     keywords: 'volume media button headphones remote głośność słuchawki klawisze',
-    category: _SettingsCategory.autoscroll,
-  ),
-  _SearchableSettingEntry(
-    keyId: 'swipe_random',
-    title: 'Swipe for random song',
-    titlePl: 'Przesunięcie losuje piosenkę',
-    subtitle: 'Horizontal swipe opens another random song outside playlists',
-    subtitlePl: 'Przesunięcie w bok otwiera kolejną losową piosenkę poza playlistami',
-    keywords: 'swipe gesture random next song przesunięcie gest losowa losuj',
     category: _SettingsCategory.autoscroll,
   ),
   _SearchableSettingEntry(
@@ -835,38 +827,63 @@ class _DisplaySettingsBody extends ConsumerWidget {
         ),
         wrap(
           'theme',
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: SegmentedButton<ThemeMode>(
-              segments: [
-                ButtonSegment(
-                  value: ThemeMode.dark,
-                  icon: const Icon(Icons.dark_mode_outlined),
-                  label: Text(s.darkLabel),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: Text(s.themeLabel),
+                subtitle: Text(s.themeSubtitle),
+                dense: true,
+              ),
+              for (final option in [
+                (
+                  mode: ThemeMode.dark,
+                  icon: Icons.dark_mode_outlined,
+                  label: s.darkThemeName,
+                  pref: ColorSchemePreference.dark,
                 ),
-                ButtonSegment(
-                  value: ThemeMode.light,
-                  icon: const Icon(Icons.light_mode_outlined),
-                  label: Text(s.lightLabel),
+                (
+                  mode: ThemeMode.light,
+                  icon: Icons.light_mode_outlined,
+                  label: s.lightThemeName,
+                  pref: ColorSchemePreference.bright,
                 ),
-                ButtonSegment(
-                  value: ThemeMode.system,
-                  icon: const Icon(Icons.brightness_auto_outlined),
-                  label: Text(s.systemLabel),
+                (
+                  mode: ThemeMode.system,
+                  icon: Icons.brightness_auto_outlined,
+                  label: s.systemLabel,
+                  pref: ColorSchemePreference.system,
                 ),
-              ],
-              selected: {themeMode},
-              onSelectionChanged: (selection) {
-                final nextMode = selection.first;
-                ref.read(themeModeProvider.notifier).setThemeMode(nextMode);
-                final pref = switch (nextMode) {
-                  ThemeMode.dark => ColorSchemePreference.dark,
-                  ThemeMode.light => ColorSchemePreference.bright,
-                  ThemeMode.system => ColorSchemePreference.system,
-                };
-                save(settings.copyWith(colorScheme: pref));
-              },
-            ),
+              ])
+                ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.only(left: 56, right: 16),
+                  leading: Icon(
+                    themeMode == option.mode
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    color: themeMode == option.mode
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                    size: 20,
+                  ),
+                  title: Text(option.label),
+                  trailing: Icon(
+                    option.icon,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  selected: themeMode == option.mode,
+                  onTap: () {
+                    ref
+                        .read(themeModeProvider.notifier)
+                        .setThemeMode(option.mode);
+                    save(settings.copyWith(colorScheme: option.pref));
+                  },
+                ),
+            ],
           ),
         ),
         wrap(
@@ -977,6 +994,7 @@ class _DisplaySettingsBody extends ConsumerWidget {
                   displayStyle: settings.chordsDisplayStyle,
                   targetNotation: settings.chordsNotation,
                   fontFamily: settings.fontFamily,
+                  fontSize: settings.fontSize,
                   forceSharps: settings.forceSharpNotes,
                 ),
               ),
@@ -1462,22 +1480,6 @@ class _AutoscrollSettingsBody extends ConsumerWidget {
             ],
           ),
         ),
-        wrap(
-          'swipe_random',
-          SwitchListTile(
-            title: Text(
-              s.t('Swipe for random song', 'Przesunięcie losuje piosenkę'),
-            ),
-            subtitle: Text(
-              s.t(
-                'Horizontal swipe opens another random song outside playlists',
-                'Przesunięcie w bok otwiera kolejną losową piosenkę poza playlistami',
-              ),
-            ),
-            value: settings.swipeToRandomizeAgain,
-            onChanged: (v) => save(settings.copyWith(swipeToRandomizeAgain: v)),
-          ),
-        ),
       ],
     );
   }
@@ -1591,15 +1593,10 @@ class _CatalogSettingsBody extends ConsumerWidget {
         _SectionLabel(s.t('Random Song', 'Losowa piosenka')),
         SwitchListTile(
           title: Text(
-            s.t('Pick from favourites only', 'Losuj tylko z ulubionych'),
-          ),
-          value: settings.randomFavouriteSongsOnly,
-          onChanged: (v) =>
-              save(settings.copyWith(randomFavouriteSongsOnly: v)),
-        ),
-        SwitchListTile(
-          title: Text(
-            s.t('Pick from playlists only', 'Losuj tylko z playlist'),
+            s.t(
+              'Pick from playlists and favorites only',
+              'Losuj tylko z playlist i ulubionych',
+            ),
           ),
           value: settings.randomPlaylistSongs,
           onChanged: (v) => save(settings.copyWith(randomPlaylistSongs: v)),

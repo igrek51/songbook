@@ -454,7 +454,6 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   final math.Random _random = math.Random();
   String _artistQuery = '';
-  bool _sortByPopular = false;
   bool _navigatedFromList = false;
   bool _isDrawerOpen = false;
 
@@ -462,17 +461,6 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
-  }
-
-  List<SongListItem> _sortedArtistSongs(List<SongListItem> songs) {
-    if (!_sortByPopular) return songs;
-    final copy = List<SongListItem>.of(songs);
-    copy.sort((a, b) {
-      final byRank = (b.rank ?? -1.0).compareTo(a.rank ?? -1.0);
-      if (byRank != 0) return byRank;
-      return StringSimplifier.compareStrings(a.title, b.title);
-    });
-    return copy;
   }
 
   void _returnToArtistsList() {
@@ -487,7 +475,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
     required bool showAllArtistsButton,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
-    final displayedSongs = _sortedArtistSongs(group.songs);
+    final displayedSongs = group.songs;
     return Column(
       children: [
         Material(
@@ -522,23 +510,6 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
                     icon: const Icon(Icons.people_outline),
                     onPressed: _returnToArtistsList,
                   ),
-                ActionChip(
-                  avatar: Icon(
-                    _sortByPopular
-                        ? Icons.trending_up
-                        : Icons.sort_by_alpha,
-                    size: 16,
-                  ),
-                  label: Text(
-                    _sortByPopular
-                        ? s.t('Popular', 'Popularne')
-                        : 'A-Z',
-                  ),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () =>
-                      setState(() => _sortByPopular = !_sortByPopular),
-                ),
-                const SizedBox(width: 4),
                 IconButton(
                   tooltip: s.t(
                     'Shuffle artist songs',

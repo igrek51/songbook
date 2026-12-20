@@ -26,7 +26,6 @@ class AppSettings {
     this.customSongsOrdering = CustomSongsOrdering.sortByTitle,
     this.castScrollControl = CastScrollControl.shareScroll,
     this.homeScreen = HomeScreenPreference.topSongs,
-    this.randomFavouriteSongsOnly = false,
     this.randomPlaylistSongs = false,
     this.restoreTransposition = true,
     this.playChordOnTap = true,
@@ -36,7 +35,6 @@ class AppSettings {
     this.horizontalScroll = false,
     this.forceSharpNotes = false,
     this.songLyricsSearch = true,
-    this.swipeToRandomizeAgain = true,
     this.syncBackupAutomatically = false,
     this.autoBackupToLocalFolder = false,
     this.saveCustomSongsBackups = true,
@@ -74,7 +72,6 @@ class AppSettings {
   final CustomSongsOrdering customSongsOrdering;
   final CastScrollControl castScrollControl;
   final HomeScreenPreference homeScreen;
-  final bool randomFavouriteSongsOnly;
   final bool randomPlaylistSongs;
   final bool restoreTransposition;
   final bool playChordOnTap;
@@ -84,7 +81,6 @@ class AppSettings {
   final bool horizontalScroll;
   final bool forceSharpNotes;
   final bool songLyricsSearch;
-  final bool swipeToRandomizeAgain;
   final bool syncBackupAutomatically;
   final bool autoBackupToLocalFolder;
   final bool saveCustomSongsBackups;
@@ -117,7 +113,6 @@ class AppSettings {
     CustomSongsOrdering? customSongsOrdering,
     CastScrollControl? castScrollControl,
     HomeScreenPreference? homeScreen,
-    bool? randomFavouriteSongsOnly,
     bool? randomPlaylistSongs,
     bool? restoreTransposition,
     bool? playChordOnTap,
@@ -127,7 +122,6 @@ class AppSettings {
     bool? horizontalScroll,
     bool? forceSharpNotes,
     bool? songLyricsSearch,
-    bool? swipeToRandomizeAgain,
     bool? syncBackupAutomatically,
     bool? autoBackupToLocalFolder,
     bool? saveCustomSongsBackups,
@@ -166,8 +160,6 @@ class AppSettings {
       customSongsOrdering: customSongsOrdering ?? this.customSongsOrdering,
       castScrollControl: castScrollControl ?? this.castScrollControl,
       homeScreen: homeScreen ?? this.homeScreen,
-      randomFavouriteSongsOnly:
-          randomFavouriteSongsOnly ?? this.randomFavouriteSongsOnly,
       randomPlaylistSongs: randomPlaylistSongs ?? this.randomPlaylistSongs,
       restoreTransposition: restoreTransposition ?? this.restoreTransposition,
       playChordOnTap: playChordOnTap ?? this.playChordOnTap,
@@ -178,8 +170,6 @@ class AppSettings {
       horizontalScroll: horizontalScroll ?? this.horizontalScroll,
       forceSharpNotes: forceSharpNotes ?? this.forceSharpNotes,
       songLyricsSearch: songLyricsSearch ?? this.songLyricsSearch,
-      swipeToRandomizeAgain:
-          swipeToRandomizeAgain ?? this.swipeToRandomizeAgain,
       syncBackupAutomatically:
           syncBackupAutomatically ?? this.syncBackupAutomatically,
       autoBackupToLocalFolder:
@@ -260,9 +250,9 @@ class AppSettings {
       homeScreen: HomeScreenPreference.fromId(
         (json['home_screen_id'] as num?)?.toInt(),
       ),
-      randomFavouriteSongsOnly:
-          (json['random_favourite_songs_only'] as bool?) ?? false,
-      randomPlaylistSongs: (json['random_playlist_songs'] as bool?) ?? false,
+      randomPlaylistSongs:
+          ((json['random_playlist_songs'] as bool?) ?? false) ||
+          ((json['random_favourite_songs_only'] as bool?) ?? false),
       restoreTransposition: (json['restore_transposition'] as bool?) ?? true,
       playChordOnTap: (json['play_chord_on_tap'] as bool?) ?? true,
       openChordDiagramOnTap:
@@ -272,8 +262,6 @@ class AppSettings {
       horizontalScroll: (json['horizontal_scroll'] as bool?) ?? false,
       forceSharpNotes: (json['force_sharp_notes'] as bool?) ?? false,
       songLyricsSearch: (json['song_lyrics_search'] as bool?) ?? true,
-      swipeToRandomizeAgain:
-          (json['swipe_to_randomize_again'] as bool?) ?? true,
       syncBackupAutomatically:
           (json['sync_backup_automatically'] as bool?) ?? false,
       autoBackupToLocalFolder:
@@ -320,7 +308,6 @@ class AppSettings {
     'custom_songs_ordering_id': customSongsOrdering.id,
     'cast_scroll_control_id': castScrollControl.id,
     'home_screen_id': homeScreen.id,
-    'random_favourite_songs_only': randomFavouriteSongsOnly,
     'random_playlist_songs': randomPlaylistSongs,
     'restore_transposition': restoreTransposition,
     'play_chord_on_tap': playChordOnTap,
@@ -330,7 +317,6 @@ class AppSettings {
     'horizontal_scroll': horizontalScroll,
     'force_sharp_notes': forceSharpNotes,
     'song_lyrics_search': songLyricsSearch,
-    'swipe_to_randomize_again': swipeToRandomizeAgain,
     'sync_backup_automatically': syncBackupAutomatically,
     'auto_backup_to_local_folder': autoBackupToLocalFolder,
     'save_custom_songs_backups': saveCustomSongsBackups,
@@ -370,7 +356,6 @@ class AppSettings {
           customSongsOrdering == other.customSongsOrdering &&
           castScrollControl == other.castScrollControl &&
           homeScreen == other.homeScreen &&
-          randomFavouriteSongsOnly == other.randomFavouriteSongsOnly &&
           randomPlaylistSongs == other.randomPlaylistSongs &&
           restoreTransposition == other.restoreTransposition &&
           playChordOnTap == other.playChordOnTap &&
@@ -380,7 +365,6 @@ class AppSettings {
           horizontalScroll == other.horizontalScroll &&
           forceSharpNotes == other.forceSharpNotes &&
           songLyricsSearch == other.songLyricsSearch &&
-          swipeToRandomizeAgain == other.swipeToRandomizeAgain &&
           syncBackupAutomatically == other.syncBackupAutomatically &&
           autoBackupToLocalFolder == other.autoBackupToLocalFolder &&
           saveCustomSongsBackups == other.saveCustomSongsBackups &&
@@ -414,7 +398,6 @@ class AppSettings {
     customSongsOrdering,
     castScrollControl,
     homeScreen,
-    randomFavouriteSongsOnly,
     randomPlaylistSongs,
     restoreTransposition,
     playChordOnTap,
@@ -424,7 +407,6 @@ class AppSettings {
     horizontalScroll,
     forceSharpNotes,
     songLyricsSearch,
-    swipeToRandomizeAgain,
     syncBackupAutomatically,
     autoBackupToLocalFolder,
     saveCustomSongsBackups,

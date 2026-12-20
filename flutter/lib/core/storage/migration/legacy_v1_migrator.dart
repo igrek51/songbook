@@ -583,12 +583,11 @@ class LegacyV1Migrator {
             );
           }
         case 'randomFavouriteSongsOnly':
-          if (boolVal != null) {
-            settings = settings.copyWith(randomFavouriteSongsOnly: boolVal);
-          }
         case 'randomPlaylistSongs':
           if (boolVal != null) {
-            settings = settings.copyWith(randomPlaylistSongs: boolVal);
+            settings = settings.copyWith(
+              randomPlaylistSongs: settings.randomPlaylistSongs || boolVal,
+            );
           }
         case 'restoreTransposition':
           if (boolVal != null) {
@@ -613,10 +612,6 @@ class LegacyV1Migrator {
         case 'songLyricsSearch':
           if (boolVal != null) {
             settings = settings.copyWith(songLyricsSearch: boolVal);
-          }
-        case 'swipeToRandomizeAgain':
-          if (boolVal != null) {
-            settings = settings.copyWith(swipeToRandomizeAgain: boolVal);
           }
         case 'syncBackupAutomatically':
           if (boolVal != null) {

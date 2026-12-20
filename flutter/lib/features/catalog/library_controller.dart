@@ -934,18 +934,19 @@ class LibraryController extends Notifier<LibraryState> {
         .where((i) => i.matchesLanguageExclusions(state.excludedLanguages))
         .toList();
 
-    if (state.settings.randomFavouriteSongsOnly) {
-      final favPool = pool.where((i) => state.isFavourite(i.ref)).toList();
-      if (favPool.isNotEmpty) pool = favPool;
-    } else if (state.settings.randomPlaylistSongs) {
+    if (state.settings.randomPlaylistSongs) {
       final playlistKeys = {
         for (final pl in state.playlists)
           for (final s in pl.songs) s.storageKey,
       };
-      final plPool = pool
-          .where((i) => playlistKeys.contains(i.ref.storageKey))
+      final filteredPool = pool
+          .where(
+            (i) =>
+                state.isFavourite(i.ref) ||
+                playlistKeys.contains(i.ref.storageKey),
+          )
           .toList();
-      if (plPool.isNotEmpty) pool = plPool;
+      if (filteredPool.isNotEmpty) pool = filteredPool;
     }
 
     if (exclude != null && pool.length > 1) {

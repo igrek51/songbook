@@ -146,6 +146,19 @@ class AppStrings {
   String get darkLabel => _t('Dark', 'Ciemny');
   String get lightLabel => _t('Light', 'Jasny');
   String get systemLabel => _t('System', 'Systemowy');
+  String get themeLabel => _t('Theme', 'Motyw');
+  String get themeSubtitle => _t(
+    'Choose app color theme',
+    'Wybierz motyw kolorystyczny aplikacji',
+  );
+  String get darkThemeName => _t(
+    'Dark Side of the Moon (Dark)',
+    'Dark Side of the Moon (Ciemny)',
+  );
+  String get lightThemeName => _t(
+    'Whiter Shade of Pale (Light)',
+    'Whiter Shade of Pale (Jasny)',
+  );
   String get pureBlackLabel => _t('Pure black (AMOLED)', 'Czysta czerń (AMOLED)');
   String get pureBlackSubtitle => _t(
     'Use true black surfaces in dark mode',
@@ -171,12 +184,12 @@ class AppStrings {
 
   String categoryTitle(String id) {
     return switch (id) {
-      'display' => _t('Display & Reading', 'Wygląd i czytanie'),
-      'chords' => _t('Chords & Instruments', 'Chwyty i instrumenty'),
-      'autoscroll' => _t('Autoscroll & Controls', 'Autoprzewijanie i klawisze'),
-      'catalog' => _t('Catalog & Languages', 'Katalog i języki'),
-      'backup' => _t('Backup, Sync & Account', 'Kopia, synchronizacja i konto'),
-      'about' => _t('About & Help', 'O aplikacji i pomoc'),
+      'display' => _t('Display', 'Wygląd'),
+      'chords' => _t('Chords', 'Chwyty'),
+      'autoscroll' => _t('Controls', 'Sterowanie'),
+      'catalog' => _t('Catalog', 'Katalog'),
+      'backup' => _t('Sync', 'Synchronizacja'),
+      'about' => _t('About', 'O aplikacji'),
       _ => id,
     };
   }

@@ -240,15 +240,16 @@ class CastService {
     });
   }
 
-  Future<CastPlaylist> setPlaylistByShortId(
-    String shortId,
-    String playlistShortId,
-  ) async {
+  Future<CastPlaylist> setPlaylist(
+    String shortId, {
+    required String name,
+    required List<Map<String, Object?>> songs,
+  }) async {
     final encRoom = Uri.encodeComponent(shortId);
     final data = await runApiRequest(() async {
       final resp = await dio.post<Object?>(
         '/cast/$encRoom/playlist',
-        data: {'playlist_short_id': playlistShortId},
+        data: {'name': name, 'songs': songs},
       );
       return _asMap(resp.data);
     });

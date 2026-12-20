@@ -10,6 +10,7 @@ import '../../platform/chord_audio.dart';
 import '../account/account_screens.dart';
 import '../account/line_diff_view.dart';
 import '../catalog/library_controller.dart';
+import '../editor/lyrics_editor_toolbar.dart';
 import '../editor/song_editor_screen.dart';
 import '../preview/lyrics_canvas.dart';
 import 'admin_artist_picker.dart';
@@ -82,6 +83,8 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
   late final TextEditingController _commentCtrl;
   late final TextEditingController _tagsCtrl;
   late final TextEditingController _contentCtrl;
+  final FocusNode _contentFocusNode = FocusNode();
+  late final LyricsEditorSession _editorSession;
   final LyricsCanvasController _previewController = LyricsCanvasController();
 
   int? _key;
@@ -93,7 +96,6 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
   int _wideRightPane = 0; // 0 = Preview, 1 = Diff
   bool _saving = false;
   String? _initialArtistSearch;
-  final List<String> _undoStack = <String>[];
 
   String _originalTitle = '';
   String _originalContent = '';
@@ -119,6 +121,19 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
     _commentCtrl = TextEditingController();
     _tagsCtrl = TextEditingController();
     _contentCtrl = TextEditingController();
+    _editorSession = LyricsEditorSession(
+      textController: _contentCtrl,
+      focusNode: _contentFocusNode,
+      getNotation: () => _notation,
+      getForceSharpNotes: () =>
+          ref.read(libraryControllerProvider).settings.forceSharpNotes,
+      getTrimWhitespaces: () =>
+          ref.read(libraryControllerProvider).settings.trimWhitespaces,
+      isMounted: () => mounted,
+      onStateChanged: () {
+        if (mounted) setState(() {});
+      },
+    );
 
     _loadFromSong(_currentSong);
     if (_isNewSong) {
@@ -173,11 +188,12 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
     _originalKey = _key;
     _originalCapo = _capo;
     _originalArtistIds = _selectedArtists.map((a) => a.id).toList();
-    _undoStack.clear();
+    _editorSession.resetTracking();
   }
 
   @override
   void dispose() {
+    _editorSession.dispose();
     _titleCtrl.dispose();
     _langCtrl.dispose();
     _rankCtrl.dispose();
@@ -188,85 +204,9 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
     _commentCtrl.dispose();
     _tagsCtrl.dispose();
     _contentCtrl.dispose();
+    _contentFocusNode.dispose();
     _previewController.dispose();
     super.dispose();
-  }
-
-  void _pushUndo() {
-    if (_undoStack.isEmpty || _undoStack.last != _contentCtrl.text) {
-      _undoStack.add(_contentCtrl.text);
-      if (_undoStack.length > 30) {
-        _undoStack.removeAt(0);
-      }
-    }
-  }
-
-  void _undo() {
-    if (_undoStack.isEmpty) return;
-    final prev = _undoStack.removeLast();
-    setState(() {
-      _contentCtrl.value = TextEditingValue(
-        text: prev,
-        selection: TextSelection.collapsed(offset: prev.length),
-      );
-    });
-  }
-
-  void _applyContentTransform(String Function(String current) transform) {
-    _pushUndo();
-    final next = transform(_contentCtrl.text);
-    setState(() {
-      _contentCtrl.value = TextEditingValue(
-        text: next,
-        selection: TextSelection.collapsed(offset: next.length),
-      );
-    });
-  }
-
-  void _wrapSelectionWithBrackets() {
-    _pushUndo();
-    final text = _contentCtrl.text;
-    final sel = _contentCtrl.selection;
-    final start = sel.isValid ? sel.start : text.length;
-    final end = sel.isValid ? sel.end : text.length;
-    if (start == end) {
-      final next = '${text.substring(0, start)}[]${text.substring(end)}';
-      setState(() {
-        _contentCtrl.value = TextEditingValue(
-          text: next,
-          selection: TextSelection.collapsed(offset: start + 1),
-        );
-      });
-    } else {
-      final selected = text.substring(start, end);
-      final next =
-          '${text.substring(0, start)}[$selected]${text.substring(end)}';
-      setState(() {
-        _contentCtrl.value = TextEditingValue(
-          text: next,
-          selection: TextSelection.collapsed(offset: end + 2),
-        );
-      });
-    }
-  }
-
-  ChordsEditorTransformer _transformer() {
-    final settings = ref.read(libraryControllerProvider).settings;
-    return ChordsEditorTransformer(
-      chordsNotation: _notation,
-      forceSharpNotes: settings.forceSharpNotes,
-      trimWhitespaces: settings.trimWhitespaces,
-    );
-  }
-
-  void _transposeContent(int semitones) {
-    _applyContentTransform(
-      (current) => _transformer().transposeLyrics(current, semitones),
-    );
-  }
-
-  void _reformatChords() {
-    _applyContentTransform((current) => _transformer().reformatAndTrim(current));
   }
 
   Future<void> _openAiHelper() async {
@@ -293,7 +233,7 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
             _titleCtrl.text.trim().isEmpty) {
           _titleCtrl.text = composedTitle.trim();
         }
-        _applyContentTransform((_) => formatted);
+        _editorSession.applyTextTransform((_) => formatted);
         if (!mounted) return;
         if (warning != null && warning.isNotEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -693,13 +633,18 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
         : _selectedArtists.map((a) => a.name).join(', ');
 
     final metadataPanel = _buildMetadataPanel(context, s, settings);
-    final toolbar = _buildChordToolbar(context, s);
+    final toolbar = SongLyricsToolbar(
+      session: _editorSession,
+      onOpenAiHelper: _openAiHelper,
+      enabled: !_saving,
+    );
 
     Widget buildEditorPane() => Padding(
       padding: const EdgeInsets.all(10),
       child: TextField(
         key: const ValueKey<String>('admin_song_content_field'),
         controller: _contentCtrl,
+        focusNode: _contentFocusNode,
         enabled: !_saving,
         expands: true,
         maxLines: null,
@@ -718,7 +663,7 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
           border: const OutlineInputBorder(),
           contentPadding: const EdgeInsets.all(12),
         ),
-        onChanged: (_) => setState(() {}),
+        onChanged: (_) => _editorSession.handleTextFieldChanged(),
       ),
     );
 
@@ -969,55 +914,6 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
     );
   }
 
-  Widget _buildChordToolbar(BuildContext context, AppStrings s) {
-    return SizedBox(
-      height: 44,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        children: [
-          ActionChip(
-            avatar: const Icon(Icons.code, size: 16),
-            label: const Text('[ ]'),
-            onPressed: _saving ? null : _wrapSelectionWithBrackets,
-          ),
-          const SizedBox(width: 6),
-          ActionChip(
-            label: const Text('-1'),
-            tooltip: s.t('Transpose down', 'Transponuj w dół'),
-            onPressed: _saving ? null : () => _transposeContent(-1),
-          ),
-          const SizedBox(width: 6),
-          ActionChip(
-            label: const Text('+1'),
-            tooltip: s.t('Transpose up', 'Transponuj w górę'),
-            onPressed: _saving ? null : () => _transposeContent(1),
-          ),
-          const SizedBox(width: 6),
-          ActionChip(
-            avatar: const Icon(Icons.cleaning_services_outlined, size: 15),
-            label: Text(s.t('Clean', 'Wyczyść')),
-            onPressed: _saving ? null : _reformatChords,
-          ),
-          const SizedBox(width: 6),
-          ActionChip(
-            avatar: const Icon(Icons.auto_awesome, size: 16),
-            label: Text(s.t('AI Composer', 'Kompozytor AI')),
-            onPressed: _saving ? null : () => unawaited(_openAiHelper()),
-          ),
-          if (_undoStack.isNotEmpty) ...[
-            const SizedBox(width: 6),
-            ActionChip(
-              avatar: const Icon(Icons.undo, size: 16),
-              label: Text(s.t('Undo', 'Cofnij')),
-              onPressed: _saving ? null : _undo,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   Widget _buildMetadataPanel(
     BuildContext context,
     AppStrings s,
@@ -1124,7 +1020,12 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
                     onChanged: _saving
                         ? null
                         : (v) {
-                            if (v != null) setState(() => _notation = v);
+                            if (v != null) {
+                              setState(() {
+                                _notation = v;
+                                _editorSession.runValidation();
+                              });
+                            }
                           },
                   ),
                 ),

@@ -15,6 +15,7 @@ import '../features/catalog/library_controller.dart';
 import '../features/catalog/song_actions.dart';
 import '../features/secret/secret_commands_dialog.dart';
 import '../features/settings/backup_service.dart';
+import '../features/shares/share_screens.dart';
 import '../l10n/app_strings.dart';
 import '../platform/web_storage_persistence.dart';
 import 'keyboard_shortcuts_dialog.dart';
@@ -520,6 +521,17 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                     ),
                     onPressed: () =>
                         unawaited(showLanguageFilterSheet(context, ref)),
+                  ),
+                if (navigationShell.currentIndex == 2 ||
+                    navigationShell.currentIndex == 3)
+                  IconButton(
+                    tooltip: s.t(
+                      'Open shared link or SB1 code',
+                      'Otwórz udostępniony link lub kod SB1',
+                    ),
+                    icon: const Icon(Icons.link),
+                    onPressed: () =>
+                        unawaited(showOpenShareLinkDialog(context)),
                   ),
                 if (showClearHistory)
                   IconButton(

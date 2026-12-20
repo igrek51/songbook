@@ -318,7 +318,6 @@ class LyricsCanvasWidget extends StatefulWidget {
     this.onCanvasTap,
     this.onCanvasDoubleTap,
     this.onManualScrollLines,
-    this.onHorizontalFling,
     this.onPipelineUpdated,
   });
 
@@ -342,10 +341,6 @@ class LyricsCanvasWidget extends StatefulWidget {
   final VoidCallback? onCanvasTap;
   final VoidCallback? onCanvasDoubleTap;
   final ValueChanged<double>? onManualScrollLines;
-
-  /// Called with `+1` (swipe left -> next) or `-1` (swipe right -> prev) when
-  /// horizontal overflow is not active.
-  final ValueChanged<int>? onHorizontalFling;
   final ValueChanged<ArrangedLyricsResult>? onPipelineUpdated;
 
   /// Sanitizes a tapped chord token by stripping trailing punctuation and
@@ -465,7 +460,6 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
   _ArrangeKey? _cachedKey;
   double _scaleStartFontSize = 20.0;
   Offset _lastFocalPoint = Offset.zero;
-  Offset _dragTotalDelta = Offset.zero;
   bool _isPinching = false;
   bool _isDragging = false;
   bool _caughtFlingOnDown = false;
@@ -910,7 +904,6 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
                 _caughtFlingOnDown = false;
                 _scaleStartFontSize = widget.fontSize;
                 _lastFocalPoint = details.localFocalPoint;
-                _dragTotalDelta = Offset.zero;
                 _isPinching = details.pointerCount >= 2;
                 _isDragging = !_isPinching && !_inPostPinchCooldown;
               },
@@ -945,7 +938,6 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
                 _isDragging = true;
                 final delta = details.localFocalPoint - _lastFocalPoint;
                 _lastFocalPoint = details.localFocalPoint;
-                _dragTotalDelta += delta;
                 final scrollDy = -delta.dy;
                 final ctrl = widget.controller;
                 final scrollDx = ctrl.maxScrollX > 0 ? -delta.dx : 0.0;
@@ -988,23 +980,6 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
 
                 final vx = details.velocity.pixelsPerSecond.dx;
                 final vy = details.velocity.pixelsPerSecond.dy;
-                final totalDx = _dragTotalDelta.dx.abs();
-                final totalDy = _dragTotalDelta.dy.abs();
-                if (widget.controller.maxScrollX <= 1.0 &&
-                    widget.onHorizontalFling != null &&
-                    vx.abs() > 650 &&
-                    vx.abs() > vy.abs() * 2.5 &&
-                    totalDx > 48 &&
-                    totalDx > totalDy * 2.0) {
-                  if (widget.controller.isOverscrolledY) {
-                    _startBallisticOrBounce(
-                      scrollVelocityY: 0,
-                      scrollVelocityX: 0,
-                    );
-                  }
-                  widget.onHorizontalFling!(vx < 0 ? 1 : -1);
-                  return;
-                }
 
                 _startBallisticOrBounce(
                   scrollVelocityY: -vy,

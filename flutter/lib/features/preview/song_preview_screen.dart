@@ -1929,13 +1929,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                               setState(() => _spectatorScrollPaused = true);
                             }
                           },
-                          onHorizontalFling: (dir) {
-                            if (_resolvePlaylistStep(dir) != null) {
-                              _openPlaylistSongStep(dir);
-                            } else if (settings.swipeToRandomizeAgain) {
-                              _openAnotherRandomSong(item.ref, showHud: true);
-                            }
-                          },
                           onPipelineUpdated: (result) {
                             _lastPipelineResult = result;
                             final unique = result.uniqueChordNames.toList(

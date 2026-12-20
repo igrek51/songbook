@@ -18,8 +18,10 @@ import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/catalog/catalog_search_engine.dart';
+import 'package:songbook/features/settings/backup_service.dart';
 import 'package:songbook/features/shares/legacy_share_codec.dart';
 import 'package:songbook/features/shares/qr_code_dialog.dart';
+import 'package:songbook/features/shares/sb1_share_codec.dart';
 import 'package:songbook/features/shares/share_screens.dart';
 import 'package:songbook/features/shares/share_service.dart';
 import 'package:songbook/platform/platform_bridge.dart';
@@ -273,95 +275,273 @@ void main() {
     });
   });
 
-  group('ShareService (/api/v2/shares)', () {
-    test('resolving shared custom song leaves catalogSongId null', () async {
-      final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
-      dio.httpClientAdapter = _MockShareAdapter((opts) async {
-        if (opts.path == '/shares/custshort') {
-          return (200, {
-            'type': 'song',
-            'short_id': 'custshort',
-            'song': {
-              'id': 'share-row-uuid-999',
-              'title': 'My Shared Custom Song',
-              'artist': 'Me',
-              'content': '[Am]Custom lyrics',
-            },
-          });
-        }
-        throw StateError('Unexpected ${opts.path}');
-      });
-      final service = ShareService(dio);
-      final resolved = await service.resolveShare('custshort');
-      expect(resolved.song, isNotNull);
-      expect(resolved.song!.catalogSongId, isNull);
-      expect(resolved.song!.title, 'My Shared Custom Song');
-    });
-    test('uploads deduplicated custom songs once when sharing a mixed playlist', () async {
-      var songShareCalls = 0;
-      List<Object?>? sentPlaylistEntries;
-
-      final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
-      dio.httpClientAdapter = _MockShareAdapter((opts) async {
-        if (opts.path == '/shares/songs') {
-          songShareCalls++;
-          return (201, {
-            'id': 'share-song-$songShareCalls',
-            'short_id': 'songshort$songShareCalls',
-            'type': 'song',
-            'url': 'https://songbook.igrek.dev/s/songshort$songShareCalls',
-            'expires_at': '2026-12-30T12:00:00Z',
-          });
-        }
-        if (opts.path == '/shares/playlists') {
-          final body = opts.data as Map<String, Object?>;
-          sentPlaylistEntries = body['entries'] as List<Object?>;
-          return (201, {
-            'id': 'share-pl-1',
-            'short_id': 'pl12345678',
-            'type': 'playlist',
-            'url': 'https://songbook.igrek.dev/s/pl12345678',
-            'expires_at': '2026-12-30T12:00:00Z',
-          });
-        }
-        throw StateError('Unexpected ${opts.path}');
-      });
-
-      final service = ShareService(dio);
-      final playlist = Playlist(
-        id: 'p1',
-        name: 'Campfire',
-        songs: const [
-          SongRef(songId: 'pub-1', isCustom: false),
-          SongRef(songId: 'cust-1', isCustom: true),
-          SongRef(songId: 'cust-1', isCustom: true), // duplicate custom ref
-        ],
-      );
-
-      final created = await service.sharePlaylist(
-        playlist,
-        publicSongs: [
-          Song(
-            id: 'pub-1',
-            title: 'Official Song',
-            versions: [
-              SongVersion(
-                id: 'v1',
-                songId: 'pub-1',
-                versionNumber: 1,
-                content: '[G]Hi',
-              ),
-            ],
+  group('Sb1ShareCodec & Deep Link Parsing', () {
+    test('encodes and decodes custom song, public song, and mixed playlist deterministically', () {
+      final pubSong = Song(
+        id: 'pub-uuid-1',
+        title: 'Official Classic',
+        artists: const [Artist(id: 'a1', name: 'The Band')],
+        versions: [
+          SongVersion(
+            id: 'v1',
+            songId: 'pub-uuid-1',
+            versionNumber: 1,
+            content: '[G]Official lyrics',
           ),
         ],
-        customSongs: [
-          CustomSong(id: 'cust-1', title: 'My Tune', content: '[C]La la'),
-        ],
+      );
+      final custom1 = CustomSong(
+        id: 'local-uuid-aaa',
+        title: 'My Campfire Tune',
+        artist: 'Me',
+        content: '[C]Hello [G]world',
+        chordsNotation: ChordsNotation.english,
+        language: 'en',
+        createTimeMs: 1000,
+        updateTimeMs: 2000,
+        metadata: const {'tempo_bpm': 110, 'capo': 2},
+      );
+      // Same musical content with different local UUID and timestamps -> identical hash & SB1 code.
+      final custom1Clone = CustomSong(
+        id: 'local-uuid-bbb',
+        title: 'My Campfire Tune',
+        artist: 'Me',
+        content: '[C]Hello [G]world\r\n'.trimRight(),
+        chordsNotation: ChordsNotation.english,
+        language: 'EN',
+        createTimeMs: 99999,
+        updateTimeMs: 99999,
+        metadata: const {'capo': 2, 'tempo_bpm': 110},
       );
 
-      expect(created.shortId, 'pl12345678');
-      expect(songShareCalls, 1);
-      expect(sentPlaylistEntries, hasLength(3));
+      final encA = Sb1ShareCodec.encodeCustomSong(custom1);
+      final encB = Sb1ShareCodec.encodeCustomSong(custom1Clone);
+      expect(encA.code, startsWith('SB1:'));
+      expect(encA.contentHash, encB.contentHash);
+      expect(encA.code, encB.code);
+
+      final decodedSong = Sb1ShareCodec.decode(encA.code);
+      expect(decodedSong.kind, Sb1PayloadKind.customSong);
+      expect(decodedSong.customSong!.title, 'My Campfire Tune');
+      expect(decodedSong.customSong!.artist, 'Me');
+      expect(decodedSong.customSong!.content, '[C]Hello [G]world');
+      expect(decodedSong.customSong!.contentHash, encA.contentHash);
+
+      // Playlist encoding & deterministic hashing
+      final pl1 = Playlist(
+        id: 'pl-1',
+        name: 'Campfire Set',
+        songs: const [
+          SongRef(songId: 'pub-uuid-1', isCustom: false),
+          SongRef(songId: 'local-uuid-aaa', isCustom: true),
+        ],
+      );
+      final pl2 = Playlist(
+        id: 'pl-different-local-id',
+        name: 'Campfire Set',
+        songs: const [
+          SongRef(songId: 'pub-uuid-1', isCustom: false),
+          SongRef(songId: 'local-uuid-bbb', isCustom: true),
+        ],
+      );
+      final encPl1 = Sb1ShareCodec.encodePlaylist(
+        pl1,
+        publicSongs: [pubSong],
+        customSongs: [custom1],
+      );
+      final encPl2 = Sb1ShareCodec.encodePlaylist(
+        pl2,
+        publicSongs: [pubSong],
+        customSongs: [custom1Clone],
+      );
+      expect(encPl1.contentHash, encPl2.contentHash);
+      expect(encPl1.code, encPl2.code);
+      expect(
+        Sb1ShareCodec.hashLocalPlaylist(
+          pl2,
+          customById: {'local-uuid-bbb': custom1Clone},
+        ),
+        encPl1.contentHash,
+      );
+
+      final decodedPl = Sb1ShareCodec.decode(encPl1.code);
+      expect(decodedPl.kind, Sb1PayloadKind.playlist);
+      expect(decodedPl.playlistName, 'Campfire Set');
+      expect(decodedPl.playlistItems, hasLength(2));
+      expect(decodedPl.playlistItems[0].isCustom, isFalse);
+      expect(decodedPl.playlistItems[0].catalogSongId, 'pub-uuid-1');
+      expect(decodedPl.playlistItems[1].isCustom, isTrue);
+      expect(decodedPl.playlistItems[1].customSong!.title, 'My Campfire Tune');
+
+      // Deep link parser handles /s2/, /s#SB1:..., and raw SB1:...
+      expect(
+        parseSongbookDeepLink(
+          'https://songbook.igrek.dev/s2/1AbCdEfGhIjKlMnOpQrStUvWxYz012345',
+        ),
+        '/s2/1AbCdEfGhIjKlMnOpQrStUvWxYz012345',
+      );
+      expect(
+        parseSongbookDeepLink('https://songbook.igrek.dev/s#${encA.code}'),
+        '/s?d=${Uri.encodeQueryComponent(encA.code)}',
+      );
+      expect(
+        parseSongbookDeepLink(encA.code),
+        '/s?d=${Uri.encodeQueryComponent(encA.code)}',
+      );
+    });
+  });
+
+  group('Stateless ShareService (Drive /s2/ + /s#SB1: fallback)', () {
+    test('reuses identical Google Drive file ID for unchanged song and uploads new file after edit', () async {
+      final kv = InMemorySecureKvStore();
+      await kv.write('songbook.drive.access_token', 'fake-access-token');
+      await kv.write(
+        'songbook.drive.expires_at_ms',
+        '${DateTime.now().millisecondsSinceEpoch + 3600000}',
+      );
+
+      final storedByHash = <String, String>{};
+      var uploadCount = 0;
+      var permissionCalls = 0;
+
+      final driveDio = Dio();
+      driveDio.httpClientAdapter = _MockShareAdapter((opts) async {
+        // Folder & hash lookups
+        if (opts.method == 'GET' &&
+            opts.uri.toString().startsWith('https://www.googleapis.com/drive/v3/files')) {
+          final q = (opts.queryParameters['q'] ?? '').toString();
+          if (q.contains('songbook_share_hash')) {
+            for (final entry in storedByHash.entries) {
+              if (q.contains(entry.key)) {
+                return (200, {
+                  'files': [
+                    {'id': entry.value, 'name': 'reused.sb1', 'mimeType': 'text/plain'},
+                  ],
+                });
+              }
+            }
+            return (200, {'files': <Object?>[]});
+          }
+          if (q.contains('shares_folder')) {
+            return (200, {
+              'files': [
+                {'id': 'shares-folder-1', 'name': 'Shares'},
+              ],
+            });
+          }
+          return (200, {'files': <Object?>[]});
+        }
+        // Multipart upload
+        if (opts.method == 'POST' &&
+            opts.uri.toString().startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
+          uploadCount++;
+          final rawBody = opts.data.toString();
+          final hashMatch = RegExp(r'"songbook_share_hash":"([a-f0-9]+)"').firstMatch(rawBody);
+          final fileId = '1DriveFileIdShare000000000000000$uploadCount';
+          if (hashMatch != null) {
+            storedByHash[hashMatch.group(1)!] = fileId;
+          }
+          return (200, {'id': fileId, 'name': 'share.sb1'});
+        }
+        // Permissions anyone/reader
+        if (opts.method == 'POST' && opts.uri.path.endsWith('/permissions')) {
+          permissionCalls++;
+          return (200, {'id': 'anyoneWithLink'});
+        }
+        throw StateError('Unexpected Drive call: ${opts.method} ${opts.uri}');
+      });
+
+      final apiDio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+      final driveClient = DriveBackupClient(kv: kv, dio: driveDio, apiDio: apiDio);
+      final service = ShareService(apiDio: apiDio, driveClient: driveClient);
+
+      final song = CustomSong(
+        id: 'c1',
+        title: 'Acoustic Ballad',
+        artist: 'Me',
+        content: '[Am]First version',
+      );
+
+      final first = await service.shareCustomSong(song);
+      final second = await service.shareCustomSong(song);
+
+      expect(first.isDriveShortLink, isTrue);
+      expect(first.url, 'https://songbook.igrek.dev/s2/1DriveFileIdShare0000000000000001');
+      // Unchanged content MUST reuse the exact same URL and not upload a second file!
+      expect(second.url, first.url);
+      expect(uploadCount, 1);
+      expect(permissionCalls, 2);
+
+      // Editing song content produces a new hash & new Drive share file.
+      final edited = song.copyWith(content: '[Am]Updated second verse');
+      final third = await service.shareCustomSong(edited);
+      expect(third.url, 'https://songbook.igrek.dev/s2/1DriveFileIdShare0000000000000002');
+      expect(third.url, isNot(first.url));
+      expect(uploadCount, 2);
+    });
+
+    test('falls back to self-contained /s#SB1:... when not signed into Google Drive', () async {
+      final kv = InMemorySecureKvStore();
+      final apiDio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+      final driveClient = DriveBackupClient(kv: kv, apiDio: apiDio);
+      final service = ShareService(apiDio: apiDio, driveClient: driveClient);
+
+      final song = CustomSong(
+        id: 'c1',
+        title: 'Offline Song',
+        artist: 'Solo',
+        content: '[C]No Drive needed',
+      );
+      final created = await service.shareCustomSong(song);
+      expect(created.isDriveShortLink, isFalse);
+      expect(created.url, startsWith('https://songbook.igrek.dev/s#SB1:'));
+      expect(created.sb1Code, startsWith('SB1:'));
+
+      // Offline decode round-trip
+      final resolved = await service.resolveSb1Payload(
+        created.sb1Code,
+        publicSongs: const [],
+      );
+      expect(resolved.isSong, isTrue);
+      expect(resolved.song!.title, 'Offline Song');
+      expect(resolved.song!.content, '[C]No Drive needed');
+    });
+
+    test('resolves /s2/<fileId> via stateless API relay when direct fetch fails', () async {
+      final song = CustomSong(
+        id: 'c9',
+        title: 'Relay Song',
+        artist: 'Drive User',
+        content: '[G]Fetched via relay',
+      );
+      final encoded = Sb1ShareCodec.encodeCustomSong(song);
+      const fileId = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345';
+
+      final failingRawDio = Dio();
+      failingRawDio.httpClientAdapter = _MockShareAdapter((opts) async {
+        throw DioException(requestOptions: opts);
+      });
+
+      final apiDio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+      apiDio.httpClientAdapter = _MockShareAdapter((opts) async {
+        if (opts.path == '/drive/public/$fileId') {
+          return (200, {'file_id': fileId, 'payload': encoded.code});
+        }
+        throw StateError('Unexpected ${opts.path}');
+      });
+
+      final service = ShareService(
+        apiDio: apiDio,
+        driveClient: DriveBackupClient(kv: InMemorySecureKvStore(), apiDio: apiDio),
+        rawDio: failingRawDio,
+      );
+      final resolved = await service.resolveDriveShare(
+        fileId,
+        publicSongs: const [],
+      );
+      expect(resolved.isDriveBacked, isTrue);
+      expect(resolved.song!.title, 'Relay Song');
+      expect(resolved.song!.content, '[G]Fetched via relay');
     });
   });
 
@@ -409,9 +589,11 @@ void main() {
 
     final saved = await DriftUserDataStore(db).getCustomSongs();
     expect(saved.single.title, 'Legacy Tune');
+    // Hash-based detection immediately switches button to "Saved in My Songs"!
+    expect(find.text('Saved in My Songs'), findsOneWidget);
   });
 
-  testWidgets('SharedResourceScreen resolves shared playlist with unavailable entries and saves locally', (
+  testWidgets('SharedResourceScreen detects already-saved custom song & playlist by content hash and deduplicates on save', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(420, 844);
@@ -422,48 +604,56 @@ void main() {
     final db = SongbookDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final catalogStore = DriftCatalogStore(db);
+    final userStore = DriftUserDataStore(db);
 
-    final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
-    dio.httpClientAdapter = _MockShareAdapter((opts) async {
-      if (opts.path == '/shares/pl12345678') {
-        return (200, {
-          'type': 'playlist',
-          'song': null,
-          'playlist': {
-            'short_id': 'pl12345678',
-            'type': 'playlist',
-            'name': 'Shared Set',
-            'expires_at': '2026-12-30T12:00:00Z',
-            'entries': [
-              {
-                'type': 'shared_song',
-                'song': {
-                  'title': 'Guest Acoustic',
-                  'artists': [
-                    {'name': 'Friend'},
-                  ],
-                  'versions': [
-                    {
-                      'version_number': 1,
-                      'content': '[C]Hello world',
-                      'metadata': {'chords_notation': 3},
-                    },
-                  ],
-                },
-              },
-              {
-                'type': 'shared_song',
-                'short_id': 'expired001',
-                'unavailable': true,
-              },
-            ],
-          },
-        });
-      }
-      throw StateError('Unexpected ${opts.path}');
-    });
+    // Seed one official song + one ALREADY SAVED local custom song.
+    final pubSong = Song(
+      id: 'pub-official-1',
+      title: 'Official Anthem',
+      artists: const [Artist(id: 'ar1', name: 'Rockers')],
+      versions: [
+        SongVersion(
+          id: 'v1',
+          songId: 'pub-official-1',
+          versionNumber: 1,
+          content: '[E]Official chorus',
+        ),
+      ],
+    );
+    await catalogStore.upsertSongs([pubSong]);
 
-    final router = createAppRouter(initialLocation: '/s/pl12345678');
+    final existingCustom = CustomSong(
+      id: 'local-existing-custom-id',
+      title: 'Already Mine',
+      artist: 'Me',
+      content: '[C]Already saved locally',
+    );
+    await userStore.upsertCustomSong(existingCustom);
+
+    final newCustom = CustomSong(
+      id: 'sender-only-id',
+      title: 'Brand New Song',
+      artist: 'Friend',
+      content: '[G]Brand new lyrics',
+    );
+    final sharedPlaylist = Playlist(
+      id: 'sender-pl-id',
+      name: 'Mixed Campfire',
+      songs: const [
+        SongRef(songId: 'pub-official-1', isCustom: false),
+        SongRef(songId: 'local-existing-custom-id', isCustom: true),
+        SongRef(songId: 'sender-only-id', isCustom: true),
+      ],
+    );
+    final encodedPl = Sb1ShareCodec.encodePlaylist(
+      sharedPlaylist,
+      publicSongs: [pubSong],
+      customSongs: [existingCustom, newCustom],
+    );
+
+    final router = createAppRouter(
+      initialLocation: '/s?d=${Uri.encodeQueryComponent(encodedPl.code)}',
+    );
     addTearDown(router.dispose);
 
     await tester.pumpWidget(
@@ -474,7 +664,6 @@ void main() {
           catalogSeedLoaderProvider.overrideWithValue(
             _NoopSeedLoader(catalogStore),
           ),
-          shareServiceProvider.overrideWithValue(ShareService(dio)),
           appRouterProvider.overrideWithValue(router),
         ],
         child: const SongbookApp(),
@@ -482,34 +671,63 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Shared Set'), findsOneWidget);
-    expect(find.text('Guest Acoustic'), findsOneWidget);
-    expect(find.text('Unavailable song'), findsOneWidget);
+    expect(find.text('Mixed Campfire'), findsOneWidget);
+    expect(find.text('Official Anthem'), findsOneWidget);
+    expect(find.text('Already Mine'), findsOneWidget);
+    expect(find.text('Brand New Song'), findsOneWidget);
 
+    // Already Mine is detected by hash (check icon), Brand New Song has save icon.
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    expect(find.byIcon(Icons.save_alt), findsOneWidget);
+
+    // Saving playlist locally must reuse existingCustom without duplicating it!
     await tester.tap(find.text('Save Playlist'));
     await tester.pumpAndSettle();
 
-    final userStore = DriftUserDataStore(db);
-    expect((await userStore.getPlaylists()).single.name, 'Shared Set');
-    expect((await userStore.getCustomSongs()).single.title, 'Guest Acoustic');
-    expect(find.text('Open'), findsOneWidget);
+    final savedCustoms = await userStore.getCustomSongs();
+    expect(savedCustoms, hasLength(2));
+    expect(
+      savedCustoms.map((c) => c.title).toSet(),
+      {'Already Mine', 'Brand New Song'},
+    );
+    final savedPlaylists = await userStore.getPlaylists();
+    expect(savedPlaylists.single.name, 'Mixed Campfire');
+    expect(savedPlaylists.single.songs, hasLength(3));
+    expect(savedPlaylists.single.songs[1].songId, 'local-existing-custom-id');
+
+    // Playlist button immediately detects it is now saved by content hash!
+    expect(find.text('Already saved · Open'), findsOneWidget);
   });
 
-  testWidgets('Create share dialog hides redundant Share when unsupported and opens QR code dialog', (
+  testWidgets('Create share dialog shows Copy SB1, QR code (for short links), and native Share when supported', (
     tester,
   ) async {
-    final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
-    dio.httpClientAdapter = _MockShareAdapter((opts) async {
-      if (opts.path == '/shares/songs') {
-        return (201, {
-          'id': 'share-1',
-          'short_id': 'abc12345',
-          'type': 'song',
-          'url': 'https://songbook.igrek.dev/s/abc12345',
+    final kv = InMemorySecureKvStore();
+    await kv.write('songbook.drive.access_token', 'tok');
+    await kv.write(
+      'songbook.drive.expires_at_ms',
+      '${DateTime.now().millisecondsSinceEpoch + 3600000}',
+    );
+    final driveDio = Dio();
+    driveDio.httpClientAdapter = _MockShareAdapter((opts) async {
+      if (opts.method == 'GET') {
+        return (200, {
+          'files': [
+            {
+              'id': '1DriveShortFileId00000000000000001',
+              'name': 'share.sb1',
+              'mimeType': 'text/plain',
+            },
+          ],
         });
       }
-      throw StateError('Unexpected ${opts.path}');
+      return (200, {'id': 'anyoneWithLink'});
     });
+    final apiDio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+    final shareService = ShareService(
+      apiDio: apiDio,
+      driveClient: DriveBackupClient(kv: kv, dio: driveDio, apiDio: apiDio),
+    );
 
     final songItem = SongListItem.fromCustom(
       CustomSong(
@@ -524,7 +742,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          shareServiceProvider.overrideWithValue(ShareService(dio)),
+          shareServiceProvider.overrideWithValue(shareService),
           platformBridgeProvider.overrideWithValue(NoopPlatformBridge()),
         ],
         child: MaterialApp(
@@ -543,6 +761,7 @@ void main() {
     await tester.tap(find.text('Trigger Share'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Copy SB1'), findsOneWidget);
     expect(find.text('QR code'), findsOneWidget);
     expect(find.text('Copy link'), findsOneWidget);
     expect(find.text('Share'), findsNothing);
@@ -556,7 +775,7 @@ void main() {
       ProviderScope(
         key: const ValueKey('native-share-scope'),
         overrides: [
-          shareServiceProvider.overrideWithValue(ShareService(dio)),
+          shareServiceProvider.overrideWithValue(shareService),
           platformBridgeProvider.overrideWithValue(_FakeShareCapableBridge()),
         ],
         child: MaterialApp(
@@ -580,6 +799,55 @@ void main() {
     expect(find.text('Share'), findsOneWidget);
   });
 
+  testWidgets('PlaylistsScreen 3-dot menu exposes Share option', (tester) async {
+    final db = SongbookDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final catalogStore = DriftCatalogStore(db);
+    final userStore = DriftUserDataStore(db);
+
+    final custom = CustomSong(
+      id: 'c1',
+      title: 'Campfire Tune',
+      content: '[C]Hello',
+    );
+    await userStore.upsertCustomSong(custom);
+    await userStore.upsertPlaylist(
+      Playlist(
+        id: 'pl-evening',
+        name: 'Evening Jam',
+        songs: const [SongRef(songId: 'c1', isCustom: true)],
+      ),
+    );
+
+    final router = createAppRouter(initialLocation: '/playlists');
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+          catalogSeedLoaderProvider.overrideWithValue(
+            _NoopSeedLoader(catalogStore),
+          ),
+          appRouterProvider.overrideWithValue(router),
+        ],
+        child: const SongbookApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Evening Jam'), findsOneWidget);
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('Share'), findsOneWidget);
+
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    expect(find.text('Share "Evening Jam"'), findsOneWidget);
+    expect(find.text('Copy link'), findsOneWidget);
+  });
+
   testWidgets('SharedResourceScreen supports transpose, per-row saved state, Open snackbar, and playlist prev/next', (
     tester,
   ) async {
@@ -592,65 +860,50 @@ void main() {
     addTearDown(db.close);
     final catalogStore = DriftCatalogStore(db);
 
-    final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
-    dio.httpClientAdapter = _MockShareAdapter((opts) async {
-      if (opts.path == '/shares/plmulti') {
-        return (200, {
-          'type': 'playlist',
-          'song': null,
-          'playlist': {
-            'short_id': 'plmulti',
-            'type': 'playlist',
-            'name': 'Campfire Set',
-            'expires_at': '2026-12-30T12:00:00Z',
-            'entries': [
-              {
-                'type': 'shared_song',
-                'short_id': 's1',
-                'song': {
-                  'title': 'First Track',
-                  'artists': [
-                    {'name': 'Band A'},
-                  ],
-                  'versions': [
-                    {
-                      'version_number': 1,
-                      'content': '[G]Verse one\n[C]Chorus one',
-                      'metadata': {'chords_notation': 3},
-                    },
-                  ],
-                },
-              },
-              {
-                'type': 'shared_song',
-                'short_id': 'expired001',
-                'unavailable': true,
-              },
-              {
-                'type': 'shared_song',
-                'short_id': 's2',
-                'song': {
-                  'title': 'Second Track',
-                  'artists': [
-                    {'name': 'Band B'},
-                  ],
-                  'versions': [
-                    {
-                      'version_number': 1,
-                      'content': '[Am]Verse two\n[F]Chorus two',
-                      'metadata': {'chords_notation': 3},
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        });
+    final track1 = CustomSong(
+      id: 's1',
+      title: 'First Track',
+      artist: 'Band A',
+      content: '[G]Verse one\n[C]Chorus one',
+    );
+    final track2 = CustomSong(
+      id: 's2',
+      title: 'Second Track',
+      artist: 'Band B',
+      content: '[Am]Verse two\n[F]Chorus two',
+    );
+    final missingPub = Song(
+      id: 'missing-pub-id',
+      title: 'Missing Official',
+    );
+    final encodedPl = Sb1ShareCodec.encodePlaylist(
+      Playlist(
+        id: 'pl1',
+        name: 'Campfire Set',
+        songs: const [
+          SongRef(songId: 's1', isCustom: true),
+          SongRef(songId: 'missing-pub-id', isCustom: false),
+          SongRef(songId: 's2', isCustom: true),
+        ],
+      ),
+      publicSongs: [missingPub],
+      customSongs: [track1, track2],
+    );
+
+    const fileId = '1PlMultiDriveId000000000000000000';
+    final apiDio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+    apiDio.httpClientAdapter = _MockShareAdapter((opts) async {
+      if (opts.path == '/drive/public/$fileId') {
+        return (200, {'file_id': fileId, 'payload': encodedPl.code});
       }
-      throw StateError('Unexpected ${opts.path}');
+      return (404, {'error': 'not_found'});
+    });
+    final failingRawDio = Dio();
+    failingRawDio.httpClientAdapter = _MockShareAdapter((opts) async {
+      throw DioException(requestOptions: opts);
     });
 
-    final router = createAppRouter(initialLocation: '/s/plmulti');
+    final router = createAppRouter(initialLocation: '/s2/$fileId');
     addTearDown(router.dispose);
 
     await tester.pumpWidget(
@@ -661,7 +914,16 @@ void main() {
           catalogSeedLoaderProvider.overrideWithValue(
             _NoopSeedLoader(catalogStore),
           ),
-          shareServiceProvider.overrideWithValue(ShareService(dio)),
+          shareServiceProvider.overrideWithValue(
+            ShareService(
+              apiDio: apiDio,
+              driveClient: DriveBackupClient(
+                kv: InMemorySecureKvStore(),
+                apiDio: apiDio,
+              ),
+              rawDio: failingRawDio,
+            ),
+          ),
           appRouterProvider.overrideWithValue(router),
         ],
         child: const SongbookApp(),
@@ -669,11 +931,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Save first track from playlist row -> switches icon to Icons.check + shows Open action.
+    // Save first track from playlist row -> switches icon to check + shows Open action.
     expect(find.byIcon(Icons.save_alt), findsNWidgets(2));
     await tester.tap(find.byIcon(Icons.save_alt).first);
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
     expect(find.text('Open'), findsOneWidget);
     ScaffoldMessenger.of(
       tester.element(find.byType(Scaffold)),

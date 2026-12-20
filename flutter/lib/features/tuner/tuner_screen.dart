@@ -877,11 +877,12 @@ class _TuningPegButton extends StatelessWidget {
   }
 }
 
-/// GuitarTuna-inspired scrolling pitch deviation graph.
+/// Horizontal scrolling pitch deviation graph (oscilloscope / strip-chart style).
 ///
-/// X-axis maps `-50 .. +50 cents` across width (0 cents at dead center).
-/// Y-axis shows the live pitch bubble near the top and scrolls historical
-/// pitch readings smoothly downward over [_kHistoryWindowMs] milliseconds.
+/// Y-axis maps `-50 .. +50 cents` vertically (`+50` sharp at top, `0` at center,
+/// `-50` flat at bottom). X-axis maps time, with the live pitch indicator bubble
+/// on the right edge and historical pitch readings scrolling smoothly leftward
+/// over [_kHistoryWindowMs] milliseconds.
 class _TunerPitchPlotPainter extends CustomPainter {
   const _TunerPitchPlotPainter({
     required this.history,
@@ -918,30 +919,34 @@ class _TunerPitchPlotPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.width <= 20 || size.height <= 40) return;
+    if (size.width <= 60 || size.height <= 40) return;
 
-    const padX = 22.0;
-    const headerH = 26.0;
-    const bubbleTopY = 56.0;
-    const plotLeft = padX;
-    final plotRight = size.width - padX;
-    final plotWidth = plotRight - plotLeft;
-    final centerX = plotLeft + plotWidth * 0.5;
-    final plotBottom = size.height - 8.0;
-    final trailHeight = math.max(20.0, plotBottom - bubbleTopY);
+    const axisLeftWidth = 44.0;
+    const padY = 24.0;
+    const rightMargin = 8.0;
+    const bubbleRightInset = 28.0;
 
-    double xForCents(double cents) {
+    const plotLeft = axisLeftWidth;
+    final plotRight = size.width - rightMargin;
+    const plotTop = padY;
+    final plotBottom = size.height - padY;
+    final plotHeight = math.max(20.0, plotBottom - plotTop);
+    final centerY = plotTop + plotHeight * 0.5;
+    final bubbleX = math.max(plotLeft + 24.0, plotRight - bubbleRightInset);
+    final trailWidth = math.max(20.0, bubbleX - plotLeft);
+
+    double yForCents(double cents) {
       final clamped = cents.clamp(-_kPlotMaxCents, _kPlotMaxCents);
-      return centerX + (clamped / _kPlotMaxCents) * (plotWidth * 0.5);
+      return centerY - (clamped / _kPlotMaxCents) * (plotHeight * 0.5);
     }
 
-    // 1. Center green tolerance corridor (±5 cents).
-    final tolHalfW = (5.0 / _kPlotMaxCents) * (plotWidth * 0.5);
+    // 1. Center green tolerance corridor (±5 cents around 0).
+    final tolHalfH = (5.0 / _kPlotMaxCents) * (plotHeight * 0.5);
     final tolRect = Rect.fromLTRB(
-      centerX - tolHalfW,
-      headerH,
-      centerX + tolHalfW,
-      plotBottom,
+      plotLeft,
+      centerY - tolHalfH,
+      plotRight,
+      centerY + tolHalfH,
     );
     canvas.drawRect(
       tolRect,
@@ -949,27 +954,27 @@ class _TunerPitchPlotPainter extends CustomPainter {
         ..color = _green.withValues(alpha: isInTune ? 0.18 : 0.08),
     );
 
-    // 2. Vertical cent gridlines & scale labels (-50, -25, 0, +25, +50).
-    final vGridPaint = Paint()
+    // 2. Horizontal cent gridlines & Y-axis scale labels (+50, +25, 0, -25, -50).
+    final hGridPaint = Paint()
       ..color = gridColor.withValues(alpha: isDark ? 0.22 : 0.35)
       ..strokeWidth = 1.0;
 
-    for (final tick in const [-50.0, -25.0, 0.0, 25.0, 50.0]) {
-      final x = xForCents(tick);
+    for (final tick in const [50.0, 25.0, 0.0, -25.0, -50.0]) {
+      final y = yForCents(tick);
       if (tick != 0.0) {
         canvas.drawLine(
-          Offset(x, headerH),
-          Offset(x, plotBottom),
-          vGridPaint,
+          Offset(plotLeft, y),
+          Offset(plotRight, y),
+          hGridPaint,
         );
       }
       final label = tick == 0.0
           ? '0'
           : (tick > 0 ? '+${tick.toInt()}' : '${tick.toInt()}');
-      _drawCenteredText(
+      _drawRightAlignedText(
         canvas,
         label,
-        Offset(x, 12),
+        Offset(plotLeft - 6, y),
         TextStyle(
           fontSize: 11,
           fontFamily: 'RobotoMono',
@@ -981,53 +986,53 @@ class _TunerPitchPlotPainter extends CustomPainter {
       );
     }
 
-    // Flat / Sharp edge symbols.
-    _drawCenteredText(
-      canvas,
-      '♭',
-      const Offset(plotLeft - 10, 12),
-      TextStyle(fontSize: 13, color: labelColor.withValues(alpha: 0.7)),
-    );
+    // Sharp (top) / Flat (bottom) axis indicators.
     _drawCenteredText(
       canvas,
       '♯',
-      Offset(plotRight + 10, 12),
+      Offset(10, yForCents(50.0)),
+      TextStyle(fontSize: 13, color: labelColor.withValues(alpha: 0.7)),
+    );
+    _drawCenteredText(
+      canvas,
+      '♭',
+      Offset(10, yForCents(-50.0)),
       TextStyle(fontSize: 13, color: labelColor.withValues(alpha: 0.7)),
     );
 
-    // 3. Scrolling horizontal time gridlines (every 600 ms).
+    // 3. Scrolling vertical time gridlines (every 600 ms, moving right -> left).
     const gridIntervalMs = 600;
     final phaseMs = nowMs % gridIntervalMs;
-    final hGridPaint = Paint()
+    final vGridPaint = Paint()
       ..color = gridColor.withValues(alpha: isDark ? 0.14 : 0.22)
       ..strokeWidth = 1.0;
     for (var ageMs = phaseMs; ageMs <= _kHistoryWindowMs; ageMs += gridIntervalMs) {
       final t = ageMs / _kHistoryWindowMs;
-      final y = bubbleTopY + t * trailHeight;
-      if (y >= headerH && y <= plotBottom) {
-        canvas.drawLine(Offset(plotLeft, y), Offset(plotRight, y), hGridPaint);
+      final x = bubbleX - t * trailWidth;
+      if (x >= plotLeft && x <= plotRight) {
+        canvas.drawLine(Offset(x, plotTop), Offset(x, plotBottom), vGridPaint);
       }
     }
 
-    // 4. Center target line (glows green when in tune).
+    // 4. Horizontal center target line (0 cents; glows green when in tune).
     if (isInTune) {
       canvas.drawLine(
-        Offset(centerX, headerH),
-        Offset(centerX, plotBottom),
+        Offset(plotLeft, centerY),
+        Offset(plotRight, centerY),
         Paint()
           ..color = _green.withValues(alpha: 0.32)
           ..strokeWidth = 8.0,
       );
     }
     canvas.drawLine(
-      Offset(centerX, headerH),
-      Offset(centerX, plotBottom),
+      Offset(plotLeft, centerY),
+      Offset(plotRight, centerY),
       Paint()
         ..color = isInTune ? _green : gridColor.withValues(alpha: 0.65)
         ..strokeWidth = isInTune ? 2.4 : 1.5,
     );
 
-    // 5. Scrolling pitch history trail (connected colored segments + subtle fill).
+    // 5. Scrolling pitch history trail (time on X scrolling left, cents on Y).
     _PitchPlotSample? prev;
     for (final sample in history) {
       final ageMs = nowMs - sample.timestampMs;
@@ -1040,8 +1045,8 @@ class _TunerPitchPlotPainter extends CustomPainter {
         continue;
       }
       final t = ageMs / _kHistoryWindowMs;
-      final y = bubbleTopY + t * trailHeight;
-      final x = xForCents(sample.cents!);
+      final x = bubbleX - t * trailWidth;
+      final y = yForCents(sample.cents!);
       final opacity = (1.0 - t).clamp(0.0, 1.0);
       final color = _colorForCents(sample.cents!);
 
@@ -1052,15 +1057,15 @@ class _TunerPitchPlotPainter extends CustomPainter {
         final prevAge = nowMs - prev.timestampMs;
         if (prevAge >= 0 && prevAge <= _kHistoryWindowMs) {
           final prevT = prevAge / _kHistoryWindowMs;
-          final prevY = bubbleTopY + prevT * trailHeight;
-          final prevX = xForCents(prev.cents!);
+          final prevX = bubbleX - prevT * trailWidth;
+          final prevY = yForCents(prev.cents!);
 
-          // Subtle shaded area toward center target line.
+          // Subtle shaded area toward center 0-cent target line.
           final fillPath = Path()
             ..moveTo(prevX, prevY)
             ..lineTo(x, y)
-            ..lineTo(centerX, y)
-            ..lineTo(centerX, prevY)
+            ..lineTo(x, centerY)
+            ..lineTo(prevX, centerY)
             ..close();
           canvas.drawPath(
             fillPath,
@@ -1089,15 +1094,15 @@ class _TunerPitchPlotPainter extends CustomPainter {
       prev = sample;
     }
 
-    // 6. Live moving indicator bubble at top of plot (GuitarTuna signature marker).
+    // 6. Live moving indicator bubble on the right edge (now).
     if (currentCents != null) {
-      final bx = xForCents(currentCents!);
-      final bCenter = Offset(bx, bubbleTopY);
+      final by = yForCents(currentCents!);
+      final bCenter = Offset(bubbleX, by);
       final color = _colorForCents(currentCents!);
 
-      // Horizontal guide tether from bubble to center line.
+      // Vertical guide tether from center 0-cent line to live bubble.
       canvas.drawLine(
-        Offset(centerX, bubbleTopY),
+        Offset(bubbleX, centerY),
         bCenter,
         Paint()
           ..color = color.withValues(alpha: 0.45)
@@ -1140,10 +1145,10 @@ class _TunerPitchPlotPainter extends CustomPainter {
       final String bubbleText;
       if (isInTune) {
         bubbleText = '✓';
-      } else if (currentCents! < -_kPlotMaxCents) {
-        bubbleText = '«';
       } else if (currentCents! > _kPlotMaxCents) {
-        bubbleText = '»';
+        bubbleText = '▲';
+      } else if (currentCents! < -_kPlotMaxCents) {
+        bubbleText = '▼';
       } else {
         final rounded = currentCents!.round();
         bubbleText = rounded > 0 ? '+$rounded' : '$rounded';
@@ -1161,8 +1166,8 @@ class _TunerPitchPlotPainter extends CustomPainter {
         ),
       );
     } else {
-      // Idle resting target marker on center line.
-      final restCenter = Offset(centerX, bubbleTopY);
+      // Idle resting target marker on right end of center line.
+      final restCenter = Offset(bubbleX, centerY);
       canvas.drawCircle(
         restCenter,
         13,
@@ -1192,6 +1197,22 @@ class _TunerPitchPlotPainter extends CustomPainter {
     tp.paint(
       canvas,
       Offset(center.dx - tp.width / 2, center.dy - tp.height / 2),
+    );
+  }
+
+  void _drawRightAlignedText(
+    Canvas canvas,
+    String text,
+    Offset rightCenter,
+    TextStyle style,
+  ) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(
+      canvas,
+      Offset(rightCenter.dx - tp.width, rightCenter.dy - tp.height / 2),
     );
   }
 

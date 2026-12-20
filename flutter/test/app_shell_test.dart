@@ -188,11 +188,14 @@ void main() {
     );
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Display & Reading'), findsOneWidget);
+    expect(find.text('Display'), findsOneWidget);
 
-    await tester.tap(find.text('Display & Reading'));
+    await tester.tap(find.text('Display'));
     await tester.pumpAndSettle();
     expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('Theme'), findsOneWidget);
+    expect(find.text('Dark Side of the Moon (Dark)'), findsOneWidget);
+    expect(find.text('Whiter Shade of Pale (Light)'), findsOneWidget);
 
     expect(
       Theme.of(tester.element(find.text('Appearance'))).brightness,
@@ -208,7 +211,7 @@ void main() {
       Colors.black,
     );
 
-    await tester.tap(find.text('Light'));
+    await tester.tap(find.text('Whiter Shade of Pale (Light)'));
     await tester.pumpAndSettle();
 
     expect(
@@ -497,14 +500,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Display & Reading'));
+      await tester.tap(find.text('Display'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('System default'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Polski').last);
       await tester.pumpAndSettle();
 
-      expect(find.text('Wygląd i czytanie'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Wygląd'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Język aplikacji'), findsOneWidget);
       expect(find.text('Czcionka tekstu'), findsOneWidget);
 
@@ -609,7 +618,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
-      expect(find.text('Display & Reading'), findsOneWidget);
+      expect(find.text('Display'), findsOneWidget);
 
       // Back from Settings -> back on Song Preview (with drawer closed & responsive).
       await tester.binding.handlePopRoute();

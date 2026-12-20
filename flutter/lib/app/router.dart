@@ -36,6 +36,7 @@ abstract final class AppRoutes {
   static const String admin = '/admin';
   static const String song = '/song';
   static const String share = '/s';
+  static const String shareDrive = '/s2';
   static const String castShort = '/c';
   static const String editor = '/editor';
   static const String editorTutorial = '/editor-tutorial';
@@ -157,9 +158,26 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
             '${AppRoutes.cast}/${state.pathParameters['shortId'] ?? ''}',
       ),
       GoRoute(
+        path: '${AppRoutes.shareDrive}/:fileId',
+        builder: (context, state) => SharedResourceScreen(
+          driveFileId: state.pathParameters['fileId'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.share,
+        builder: (context, state) {
+          final q = state.uri.queryParameters['d']?.trim();
+          final frag = state.uri.fragment.trim();
+          final payload = (q != null && q.isNotEmpty)
+              ? q
+              : (frag.isNotEmpty ? frag : null);
+          return SharedResourceScreen(sb1Payload: payload);
+        },
+      ),
+      GoRoute(
         path: '${AppRoutes.share}/:shortId',
         builder: (context, state) => SharedResourceScreen(
-          shortId: state.pathParameters['shortId'] ?? '',
+          legacyShortId: state.pathParameters['shortId'] ?? '',
         ),
       ),
       GoRoute(

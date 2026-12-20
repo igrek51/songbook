@@ -130,6 +130,16 @@ class PlaylistsScreen extends ConsumerWidget {
                       onPressed: () => context.go(AppRoutes.top),
                     ),
               title: Text(s.drawerPlaylists),
+              actions: [
+                IconButton(
+                  tooltip: s.t(
+                    'Open shared link or SB1 code',
+                    'Otwórz udostępniony link lub kod SB1',
+                  ),
+                  icon: const Icon(Icons.link),
+                  onPressed: () => unawaited(showOpenShareLinkDialog(context)),
+                ),
+              ],
             ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
@@ -197,7 +207,26 @@ class PlaylistsScreen extends ConsumerWidget {
                             padding: EdgeInsets.zero,
                             iconSize: 22,
                             onSelected: (action) async {
-                              if (action == 'rename') {
+                              if (action == 'share') {
+                                if (playlist.songs.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        s.t(
+                                          'Add at least one song before sharing this playlist.',
+                                          'Dodaj co najmniej jedną piosenkę przed udostępnieniem playlisty.',
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                await showSharePlaylistDialog(
+                                  context,
+                                  ref,
+                                  playlist,
+                                );
+                              } else if (action == 'rename') {
                                 final nextName = await showPlaylistNameDialog(
                                   context,
                                   title: s.t(
@@ -222,12 +251,40 @@ class PlaylistsScreen extends ConsumerWidget {
                             },
                             itemBuilder: (_) => [
                               PopupMenuItem<String>(
+                                value: 'share',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(
+                                    Icons.share_outlined,
+                                    size: 20,
+                                  ),
+                                  title: Text(s.shareLabel),
+                                ),
+                              ),
+                              PopupMenuItem<String>(
                                 value: 'rename',
-                                child: Text(s.renameLabel),
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 20,
+                                  ),
+                                  title: Text(s.renameLabel),
+                                ),
                               ),
                               PopupMenuItem<String>(
                                 value: 'delete',
-                                child: Text(s.deleteLabel),
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(
+                                    Icons.delete_outline,
+                                    size: 20,
+                                  ),
+                                  title: Text(s.deleteLabel),
+                                ),
                               ),
                             ],
                           ),
