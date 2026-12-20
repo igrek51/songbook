@@ -1002,33 +1002,40 @@ Future<void> showSongDetailsDialog(
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              InkWell(
-                                borderRadius: BorderRadius.circular(4),
-                                onTap: () {
-                                  final artist = artistNames[i];
-                                  ref
-                                      .read(selectedArtistProvider.notifier)
-                                      .select(artist);
-                                  unawaited(
+                              Flexible(
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(4),
+                                  onTap: () {
+                                    final artist = artistNames[i];
                                     ref
-                                        .read(
-                                          libraryControllerProvider.notifier,
-                                        )
-                                        .recordArtistOpen(artist),
-                                  );
-                                  Navigator.of(dialogContext).pop();
-                                  if (context.mounted &&
-                                      GoRouterState.of(context).uri.path !=
-                                          AppRoutes.artists) {
-                                    unawaited(context.push(AppRoutes.artists));
-                                  }
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 1,
-                                    horizontal: 2,
+                                        .read(selectedArtistProvider.notifier)
+                                        .select(artist);
+                                    unawaited(
+                                      ref
+                                          .read(
+                                            libraryControllerProvider.notifier,
+                                          )
+                                          .recordArtistOpen(artist),
+                                    );
+                                    Navigator.of(dialogContext).pop();
+                                    if (context.mounted &&
+                                        GoRouterState.of(context).uri.path !=
+                                            AppRoutes.artists) {
+                                      unawaited(
+                                        context.push(AppRoutes.artists),
+                                      );
+                                    }
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 1,
+                                      horizontal: 2,
+                                    ),
+                                    child: Text(
+                                      artistNames[i],
+                                      style: linkStyle,
+                                    ),
                                   ),
-                                  child: Text(artistNames[i], style: linkStyle),
                                 ),
                               ),
                               if (i < artistNames.length - 1) const Text(','),

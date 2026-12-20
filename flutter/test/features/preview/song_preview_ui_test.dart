@@ -947,11 +947,20 @@ void main() {
       await tester.tap(find.byTooltip('Autoscroll'));
       await tester.pumpAndSettle();
       expect(find.text('Save speed per song'), findsOneWidget);
-      expect(find.byTooltip('Slower (-0.02)'), findsOneWidget);
-      expect(find.byTooltip('Faster (+0.02)'), findsOneWidget);
+      expect(find.byTooltip('Slower (-0.01)'), findsOneWidget);
+      expect(find.byTooltip('Faster (+0.01)'), findsOneWidget);
 
-      // Speed fine-step +0.02 increments displayed speed from saved 0.35 -> 0.37.
-      await tester.tap(find.byTooltip('Faster (+0.02)'));
+      // Speed fine-step +0.01 / -0.01 increments and decrements by 0.01.
+      await tester.tap(find.byTooltip('Faster (+0.01)'));
+      await tester.pump();
+      expect(find.text('0.36 /s'), findsOneWidget);
+      await tester.tap(find.byTooltip('Faster (+0.01)'));
+      await tester.pump();
+      expect(find.text('0.37 /s'), findsOneWidget);
+      await tester.tap(find.byTooltip('Slower (-0.01)'));
+      await tester.pump();
+      expect(find.text('0.36 /s'), findsOneWidget);
+      await tester.tap(find.byTooltip('Faster (+0.01)'));
       await tester.pump();
       expect(find.text('0.37 /s'), findsOneWidget);
 
@@ -1224,6 +1233,83 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('detector_cell_4_1')));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(ActionChip, 'Cmaj7'), findsWidgets);
+
+      // Detected Chords card sits below the interactive fretboard.
+      final fretboardBottom = tester
+          .getBottomLeft(
+            find.byKey(const ValueKey<String>('detector_fretboard_horizontal')),
+          )
+          .dy;
+      final resultsTop = tester
+          .getTopLeft(
+            find.byKey(const ValueKey<String>('detector_results_card')),
+          )
+          .dy;
+      expect(resultsTop, greaterThanOrEqualTo(fretboardBottom));
+
+      // Switch Detector to Piano -> shows 2-octave interactive keyboard (24 keys, 0..23),
+      // hides fretboard orientation toggle, and places Detected Chords below keyboard.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Piano'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('detector_piano_board')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('detector_piano_key_0')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('detector_piano_key_23')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('detector_piano_key_24')),
+        findsNothing,
+      );
+      expect(find.byTooltip('Switch to vertical fretboard'), findsNothing);
+      expect(find.byTooltip('Switch to horizontal fretboard'), findsNothing);
+      expect(find.widgetWithText(ActionChip, 'C'), findsOneWidget);
+
+      final pianoBottom = tester
+          .getBottomLeft(
+            find.byKey(const ValueKey<String>('detector_piano_board')),
+          )
+          .dy;
+      final pianoResultsTop = tester
+          .getTopLeft(
+            find.byKey(const ValueKey<String>('detector_results_card')),
+          )
+          .dy;
+      expect(pianoResultsTop, greaterThanOrEqualTo(pianoBottom));
+
+      // Clear piano keys -> empty prompt; tap A1 (9), C2 (12), E2 (16), G2 (19) -> Am7.
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Select at least 2 keys on the piano.'),
+        findsOneWidget,
+      );
+      for (final key in const [9, 12, 16, 19]) {
+        await tester.tap(
+          find.byKey(ValueKey<String>('detector_piano_key_$key')),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ActionChip, 'Am7'), findsOneWidget);
+
+      // Tapping a black key (C#1 = 1) after Clear with F1 (5) and G#1 (8) detects C#.
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      for (final key in const [1, 5, 8]) {
+        await tester.tap(
+          find.byKey(ValueKey<String>('detector_piano_key_$key')),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ActionChip, 'C#'), findsOneWidget);
     },
   );
 
@@ -1471,6 +1557,39 @@ void main() {
       await tester.tapAt(canvasRect.center);
       await tester.pump(const Duration(milliseconds: 350));
       expect(autoscrollController.isRunning, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Tapping song title or artist subtitle on Song Preview opens Song info dialog',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-long',
+      );
+
+      final titleFinder = find.text(
+        'A Very Long Song Title That Wraps Cleanly Across Multiple Lines Without Ellipsis',
+      );
+      final artistFinder = find.text(
+        'An Equally Long Band Name Featuring Guest Musicians',
+      );
+
+      // Tap song title -> opens Song details dialog.
+      await tester.tap(titleFinder);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Close'), findsOneWidget);
+
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+
+      // Tap artist subtitle -> opens Song details dialog as well.
+      await tester.tap(artistFinder);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Close'), findsOneWidget);
     },
   );
 }

@@ -27,7 +27,7 @@ class _ChordTemplate {
 }
 
 /// Pure-Dart reverse chord detector: identifies chord names from tapped fret
-/// positions on Guitar, Ukulele, or Mandolin.
+/// positions on Guitar, Ukulele, or Mandolin, or from selected keys on a Piano.
 abstract final class ChordDetector {
   static const List<String> _sharpNoteNames = [
     'C',
@@ -66,6 +66,8 @@ abstract final class ChordDetector {
     _ChordTemplate('9', {0, 2, 4, 7, 10}, 75),
     _ChordTemplate('m9', {0, 2, 3, 7, 10}, 74),
     _ChordTemplate('maj9', {0, 2, 4, 7, 11}, 73),
+    _ChordTemplate('aug7', {0, 4, 8, 10}, 72),
+    _ChordTemplate('7b5', {0, 4, 6, 10}, 71),
     _ChordTemplate('6add9', {0, 2, 4, 7, 9}, 70),
     // Common 5th-omitted jazz/guitar voicings
     _ChordTemplate('7', {0, 4, 10}, 60),
@@ -95,18 +97,63 @@ abstract final class ChordDetector {
     }
     if (soundingMidi.isEmpty) return const [];
 
-    final pitchClasses = <int>{for (final m in soundingMidi) m % 12};
+    final code = frets.map((f) => f < 0 ? 'x' : '$f').join(',');
+    final baseMap = switch (instrument) {
+      ChordsInstrument.guitar => ChordDiagramsRepository.guitarDiagrams,
+      ChordsInstrument.ukulele => ChordDiagramsRepository.ukuleleDiagrams,
+      ChordsInstrument.mandolin => ChordDiagramsRepository.mandolinDiagrams,
+      ChordsInstrument.piano => const <String, List<String>>{},
+    };
+
+    return _detectFromMidi(
+      soundingMidi: soundingMidi,
+      displayNotation: displayNotation,
+      forceSharp: forceSharp,
+      maxResults: maxResults,
+      exactVoicingCode: code,
+      exactVoicingMap: baseMap,
+    );
+  }
+
+  /// Detect matching chords from selected semitone / MIDI note indices (e.g.,
+  /// keys pressed on a 2-octave piano keyboard where `0 = C`, `1 = C#`, ...,
+  /// `23 = B` of the second octave).
+  static List<DetectedChordMatch> detectFromNotes({
+    required Iterable<int> notes,
+    ChordsNotation displayNotation = ChordsNotation.english,
+    bool forceSharp = false,
+    int maxResults = 8,
+  }) {
+    final sortedMidi = notes.toSet().toList()..sort();
+    if (sortedMidi.isEmpty) return const [];
+    return _detectFromMidi(
+      soundingMidi: sortedMidi,
+      displayNotation: displayNotation,
+      forceSharp: forceSharp,
+      maxResults: maxResults,
+    );
+  }
+
+  static List<DetectedChordMatch> _detectFromMidi({
+    required List<int> soundingMidi,
+    required ChordsNotation displayNotation,
+    required bool forceSharp,
+    required int maxResults,
+    String? exactVoicingCode,
+    Map<String, List<String>> exactVoicingMap = const {},
+  }) {
+    final pitchClasses = <int>{for (final m in soundingMidi) ((m % 12) + 12) % 12};
     final lowestMidi = soundingMidi.reduce((a, b) => a < b ? a : b);
-    final bassPitchClass = lowestMidi % 12;
+    final bassPitchClass = ((lowestMidi % 12) + 12) % 12;
 
     final soundingNotes = <String>[];
     final seenPc = <int>{};
     for (final midi in soundingMidi) {
-      final pc = midi % 12;
+      final pc = ((midi % 12) + 12) % 12;
       if (seenPc.add(pc)) {
         soundingNotes.add(
           ChordDiagramsRepository.toDisplayChordName(
-            _sharpNoteNames[pc],
+            _noteName(pc, forceSharp: forceSharp),
             targetNotation: displayNotation,
             forceSharp: forceSharp,
           ),
@@ -115,35 +162,30 @@ abstract final class ChordDetector {
     }
 
     final candidates = <String, DetectedChordMatch>{};
-    final code = frets.map((f) => f < 0 ? 'x' : '$f').join(',');
 
-    // 1. Exact voicing lookup in curated instrument database.
-    final baseMap = switch (instrument) {
-      ChordsInstrument.guitar => ChordDiagramsRepository.guitarDiagrams,
-      ChordsInstrument.ukulele => ChordDiagramsRepository.ukuleleDiagrams,
-      ChordsInstrument.mandolin => ChordDiagramsRepository.mandolinDiagrams,
-      ChordsInstrument.piano => const <String, List<String>>{},
-    };
-    for (final entry in baseMap.entries) {
-      if (entry.value.contains(code)) {
-        // Avoid duplicate enharmonic spelling (prefer canonical root names).
-        if (!_isPreferredEnglishSpelling(entry.key, forceSharp)) continue;
-        final display = ChordDiagramsRepository.toDisplayChordName(
-          entry.key,
-          targetNotation: displayNotation,
-          forceSharp: forceSharp,
-        );
-        candidates[entry.key] = DetectedChordMatch(
-          englishName: entry.key,
-          displayName: display,
-          isExactVoicingMatch: true,
-          score: 500 - entry.key.length,
-          soundingNotes: soundingNotes,
-        );
+    // 1. Exact voicing lookup in curated instrument database (fretted only).
+    if (exactVoicingCode != null && exactVoicingMap.isNotEmpty) {
+      for (final entry in exactVoicingMap.entries) {
+        if (entry.value.contains(exactVoicingCode)) {
+          // Avoid duplicate enharmonic spelling (prefer canonical root names).
+          if (!_isPreferredEnglishSpelling(entry.key, forceSharp)) continue;
+          final display = ChordDiagramsRepository.toDisplayChordName(
+            entry.key,
+            targetNotation: displayNotation,
+            forceSharp: forceSharp,
+          );
+          candidates[entry.key] = DetectedChordMatch(
+            englishName: entry.key,
+            displayName: display,
+            isExactVoicingMatch: true,
+            score: 500 - entry.key.length,
+            soundingNotes: soundingNotes,
+          );
+        }
       }
     }
 
-    // 2. Pitch-class interval analysis for any arbitrary fingering.
+    // 2. Pitch-class interval analysis for any arbitrary fingering or piano keys.
     if (pitchClasses.length >= 2) {
       for (final rootPc in pitchClasses) {
         final relative = <int>{

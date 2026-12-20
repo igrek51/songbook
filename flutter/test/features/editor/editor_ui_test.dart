@@ -61,13 +61,17 @@ void main() {
     (tester) async {
       final db = await _pumpEditorApp(tester);
 
-      // 1. CrossTrack bar opens CrossTrack sheet.
+      // 1. CrossTrack bar opens Google Drive-based CrossTrack sheet (no 24h guest sync).
       expect(find.textContaining('CrossTrack'), findsOneWidget);
       await tester.tap(find.textContaining('CrossTrack'));
       await tester.pumpAndSettle();
-      expect(find.text('Google Drive Sync (Recommended)'), findsOneWidget);
-      expect(find.text('Start 24h guest session'), findsOneWidget);
-      Navigator.of(tester.element(find.text('Start 24h guest session'))).pop();
+      expect(find.text('Google Drive Sync'), findsOneWidget);
+      expect(find.text('Connect Google Drive in Settings'), findsOneWidget);
+      expect(find.text('Quick 24h Guest Sync (Code)'), findsNothing);
+      expect(find.text('Start 24h guest session'), findsNothing);
+      Navigator.of(
+        tester.element(find.text('Connect Google Drive in Settings')),
+      ).pop();
       await tester.pumpAndSettle();
 
       // 2. Create a folder in file-manager My Songs view and drill into it.
@@ -182,6 +186,24 @@ void main() {
 
     expect(find.text('Chord Format Guide'), findsOneWidget);
     expect(find.textContaining('Every Breath You Take'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('tutorial_avoid_card')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('tutorial_recommended_card')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('tutorial_avoid_code')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('tutorial_recommended_code')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('{section:tab}'), findsNothing);
+    expect(find.textContaining('guitar tabs'), findsNothing);
     final inlineChip = find.widgetWithText(ChoiceChip, 'Inline');
     await tester.scrollUntilVisible(
       inlineChip,

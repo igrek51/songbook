@@ -28,6 +28,7 @@ Future<void> showSongChordsSheet(
   WidgetRef ref, {
   required List<String> uniqueChords,
   String? initialChord,
+  ChordsInstrument? initialInstrument,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -37,6 +38,7 @@ Future<void> showSongChordsSheet(
       return _SongChordsSheetBody(
         uniqueChords: uniqueChords,
         initialChord: initialChord,
+        initialInstrument: initialInstrument,
       );
     },
   );
@@ -46,10 +48,12 @@ class _SongChordsSheetBody extends ConsumerStatefulWidget {
   const _SongChordsSheetBody({
     required this.uniqueChords,
     this.initialChord,
+    this.initialInstrument,
   });
 
   final List<String> uniqueChords;
   final String? initialChord;
+  final ChordsInstrument? initialInstrument;
 
   @override
   ConsumerState<_SongChordsSheetBody> createState() =>
@@ -116,10 +120,12 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
   final Map<String, GlobalKey> _chordChipKeys = {};
   String _manualQuery = '';
   String? _selectedManualEnglishChord;
+  ChordsInstrument? _instrumentOverride;
 
   @override
   void initState() {
     super.initState();
+    _instrumentOverride = widget.initialInstrument;
     final initial = _normalizeInitialChord(widget.initialChord);
     if (initial.isNotEmpty) {
       _selectedChord = initial;
@@ -246,12 +252,13 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final settings = library.settings;
+    final activeInstrument = _instrumentOverride ?? settings.chordsInstrument;
     final trimmedManual = _manualQuery.trim();
     final isManualLookup = trimmedManual.isNotEmpty;
 
     final manualMatches = isManualLookup
         ? _searchChordDiagramsAcrossAllRoots(
-            instrument: settings.chordsInstrument,
+            instrument: activeInstrument,
             notation: settings.chordsNotation,
             forceSharp: settings.forceSharpNotes,
             query: trimmedManual,
@@ -262,7 +269,7 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
         ? _resolveManualSelection(
             trimmedQuery: trimmedManual,
             matches: manualMatches,
-            instrument: settings.chordsInstrument,
+            instrument: activeInstrument,
             notation: settings.chordsNotation,
             forceSharp: settings.forceSharpNotes,
           )
@@ -299,7 +306,7 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
-                  if (settings.chordsInstrument != ChordsInstrument.piano)
+                  if (activeInstrument != ChordsInstrument.piano)
                     IconButton(
                       tooltip:
                           settings.chordDiagramStyle ==
@@ -345,14 +352,17 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
                           label: Text(instrumentLabel(inst, s)),
-                          selected: settings.chordsInstrument == inst,
-                          onSelected: (_) => unawaited(
-                            ref
-                                .read(libraryControllerProvider.notifier)
-                                .updateSettings(
-                                  settings.copyWith(chordsInstrument: inst),
-                                ),
-                          ),
+                          selected: activeInstrument == inst,
+                          onSelected: (_) {
+                            setState(() => _instrumentOverride = inst);
+                            unawaited(
+                              ref
+                                  .read(libraryControllerProvider.notifier)
+                                  .updateSettings(
+                                    settings.copyWith(chordsInstrument: inst),
+                                  ),
+                            );
+                          },
                         ),
                       ),
                   ],
@@ -457,7 +467,7 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                 Center(
                   child: ChordDiagramViewer(
                     chordName: activeChordName,
-                    instrument: settings.chordsInstrument,
+                    instrument: activeInstrument,
                     sourceNotation: activeNotation,
                     diagramStyle: settings.chordDiagramStyle,
                     forceSharp: settings.forceSharpNotes,
@@ -499,6 +509,7 @@ class ChordDiagramsScreen extends ConsumerStatefulWidget {
 class _ChordDiagramsScreenState extends ConsumerState<ChordDiagramsScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  ChordsInstrument? _detectorInstrument;
 
   @override
   void initState() {
@@ -527,9 +538,11 @@ class _ChordDiagramsScreenState extends ConsumerState<ChordDiagramsScreen>
     final settings = ref.watch(
       libraryControllerProvider.select((st) => st.settings),
     );
-    final showOrientationToggle =
-        _tabController.index == 1 ||
-        settings.chordsInstrument != ChordsInstrument.piano;
+    final activeDetectorInstrument =
+        _detectorInstrument ?? settings.chordsInstrument;
+    final showOrientationToggle = _tabController.index == 1
+        ? activeDetectorInstrument != ChordsInstrument.piano
+        : settings.chordsInstrument != ChordsInstrument.piano;
 
     return Scaffold(
       appBar: AppBar(
@@ -590,7 +603,16 @@ class _ChordDiagramsScreenState extends ConsumerState<ChordDiagramsScreen>
       ),
       body: TabBarView(
         controller: _tabController,
-        children: const [_ChordBrowserTab(), _ChordDetectorTab()],
+        children: [
+          const _ChordBrowserTab(),
+          _ChordDetectorTab(
+            onInstrumentChanged: (inst) {
+              if (_detectorInstrument != inst && mounted) {
+                setState(() => _detectorInstrument = inst);
+              }
+            },
+          ),
+        ],
       ),
     );
   }
@@ -864,7 +886,9 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
 }
 
 class _ChordDetectorTab extends ConsumerStatefulWidget {
-  const _ChordDetectorTab();
+  const _ChordDetectorTab({this.onInstrumentChanged});
+
+  final ValueChanged<ChordsInstrument>? onInstrumentChanged;
 
   @override
   ConsumerState<_ChordDetectorTab> createState() => _ChordDetectorTabState();
@@ -873,21 +897,29 @@ class _ChordDetectorTab extends ConsumerStatefulWidget {
 class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
   static const int _visibleFrets = 5;
   static const Set<int> _singleInlayFrets = {3, 5, 7, 9};
+  static const int _pianoOctaves = 2;
+  static const int _pianoTotalSemitones = _pianoOctaves * 12; // 24 keys (C..B x2)
+  static const List<int> _pianoWhiteSemitones = [
+    0, 2, 4, 5, 7, 9, 11,
+    12, 14, 16, 17, 19, 21, 23,
+  ];
+  static const List<int> _pianoBlackSemitones = [
+    1, 3, 6, 8, 10,
+    13, 15, 18, 20, 22,
+  ];
 
   late ChordsInstrument _instrument;
   int _startFret = 1;
   late List<int> _frets;
+  final Set<int> _pianoNotes = <int>{0, 4, 7}; // C major default
 
   @override
   void initState() {
     super.initState();
-    final preferred = ref
+    _instrument = ref
         .read(libraryControllerProvider)
         .settings
         .chordsInstrument;
-    _instrument = preferred == ChordsInstrument.piano
-        ? ChordsInstrument.guitar
-        : preferred;
     _frets = _defaultShapeFor(_instrument);
   }
 
@@ -902,12 +934,15 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
 
   void _switchInstrument(ChordsInstrument next) {
     if (next == _instrument) return;
-    final spec = InstrumentSpec.forInstrument(next)!;
     setState(() {
       _instrument = next;
-      _startFret = 1;
-      _frets = List<int>.filled(spec.stringCount, 0);
+      if (next != ChordsInstrument.piano) {
+        final spec = InstrumentSpec.forInstrument(next)!;
+        _startFret = 1;
+        _frets = List<int>.filled(spec.stringCount, 0);
+      }
     });
+    widget.onInstrumentChanged?.call(next);
   }
 
   void _toggleFret(int stringIndex, int fret) {
@@ -938,19 +973,53 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
     });
   }
 
+  void _togglePianoKey(int semitone) {
+    if (semitone < 0 || semitone >= _pianoTotalSemitones) return;
+    setState(() {
+      if (!_pianoNotes.remove(semitone)) {
+        _pianoNotes.add(semitone);
+      }
+    });
+  }
+
+  void _clearPiano() {
+    if (_pianoNotes.isEmpty) return;
+    setState(_pianoNotes.clear);
+  }
+
+  String _formatPianoNoteLabel(
+    int semitone,
+    ChordsNotation notation, {
+    required bool forceSharp,
+  }) {
+    final pc = ((semitone % 12) + 12) % 12;
+    final note = indexToNote(
+      pc,
+      forceModifier: forceSharp ? NoteModifier.sharp : null,
+    );
+    return ChordNames.formatNoteName(notation, note, minor: false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final settings = ref.watch(
       libraryControllerProvider.select((st) => st.settings),
     );
-    final spec = InstrumentSpec.forInstrument(_instrument)!;
-    final matches = ChordDetector.detect(
-      instrument: _instrument,
-      frets: _frets,
-      displayNotation: settings.chordsNotation,
-      forceSharp: settings.forceSharpNotes,
-    );
+    final isPiano = _instrument == ChordsInstrument.piano;
+    final spec = isPiano ? null : InstrumentSpec.forInstrument(_instrument)!;
+    final matches = isPiano
+        ? ChordDetector.detectFromNotes(
+            notes: _pianoNotes,
+            displayNotation: settings.chordsNotation,
+            forceSharp: settings.forceSharpNotes,
+          )
+        : ChordDetector.detect(
+            instrument: _instrument,
+            frets: _frets,
+            displayNotation: settings.chordsNotation,
+            forceSharp: settings.forceSharpNotes,
+          );
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final dotColor = isDark ? const Color(0xFFFF6B6B) : const Color(0xFFD32F2F);
@@ -964,43 +1033,43 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
       children: [
         Wrap(
           spacing: 8,
+          runSpacing: 6,
           children: [
-            ChoiceChip(
-              label: Text(instrumentLabel(ChordsInstrument.guitar, s)),
-              selected: _instrument == ChordsInstrument.guitar,
-              onSelected: (_) => _switchInstrument(ChordsInstrument.guitar),
-            ),
-            ChoiceChip(
-              label: Text(instrumentLabel(ChordsInstrument.ukulele, s)),
-              selected: _instrument == ChordsInstrument.ukulele,
-              onSelected: (_) => _switchInstrument(ChordsInstrument.ukulele),
-            ),
-            ChoiceChip(
-              label: Text(instrumentLabel(ChordsInstrument.mandolin, s)),
-              selected: _instrument == ChordsInstrument.mandolin,
-              onSelected: (_) => _switchInstrument(ChordsInstrument.mandolin),
-            ),
+            for (final inst in ChordsInstrument.values)
+              ChoiceChip(
+                label: Text(instrumentLabel(inst, s)),
+                selected: _instrument == inst,
+                onSelected: (_) => _switchInstrument(inst),
+              ),
           ],
         ),
-        Wrap(
-          spacing: 4,
-          children: [
-            TextButton.icon(
-              onPressed: _openAll,
-              icon: const Icon(Icons.radio_button_unchecked, size: 16),
-              label: Text(s.t('Open all', 'Otwórz wszystkie')),
-            ),
-            TextButton.icon(
-              onPressed: _muteAll,
-              icon: const Icon(Icons.clear_all, size: 18),
-              label: Text(s.t('Mute all', 'Wycisz wszystkie')),
-            ),
-          ],
-        ),
+        if (isPiano)
+          TextButton.icon(
+            onPressed: _pianoNotes.isEmpty ? null : _clearPiano,
+            icon: const Icon(Icons.clear_all, size: 18),
+            label: Text(s.t('Clear', 'Wyczyść')),
+          )
+        else
+          Wrap(
+            spacing: 4,
+            children: [
+              TextButton.icon(
+                onPressed: _openAll,
+                icon: const Icon(Icons.radio_button_unchecked, size: 16),
+                label: Text(s.t('Open all', 'Otwórz wszystkie')),
+              ),
+              TextButton.icon(
+                onPressed: _muteAll,
+                icon: const Icon(Icons.clear_all, size: 18),
+                label: Text(s.t('Mute all', 'Wycisz wszystkie')),
+              ),
+            ],
+          ),
       ],
     );
 
     Widget buildDetectedCard() => Card(
+      key: const ValueKey<String>('detector_results_card'),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -1008,10 +1077,15 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
           children: [
             Text(
               matches.isEmpty
-                  ? s.t(
-                      'Tap frets below to detect a chord',
-                      'Dotknij progi poniżej, aby wykryć chwyt',
-                    )
+                  ? (isPiano
+                        ? s.t(
+                            'Tap keys above to detect a chord',
+                            'Dotknij klawisze powyżej, aby wykryć chwyt',
+                          )
+                        : s.t(
+                            'Tap frets above to detect a chord',
+                            'Dotknij progi powyżej, aby wykryć chwyt',
+                          ))
                   : s.t('Detected chords', 'Wykryte chwyty'),
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
                 color: colorScheme.onSurfaceVariant,
@@ -1020,10 +1094,15 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
             const SizedBox(height: 8),
             if (matches.isEmpty)
               Text(
-                s.t(
-                  'Mark at least 2 strings on the fretboard.',
-                  'Zaznacz co najmniej 2 struny na gryfie.',
-                ),
+                isPiano
+                    ? s.t(
+                        'Select at least 2 keys on the piano.',
+                        'Zaznacz co najmniej 2 klawisze na pianinie.',
+                      )
+                    : s.t(
+                        'Mark at least 2 strings on the fretboard.',
+                        'Zaznacz co najmniej 2 struny na gryfie.',
+                      ),
                 style: Theme.of(context).textTheme.bodyMedium,
               )
             else ...[
@@ -1048,6 +1127,7 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
                             for (final cand in matches) cand.displayName,
                           ],
                           initialChord: m.displayName,
+                          initialInstrument: _instrument,
                         ),
                       ),
                     ),
@@ -1069,10 +1149,233 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
       ),
     );
 
+    Widget buildPianoSection() {
+      final borderColor = isDark
+          ? const Color(0xFF2B2D36)
+          : const Color(0xFF333333);
+      final cLabel = _formatPianoNoteLabel(
+        0,
+        settings.chordsNotation,
+        forceSharp: settings.forceSharpNotes,
+      );
+      final bLabel = _formatPianoNoteLabel(
+        11,
+        settings.chordsNotation,
+        forceSharp: settings.forceSharpNotes,
+      );
+
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  s.t(
+                    '2 octaves ($cLabel-$bLabel)',
+                    '2 oktawy ($cLabel-$bLabel)',
+                  ),
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                Text(
+                  s.t(
+                    '${_pianoNotes.length} selected',
+                    'Wybrano: ${_pianoNotes.length}',
+                  ),
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                const whiteCount = 14;
+                final availW = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : 420.0;
+                final boardW = availW < 364.0
+                    ? 364.0
+                    : availW.clamp(364.0, 560.0);
+                final boardH = (boardW * 0.34).clamp(142.0, 180.0);
+                final whiteW = boardW / whiteCount;
+                final blackW = whiteW * 0.64;
+                final blackH = boardH * 0.60;
+
+                final keyboard = SizedBox(
+                  key: const ValueKey<String>('detector_piano_board'),
+                  width: boardW,
+                  height: boardH,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: Stack(
+                      children: [
+                        // White keys (14 keys across 2 octaves)
+                        for (var i = 0; i < _pianoWhiteSemitones.length; i++)
+                          Builder(
+                            builder: (context) {
+                              final semitone = _pianoWhiteSemitones[i];
+                              final selected = _pianoNotes.contains(semitone);
+                              final label = _formatPianoNoteLabel(
+                                semitone,
+                                settings.chordsNotation,
+                                forceSharp: settings.forceSharpNotes,
+                              );
+                              return Positioned(
+                                left: i * whiteW,
+                                top: 0,
+                                width: whiteW,
+                                height: boardH,
+                                child: GestureDetector(
+                                  key: ValueKey<String>(
+                                    'detector_piano_key_$semitone',
+                                  ),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => _togglePianoKey(semitone),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? dotColor
+                                          : const Color(0xFFFDFDFD),
+                                      border: Border.all(
+                                        color: borderColor,
+                                        width: 0.9,
+                                      ),
+                                      borderRadius: const BorderRadius.vertical(
+                                        bottom: Radius.circular(5),
+                                      ),
+                                    ),
+                                    alignment: Alignment.bottomCenter,
+                                    padding: const EdgeInsets.only(
+                                      left: 1,
+                                      right: 1,
+                                      bottom: 8,
+                                    ),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        label,
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: selected
+                                              ? FontWeight.bold
+                                              : FontWeight.w500,
+                                          color: selected
+                                              ? Colors.white
+                                              : (semitone % 12 == 0
+                                                    ? const Color(0xFF424752)
+                                                    : const Color(0xFF8A919E)),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        // Black keys (10 keys across 2 octaves)
+                        for (final semitone in _pianoBlackSemitones)
+                          Builder(
+                            builder: (context) {
+                              final blackIdx =
+                                  PianoVoicing.noteIndexToBlackIndex(semitone)!;
+                              final left = (blackIdx + 1) * whiteW - blackW / 2;
+                              final selected = _pianoNotes.contains(semitone);
+                              final label = _formatPianoNoteLabel(
+                                semitone,
+                                settings.chordsNotation,
+                                forceSharp: settings.forceSharpNotes,
+                              );
+                              return Positioned(
+                                left: left,
+                                top: 0,
+                                width: blackW,
+                                height: blackH,
+                                child: GestureDetector(
+                                  key: ValueKey<String>(
+                                    'detector_piano_key_$semitone',
+                                  ),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => _togglePianoKey(semitone),
+                                  child: Container(
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFF181920),
+                                      borderRadius: BorderRadius.vertical(
+                                        bottom: Radius.circular(4),
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Color(0x40000000),
+                                          blurRadius: 2,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
+                                    padding: const EdgeInsets.all(1.5),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: selected
+                                            ? dotColor
+                                            : const Color(0xFF181920),
+                                        borderRadius:
+                                            const BorderRadius.vertical(
+                                              bottom: Radius.circular(3),
+                                            ),
+                                      ),
+                                      alignment: Alignment.bottomCenter,
+                                      padding: const EdgeInsets.only(
+                                        left: 1,
+                                        right: 1,
+                                        bottom: 6,
+                                      ),
+                                      child: selected
+                                          ? FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                label,
+                                                maxLines: 1,
+                                                style: const TextStyle(
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            )
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+
+                if (availW < 364.0) {
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: keyboard,
+                  );
+                }
+                return Center(child: keyboard);
+              },
+            ),
+          ],
+        ),
+      );
+    }
+
     final isHorizontal =
         settings.chordDiagramStyle == ChordDiagramStyle.horizontal;
 
-    Widget buildVerticalFretboard() => Column(
+    Widget buildVerticalFretboard(InstrumentSpec spec) => Column(
       key: const ValueKey<String>('detector_fretboard_vertical'),
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1271,7 +1574,7 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
       ],
     );
 
-    Widget buildHorizontalFretboard() {
+    Widget buildHorizontalFretboard(InstrumentSpec spec) {
       const openColWidth = 56.0;
       const rowHeight = 42.0;
       final nutWidth = _startFret == 1 ? 4.0 : 1.5;
@@ -1528,7 +1831,7 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
       );
     }
 
-    Widget buildFretboardSection() => ConstrainedBox(
+    Widget buildFretboardSection(InstrumentSpec spec) => ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 420),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1570,9 +1873,9 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
           ),
           const SizedBox(height: 4),
           if (isHorizontal)
-            buildHorizontalFretboard()
+            buildHorizontalFretboard(spec)
           else
-            buildVerticalFretboard(),
+            buildVerticalFretboard(spec),
         ],
       ),
     );
@@ -1580,31 +1883,26 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 720;
-        if (!isWide) {
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              buildControlsRow(),
-              const SizedBox(height: 12),
-              buildDetectedCard(),
-              const SizedBox(height: 12),
-              Center(child: buildFretboardSection()),
-            ],
-          );
-        }
-
+        final pad = isWide ? 20.0 : 16.0;
         return ListView(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.all(pad),
           children: [
             buildControlsRow(),
-            const SizedBox(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                buildFretboardSection(),
-                const SizedBox(width: 20),
-                Expanded(child: buildDetectedCard()),
-              ],
+            SizedBox(height: isWide ? 16 : 12),
+            Center(
+              child: isPiano
+                  ? buildPianoSection()
+                  : buildFretboardSection(spec!),
+            ),
+            SizedBox(height: isWide ? 16 : 14),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: buildDetectedCard(),
+                ),
+              ),
             ),
           ],
         );

@@ -299,9 +299,9 @@ ET
       expect(pl.drawerSettings, 'Ustawienia');
       expect(
         parseSongbookDeepLink(
-          'https://songbook.igrek.dev/app/#/custom-songs?crosstrack=sess42',
+          'https://songbook.igrek.dev/app/#/custom-songs',
         ),
-        '/custom-songs?crosstrack=sess42',
+        '/custom-songs',
       );
       expect(slideLineCountForMode(CastScrollControl.slides4), 4);
       expect(slideLineCountForMode(CastScrollControl.shareScroll), 0);

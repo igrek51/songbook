@@ -16,7 +16,6 @@ import '../catalog/library_controller.dart';
 import '../preview/lyrics_canvas.dart';
 import '../preview/preview_panels.dart';
 import '../settings/backup_service.dart';
-import 'cross_track_service.dart';
 import 'gemini_api_client.dart';
 import 'lyrics_editor_toolbar.dart';
 
@@ -606,15 +605,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       _savedFieldSnapshot = _captureFieldSnapshot();
       _isDirty = false;
     });
-    final keepInSync =
-        ref.read(libraryControllerProvider).settings.keepCustomSongsInSync;
-    if (keepInSync) {
-      unawaited(
-        ref
-            .read(crossTrackServiceProvider)
-            .syncIfAutoEnabled(keepInSync: true, ignoreThrottle: true),
-      );
-    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(

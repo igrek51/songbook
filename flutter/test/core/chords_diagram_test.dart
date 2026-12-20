@@ -177,6 +177,36 @@ void main() {
       );
       expect(bGerman.first.displayName, 'H');
     });
+
+    test('detects piano chords from arbitrary 2-octave note sets', () {
+      final cMajor = ChordDetector.detectFromNotes(notes: const {0, 4, 7});
+      expect(cMajor, isNotEmpty);
+      expect(cMajor.first.englishName, 'C');
+      expect(cMajor.first.soundingNotes, ['C', 'E', 'G']);
+
+      final am7 = ChordDetector.detectFromNotes(notes: const {9, 12, 16, 19});
+      expect(am7.first.englishName, 'Am7');
+
+      final cSlashE = ChordDetector.detectFromNotes(notes: const {4, 7, 12});
+      expect(cSlashE.first.englishName, 'C/E');
+      expect(cSlashE.first.soundingNotes, ['E', 'G', 'C']);
+
+      final c9 = ChordDetector.detectFromNotes(
+        notes: const {0, 4, 7, 10, 14},
+      );
+      expect(c9.first.englishName, 'C9');
+
+      final hmGerman = ChordDetector.detectFromNotes(
+        notes: const {11, 14, 18},
+        displayNotation: ChordsNotation.german,
+      );
+      expect(hmGerman.first.displayName, 'h');
+      expect(hmGerman.first.soundingNotes, ['H', 'D', 'F#']);
+
+      // Fewer than 2 distinct pitch classes yields no chord.
+      expect(ChordDetector.detectFromNotes(notes: const {0}), isEmpty);
+      expect(ChordDetector.detectFromNotes(notes: const {0, 12}), isEmpty);
+    });
   });
 
   group('StrummingPattern', () {

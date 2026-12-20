@@ -2473,8 +2473,8 @@ class _BackupAccountSettingsBodyState
           title: Text(s.t('CrossTrack Sync', 'Synchronizacja CrossTrack')),
           subtitle: Text(
             s.t(
-              'Sync custom songs across Android, Web, and Desktop via Google Drive or 24h guest code',
-              'Synchronizuj własne piosenki między Androidem, Web i komputerem przez Dysk Google lub kod 24h',
+              'Sync custom songs across Android, Web, and Desktop via Google Drive',
+              'Synchronizuj własne piosenki między Androidem, Web i komputerem przez Dysk Google',
             ),
           ),
           trailing: const Icon(Icons.chevron_right),

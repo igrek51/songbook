@@ -21,13 +21,7 @@ class EditorTutorialScreen extends StatefulWidget {
 class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
   ChordsDisplayStyle _previewStyle = ChordsDisplayStyle.chordsAbove;
 
-  static const String _goodExample =
-      '$kExampleSongSnippet\n'
-      '\n'
-      '{section:tab}\n'
-      'e|---0---0---3---3---|\n'
-      'B|---1---1---0---0---|\n'
-      '{/section}';
+  static const String _goodExample = kExampleSongSnippet;
 
   static const String _badExample =
       '             C                  G\n'
@@ -35,11 +29,109 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
       '                  A                         D\n'
       'How my poor heart aches, with every step you take';
 
+  static final RegExp _inlineChordTokenRegex = RegExp(r'\[[^\]]+\]');
+
+  TextSpan _buildRecommendedCodeSpan({
+    required Color baseTextColor,
+    required Color chordColor,
+    required Color chordBgColor,
+  }) {
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in _inlineChordTokenRegex.allMatches(_goodExample)) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: _goodExample.substring(cursor, match.start)));
+      }
+      spans.add(
+        TextSpan(
+          text: match.group(0),
+          style: TextStyle(
+            color: chordColor,
+            fontWeight: FontWeight.w700,
+            backgroundColor: chordBgColor,
+          ),
+        ),
+      );
+      cursor = match.end;
+    }
+    if (cursor < _goodExample.length) {
+      spans.add(TextSpan(text: _goodExample.substring(cursor)));
+    }
+    return TextSpan(
+      style: TextStyle(
+        fontFamily: 'RobotoMono',
+        fontSize: 13,
+        height: 1.5,
+        color: baseTextColor,
+      ),
+      children: spans,
+    );
+  }
+
+  TextSpan _buildAvoidCodeSpan({
+    required Color baseTextColor,
+    required Color chordLineColor,
+  }) {
+    final lines = _badExample.split('\n');
+    final spans = <InlineSpan>[];
+    for (var i = 0; i < lines.length; i++) {
+      final isChordLine = i.isEven;
+      spans.add(
+        TextSpan(
+          text: i < lines.length - 1 ? '${lines[i]}\n' : lines[i],
+          style: isChordLine
+              ? TextStyle(color: chordLineColor, fontWeight: FontWeight.w700)
+              : null,
+        ),
+      );
+    }
+    return TextSpan(
+      style: TextStyle(
+        fontFamily: 'RobotoMono',
+        fontSize: 12.5,
+        height: 1.45,
+        color: baseTextColor,
+      ),
+      children: spans,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    // High-contrast semantic palettes for both Dark (including AMOLED) and Light themes.
+    final avoidCardBg = isDark
+        ? const Color(0xFF2B1519)
+        : const Color(0xFFFDF0F0);
+    final avoidBorder = isDark
+        ? const Color(0xFFE55353)
+        : const Color(0xFFD32F2F);
+    final avoidAccent = isDark
+        ? const Color(0xFFFF8080)
+        : const Color(0xFFC62828);
+
+    final recCardBg = isDark
+        ? const Color(0xFF12271B)
+        : const Color(0xFFECF9F0);
+    final recBorder = isDark
+        ? const Color(0xFF3FB950)
+        : const Color(0xFF2E7D32);
+    final recAccent = isDark
+        ? const Color(0xFF6EE787)
+        : const Color(0xFF1B7A37);
+
+    final codeBg = isDark ? const Color(0xFF0B0E14) : const Color(0xFF1E222B);
+    final codeBorder = isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : const Color(0xFF343B4A);
+    const codeBaseText = Color(0xFFE6EDF3);
+    const codeChordHighlight = Color(0xFFFF7B7B);
+    final codeChordBg = const Color(0xFFFF7B7B).withValues(alpha: 0.16);
+    const codeAvoidChordLine = Color(0xFFFFA657);
 
     return Scaffold(
       appBar: AppBar(
@@ -76,7 +168,16 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
           ),
           const SizedBox(height: 16),
           Card(
-            color: colorScheme.errorContainer.withValues(alpha: 0.35),
+            key: const ValueKey<String>('tutorial_avoid_card'),
+            color: avoidCardBg,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: avoidBorder.withValues(alpha: isDark ? 0.72 : 0.55),
+                width: 1.25,
+              ),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -84,7 +185,7 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.cancel_outlined, color: colorScheme.error),
+                      Icon(Icons.cancel_outlined, color: avoidAccent, size: 22),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -93,39 +194,36 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
                             'Unikaj: osobnych linii z chwytami (rozjeżdżają się na telefonach)',
                           ),
                           style: theme.textTheme.titleSmall?.copyWith(
-                            color: colorScheme.error,
+                            color: avoidAccent,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surface,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Text(
-                        _badExample,
-                        softWrap: false,
-                        style: TextStyle(
-                          fontFamily: 'RobotoMono',
-                          fontSize: 12,
-                        ),
+                  const SizedBox(height: 10),
+                  _ExampleCodeBlock(
+                    key: const ValueKey<String>('tutorial_avoid_code'),
+                    backgroundColor: codeBg,
+                    borderColor: codeBorder,
+                    accentColor: avoidBorder,
+                    child: Text.rich(
+                      _buildAvoidCodeSpan(
+                        baseTextColor: codeBaseText,
+                        chordLineColor: codeAvoidChordLine,
                       ),
+                      softWrap: false,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Text(
                     s.t(
                       'Space-aligned chords above lyrics drift off the words when text wraps, zooms, or uses a different font. Proposals submitted in this format are rejected.',
                       'Chwyty wyrównywane spacjami nad tekstem przesuwają się względem słów przy zawijaniu wierszy, powiększaniu lub zmianie czcionki. Propozycje w tym formacie są odrzucane.',
                     ),
-                    style: theme.textTheme.bodySmall,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurface.withValues(alpha: 0.88),
+                    ),
                   ),
                 ],
               ),
@@ -133,7 +231,16 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
           ),
           const SizedBox(height: 12),
           Card(
-            color: colorScheme.primaryContainer.withValues(alpha: 0.35),
+            key: const ValueKey<String>('tutorial_recommended_card'),
+            color: recCardBg,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: recBorder.withValues(alpha: isDark ? 0.72 : 0.55),
+                width: 1.25,
+              ),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -143,7 +250,8 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
                     children: [
                       Icon(
                         Icons.check_circle_outline,
-                        color: colorScheme.primary,
+                        color: recAccent,
+                        size: 22,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -153,28 +261,24 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
                             'Zalecane: składnia [chwyt] w tekście ("Every Breath You Take")',
                           ),
                           style: theme.textTheme.titleSmall?.copyWith(
-                            color: colorScheme.primary,
+                            color: recAccent,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surface,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SelectableText(
-                        _goodExample,
-                        style: TextStyle(
-                          fontFamily: 'RobotoMono',
-                          fontSize: 12.5,
-                        ),
+                  const SizedBox(height: 10),
+                  _ExampleCodeBlock(
+                    key: const ValueKey<String>('tutorial_recommended_code'),
+                    backgroundColor: codeBg,
+                    borderColor: codeBorder,
+                    accentColor: recBorder,
+                    child: SelectableText.rich(
+                      _buildRecommendedCodeSpan(
+                        baseTextColor: codeBaseText,
+                        chordColor: codeChordHighlight,
+                        chordBgColor: codeChordBg,
                       ),
                     ),
                   ),
@@ -183,6 +287,7 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
                     alignment: Alignment.centerRight,
                     child: TextButton.icon(
                       style: TextButton.styleFrom(
+                        foregroundColor: recAccent,
                         visualDensity: VisualDensity.compact,
                       ),
                       onPressed: () {
@@ -235,7 +340,6 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
             displayStyle: _previewStyle,
             rawContent: _goodExample,
             fontSize: 16,
-            height: 220,
             interactive: true,
           ),
           const SizedBox(height: 16),
@@ -258,17 +362,59 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
           ),
           _RuleBullet(
             text: s.t(
-              'Wrap guitar tabs inside {section:tab} ... {/section} so string alignment stays monospace.',
-              'Otaczaj tabulatury znacznikami {section:tab} ... {/section}, aby zachować równe odstępy czcionką o stałej szerokości.',
-            ),
-          ),
-          _RuleBullet(
-            text: s.t(
               'Pasted a chords-above song? Use the "Detect & Inline" tool in the editor to convert it in one tap.',
               'Wklejono piosenkę z chwytami nad tekstem? Użyj narzędzia "Wykryj i wstaw" w edytorze, aby przekonwertować ją jednym stuknięciem.',
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ExampleCodeBlock extends StatelessWidget {
+  const _ExampleCodeBlock({
+    super.key,
+    required this.backgroundColor,
+    required this.borderColor,
+    required this.accentColor,
+    required this.child,
+  });
+
+  final Color backgroundColor;
+  final Color borderColor;
+  final Color accentColor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: borderColor),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 4, color: accentColor),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: child,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

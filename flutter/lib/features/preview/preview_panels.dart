@@ -618,7 +618,7 @@ class AutoscrollDockedPanel extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       IconButton(
-                        tooltip: s.t('Slower (-0.02)', 'Wolniej (-0.02)'),
+                        tooltip: s.t('Slower (-0.01)', 'Wolniej (-0.01)'),
                         visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints(
                           minWidth: 32,
@@ -626,22 +626,22 @@ class AutoscrollDockedPanel extends StatelessWidget {
                         ),
                         padding: EdgeInsets.zero,
                         icon: const Icon(Icons.remove, size: 18),
-                        onPressed: snap.speed > 0.0201
+                        onPressed: snap.speed > 0.0101
                             ? () => controller.setSpeed(
-                                (snap.speed - 0.02).clamp(0.02, 1.0),
+                                (snap.speed - 0.01).clamp(0.01, 1.0),
                               )
                             : null,
                       ),
                       Expanded(
                         child: Slider(
-                          value: snap.speed.clamp(0.02, 1.0),
-                          min: 0.02,
+                          value: snap.speed.clamp(0.01, 1.0),
+                          min: 0.01,
                           max: 1.0,
                           onChanged: (val) => controller.setSpeed(val),
                         ),
                       ),
                       IconButton(
-                        tooltip: s.t('Faster (+0.02)', 'Szybciej (+0.02)'),
+                        tooltip: s.t('Faster (+0.01)', 'Szybciej (+0.01)'),
                         visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints(
                           minWidth: 32,
@@ -651,7 +651,7 @@ class AutoscrollDockedPanel extends StatelessWidget {
                         icon: const Icon(Icons.add, size: 18),
                         onPressed: snap.speed < 0.9999
                             ? () => controller.setSpeed(
-                                (snap.speed + 0.02).clamp(0.02, 1.0),
+                                (snap.speed + 0.01).clamp(0.01, 1.0),
                               )
                             : null,
                       ),

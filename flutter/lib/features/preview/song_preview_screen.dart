@@ -1446,6 +1446,19 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     final showSpectatorSlides =
         spectatorSlideText != null && !_spectatorShowFullLyrics;
 
+    void openSongInfo() {
+      unawaited(
+        showSongDetailsDialog(
+          context,
+          item,
+          activeVersion: version,
+          detectedKey: _detectedKeyLabel,
+          isOfficialKey: _isOfficialKey,
+          userPreferences: _currentSongTweak(),
+        ),
+      );
+    }
+
     return Focus(
       focusNode: _keyboardFocusNode,
       autofocus: true,
@@ -1508,39 +1521,50 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                   ),
                                   const SizedBox(width: 2),
                                   Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          item.title,
-                                          softWrap: true,
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: titleFontSize,
-                                            fontWeight: FontWeight.w600,
-                                            height: 1.2,
-                                          ),
-                                        ),
-                                        if (item.artistDisplay.isNotEmpty)
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 1,
-                                            ),
-                                            child: Text(
-                                              item.artistDisplay,
+                                    child: Tooltip(
+                                      message: s.t(
+                                        'Song info',
+                                        'Informacje o piosence',
+                                      ),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(8),
+                                        onTap: openSongInfo,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              item.title,
                                               softWrap: true,
                                               style: TextStyle(
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.85,
-                                                ),
-                                                fontSize: artistFontSize,
+                                                color: Colors.white,
+                                                fontSize: titleFontSize,
+                                                fontWeight: FontWeight.w600,
                                                 height: 1.2,
                                               ),
                                             ),
-                                          ),
-                                      ],
+                                            if (item.artistDisplay.isNotEmpty)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 1,
+                                                ),
+                                                child: Text(
+                                                  item.artistDisplay,
+                                                  softWrap: true,
+                                                  style: TextStyle(
+                                                    color: Colors.white
+                                                        .withValues(
+                                                          alpha: 0.85,
+                                                        ),
+                                                    fontSize: artistFontSize,
+                                                    height: 1.2,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ),
                                   if (songCapo != null && songCapo > 0)
@@ -1588,17 +1612,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                     ),
                                     onSelected: (choice) {
                                       if (choice == 'info') {
-                                        unawaited(
-                                          showSongDetailsDialog(
-                                            context,
-                                            item,
-                                            activeVersion: version,
-                                            detectedKey: _detectedKeyLabel,
-                                            isOfficialKey: _isOfficialKey,
-                                            userPreferences:
-                                                _currentSongTweak(),
-                                          ),
-                                        );
+                                        openSongInfo();
                                       } else if (choice == 'share') {
                                         unawaited(
                                           showShareSongDialog(

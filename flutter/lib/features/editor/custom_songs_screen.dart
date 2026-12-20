@@ -19,15 +19,12 @@ import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
 import '../catalog/string_simplifier.dart';
 import '../settings/backup_service.dart';
-import 'cross_track_service.dart';
 import 'cross_track_sheet.dart';
 import 'drive_songs_sheet.dart';
 import 'song_editor_screen.dart';
 
 class CustomSongsScreen extends ConsumerStatefulWidget {
-  const CustomSongsScreen({super.key, this.initialCrossTrackSessionId});
-
-  final String? initialCrossTrackSessionId;
+  const CustomSongsScreen({super.key});
 
   @override
   ConsumerState<CustomSongsScreen> createState() => _CustomSongsScreenState();
@@ -36,9 +33,7 @@ class CustomSongsScreen extends ConsumerStatefulWidget {
 class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   static const _uuid = Uuid();
   String? _openFolder;
-  String? _crossTrackSessionId;
   bool _driveSignedIn = false;
-  String? _handledCrossTrackLink;
   bool _selectionMode = false;
   final Set<String> _selectedSongIds = <String>{};
   bool _searchOpen = false;
@@ -50,7 +45,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
   void initState() {
     super.initState();
     _backHandlerNotifier = ref.read(customSongsBackHandlerProvider.notifier);
-    unawaited(_initCrossTrack());
+    unawaited(_initDriveSync());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _backHandlerNotifier.setHandler(_handleBack);
@@ -89,43 +84,18 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     super.dispose();
   }
 
-  @override
-  void didUpdateWidget(covariant CustomSongsScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.initialCrossTrackSessionId !=
-        oldWidget.initialCrossTrackSessionId) {
-      unawaited(_handleCrossTrackDeepLink(widget.initialCrossTrackSessionId));
-    }
-  }
-
-  Future<void> _initCrossTrack() async {
-    await _refreshCrossTrackBadge();
-    if (widget.initialCrossTrackSessionId != null &&
-        widget.initialCrossTrackSessionId!.trim().isNotEmpty) {
-      await _handleCrossTrackDeepLink(widget.initialCrossTrackSessionId);
-      return;
-    }
-    if (!mounted) return;
+  Future<void> _initDriveSync() async {
     final driveClient = ref.read(driveBackupClientProvider);
     await driveClient.resolveConfiguration();
     final driveSignedIn = await driveClient.isSignedIn();
-    if (mounted && driveSignedIn != _driveSignedIn) {
+    if (!mounted) return;
+    if (driveSignedIn != _driveSignedIn) {
       setState(() => _driveSignedIn = driveSignedIn);
     }
     if (driveSignedIn) {
       unawaited(
         ref.read(libraryControllerProvider.notifier).syncDriveIfAutoEnabled(),
       );
-    }
-    final keepInSync =
-        ref.read(libraryControllerProvider).settings.keepCustomSongsInSync;
-    if (keepInSync) {
-      final result = await ref
-          .read(crossTrackServiceProvider)
-          .syncIfAutoEnabled(keepInSync: true);
-      if (result != null && mounted) {
-        await ref.read(libraryControllerProvider.notifier).reloadFromStore();
-      }
     }
   }
 
@@ -159,56 +129,12 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     return '$count zaznaczonych piosenek';
   }
 
-  Future<void> _handleCrossTrackDeepLink(String? sessionId) async {
-    final clean = sessionId?.trim();
-    if (clean == null || clean.isEmpty || clean == _handledCrossTrackLink) {
-      return;
-    }
-    _handledCrossTrackLink = clean;
-    try {
-      final service = ref.read(crossTrackServiceProvider);
-      await service.joinSession(clean);
-      await _refreshCrossTrackBadge();
-      final result = await service.syncNow(explicitSessionId: clean);
-      if (!mounted) return;
-      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
-      if (!mounted) return;
-      final s = AppStrings.of(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.t(
-              'CrossTrack synced (${result.pulledCount} pulled, ${result.pushedCount} pushed)',
-              'CrossTrack zsynchronizowany (pobrano ${result.pulledCount}, wysłano ${result.pushedCount})',
-            ),
-          ),
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        final s = AppStrings.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t(
-                'Could not join CrossTrack session: $e',
-                'Nie udało się dołączyć do sesji CrossTrack: $e',
-              ),
-            ),
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _refreshCrossTrackBadge() async {
-    final id = await ref.read(crossTrackServiceProvider).getActiveSessionId();
+  Future<void> _refreshDriveStatus() async {
     final driveSignedIn = await ref.read(driveBackupClientProvider).isSignedIn();
     if (!mounted) return;
-    setState(() {
-      _crossTrackSessionId = id;
-      _driveSignedIn = driveSignedIn;
-    });
+    if (driveSignedIn != _driveSignedIn) {
+      setState(() => _driveSignedIn = driveSignedIn);
+    }
   }
 
   Future<void> _triggerImmediateDriveSync() async {
@@ -341,14 +267,6 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         .read(libraryControllerProvider.notifier)
         .deleteFolder(folderName, deleteSongs: action == 'delete_all');
     if (!mounted) return;
-    if (action == 'delete_all' &&
-        ref.read(libraryControllerProvider).settings.keepCustomSongsInSync) {
-      unawaited(
-        ref
-            .read(crossTrackServiceProvider)
-            .syncIfAutoEnabled(keepInSync: true, ignoreThrottle: true),
-      );
-    }
     if (_openFolder == folderName && mounted) {
       setState(() => _openFolder = null);
     }
@@ -531,17 +449,6 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     if (confirmed != true || !mounted) return;
     await ref.read(libraryControllerProvider.notifier).deleteCustomSong(song.id);
     if (!mounted) return;
-    final keepInSync = ref
-        .read(libraryControllerProvider)
-        .settings
-        .keepCustomSongsInSync;
-    if (keepInSync) {
-      unawaited(
-        ref
-            .read(crossTrackServiceProvider)
-            .syncIfAutoEnabled(keepInSync: true, ignoreThrottle: true),
-      );
-    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -788,17 +695,6 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     if (!mounted) return;
     _exitSelectionMode();
 
-    final keepInSync = ref
-        .read(libraryControllerProvider)
-        .settings
-        .keepCustomSongsInSync;
-    if (keepInSync) {
-      unawaited(
-        ref
-            .read(crossTrackServiceProvider)
-            .syncIfAutoEnabled(keepInSync: true, ignoreThrottle: true),
-      );
-    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -1150,7 +1046,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
 
     final body = Column(
       children: [
-        // Unified Google Drive sync status strip (or CrossTrack bar when Drive is not signed in)
+        // Unified Google Drive CrossTrack sync status strip
         if (!_selectionMode) ...[
           Material(
             color: colorScheme.surfaceContainerLow,
@@ -1159,7 +1055,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                   ? () => unawaited(showDriveSongsSheet(context, ref))
                   : () async {
                       await showCrossTrackSheet(context, ref);
-                      await _refreshCrossTrackBadge();
+                      await _refreshDriveStatus();
                     },
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -1173,7 +1069,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                           ? Icons.cloud_done_outlined
                           : Icons.sync_alt,
                       size: 18,
-                      color: (_driveSignedIn || _crossTrackSessionId != null)
+                      color: _driveSignedIn
                           ? colorScheme.primary
                           : colorScheme.onSurfaceVariant,
                     ),
@@ -1190,15 +1086,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                       'Google Drive synced',
                                       'Dysk Google zsynchronizowany',
                                     ))
-                            : (_crossTrackSessionId != null
-                                  ? s.t(
-                                      'CrossTrack guest active · tap to sync',
-                                      'Sesja gościa CrossTrack · stuknij, aby zsynchronizować',
-                                    )
-                                  : s.t(
-                                      'CrossTrack · sync across devices',
-                                      'CrossTrack · synchronizacja między urządzeniami',
-                                    )),
+                            : s.t(
+                                'CrossTrack · sync via Google Drive',
+                                'CrossTrack · synchronizacja przez Dysk Google',
+                              ),
                         style: Theme.of(context).textTheme.labelMedium
                             ?.copyWith(color: colorScheme.onSurfaceVariant),
                         maxLines: 1,
@@ -1491,7 +1382,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                           showCrossTrackSheet(
                             context,
                             ref,
-                          ).then((_) => _refreshCrossTrackBadge()),
+                          ).then((_) => _refreshDriveStatus()),
                         );
                       } else if (action == 'import_file') {
                         unawaited(_importFromFile());
@@ -1501,48 +1392,6 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                         unawaited(_exportSongsAsZip(library.customSongs));
                       } else if (action == 'import') {
                         unawaited(_showImportDialog());
-                      } else if (action == 'export_json') {
-                        final json = SongTextCodec.exportBulkJson(
-                          library.customSongs,
-                        );
-                        final bridge = ref.read(platformBridgeProvider);
-                        if (bridge.supportsNativeFilePicker) {
-                          final messenger = ScaffoldMessenger.of(context);
-                          unawaited(
-                            bridge
-                                .saveTextFile(
-                                  suggestedName: 'customsongs.json',
-                                  content: json,
-                                )
-                                .then((saved) {
-                                  if (!saved || !mounted) return;
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        s.t(
-                                          'Exported customsongs.json',
-                                          'Wyeksportowano customsongs.json',
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }),
-                          );
-                        } else {
-                          unawaited(
-                            Clipboard.setData(ClipboardData(text: json)),
-                          );
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                s.t(
-                                  'All custom songs copied as JSON',
-                                  'Skopiowano wszystkie własne piosenki jako JSON',
-                                ),
-                              ),
-                            ),
-                          );
-                        }
                       } else if (action == 'drive') {
                         unawaited(showDriveSongsSheet(context, ref));
                       } else if (action == 'tutorial') {
@@ -1642,21 +1491,6 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                           ),
                         ),
                       ),
-                      if (library.customSongs.isNotEmpty)
-                        PopupMenuItem(
-                          value: 'export_json',
-                          child: ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.file_download_outlined),
-                            title: Text(
-                              s.t(
-                                'Export all as JSON',
-                                'Eksportuj wszystko jako JSON',
-                              ),
-                            ),
-                          ),
-                        ),
                       PopupMenuItem(
                         value: 'tutorial',
                         child: ListTile(

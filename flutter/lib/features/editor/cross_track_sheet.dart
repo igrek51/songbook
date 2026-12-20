@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,7 +8,6 @@ import '../../app/router.dart';
 import '../../l10n/app_strings.dart';
 import '../catalog/library_controller.dart';
 import '../settings/backup_service.dart';
-import 'cross_track_service.dart';
 
 Future<void> showCrossTrackSheet(BuildContext context, WidgetRef ref) async {
   await showModalBottomSheet<void>(
@@ -29,8 +27,6 @@ class _CrossTrackSheetBody extends ConsumerStatefulWidget {
 }
 
 class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
-  final TextEditingController _joinController = TextEditingController();
-  String? _sessionId;
   bool _driveSignedIn = false;
   bool _loading = true;
   bool _syncing = false;
@@ -40,17 +36,15 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadSession());
+    unawaited(_loadDriveStatus());
   }
 
-  Future<void> _loadSession() async {
-    final id = await ref.read(crossTrackServiceProvider).getActiveSessionId();
+  Future<void> _loadDriveStatus() async {
     final driveClient = ref.read(driveBackupClientProvider);
     await driveClient.resolveConfiguration();
     final driveSignedIn = await driveClient.isSignedIn();
     if (!mounted) return;
     setState(() {
-      _sessionId = id;
       _driveSignedIn = driveSignedIn;
       _loading = false;
     });
@@ -112,132 +106,6 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
     }
   }
 
-  Future<void> _startSession() async {
-    setState(() {
-      _syncing = true;
-      _errorMessage = null;
-      _statusMessage = null;
-    });
-    try {
-      final service = ref.read(crossTrackServiceProvider);
-      final id = await service.createOrReuseSession();
-      final result = await service.syncNow(explicitSessionId: id);
-      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
-      if (!mounted) return;
-      final s = AppStrings.of(context);
-      setState(() {
-        _sessionId = id;
-        _syncing = false;
-        _statusMessage = s.t(
-          'Session active · pulled ${result.pulledCount}, pushed ${result.pushedCount}',
-          'Sesja aktywna · pobrano ${result.pulledCount}, wysłano ${result.pushedCount}',
-        );
-      });
-    } catch (e) {
-      if (!mounted) return;
-      final s = AppStrings.of(context);
-      setState(() {
-        _syncing = false;
-        _errorMessage = s.t(
-          'Could not start CrossTrack session: $e',
-          'Nie udało się rozpocząć sesji CrossTrack: $e',
-        );
-      });
-    }
-  }
-
-  Future<void> _joinSession() async {
-    final code = CrossTrackService.normalizeSessionInput(_joinController.text);
-    if (code.isEmpty) return;
-    setState(() {
-      _syncing = true;
-      _errorMessage = null;
-      _statusMessage = null;
-    });
-    final service = ref.read(crossTrackServiceProvider);
-    final previousSessionId = await service.getActiveSessionId();
-    try {
-      await service.joinSession(code);
-      final result = await service.syncNow(
-        explicitSessionId: code,
-        recreateOnNotFound: false,
-      );
-      final activeId = await service.getActiveSessionId() ?? code;
-      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
-      if (!mounted) return;
-      final s = AppStrings.of(context);
-      _joinController.clear();
-      setState(() {
-        _sessionId = activeId;
-        _syncing = false;
-        _statusMessage = s.t(
-          'Joined & synced · pulled ${result.pulledCount}, pushed ${result.pushedCount}',
-          'Dołączono i zsynchronizowano · pobrano ${result.pulledCount}, wysłano ${result.pushedCount}',
-        );
-      });
-    } catch (e) {
-      if (previousSessionId != null) {
-        await service.joinSession(previousSessionId);
-      } else {
-        await service.leaveSession();
-      }
-      if (!mounted) return;
-      final s = AppStrings.of(context);
-      setState(() {
-        _syncing = false;
-        _errorMessage = s.t(
-          'Could not join session: $e',
-          'Nie udało się dołączyć do sesji: $e',
-        );
-      });
-    }
-  }
-
-  Future<void> _syncNow() async {
-    setState(() {
-      _syncing = true;
-      _errorMessage = null;
-      _statusMessage = null;
-    });
-    try {
-      final service = ref.read(crossTrackServiceProvider);
-      final result = await service.syncNow();
-      final activeId = await service.getActiveSessionId();
-      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
-      if (!mounted) return;
-      final s = AppStrings.of(context);
-      setState(() {
-        _sessionId = activeId;
-        _syncing = false;
-        _statusMessage = s.t(
-          'Synced · pulled ${result.pulledCount}, pushed ${result.pushedCount}',
-          'Zsynchronizowano · pobrano ${result.pulledCount}, wysłano ${result.pushedCount}',
-        );
-      });
-    } catch (e) {
-      if (!mounted) return;
-      final s = AppStrings.of(context);
-      setState(() {
-        _syncing = false;
-        _errorMessage = s.t('Sync failed: $e', 'Błąd synchronizacji: $e');
-      });
-    }
-  }
-
-  Future<void> _leaveSession() async {
-    await ref.read(crossTrackServiceProvider).leaveSession();
-    if (!mounted) return;
-    final s = AppStrings.of(context);
-    setState(() {
-      _sessionId = null;
-      _statusMessage = s.t(
-        'Disconnected from CrossTrack guest session.',
-        'Rozłączono z sesją gościa CrossTrack.',
-      );
-      _errorMessage = null;
-    });
-  }
-
   String _formatLastSync(AppStrings s, int ms) {
     if (ms <= 0) return s.t('Not synced yet', 'Jeszcze nie synchronizowano');
     final dt = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
@@ -245,12 +113,6 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
     final stamp =
         '${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}';
     return s.t('Last sync: $stamp', 'Ostatnia synchronizacja: $stamp');
-  }
-
-  @override
-  void dispose() {
-    _joinController.dispose();
-    super.dispose();
   }
 
   @override
@@ -285,8 +147,8 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                         ),
                         Text(
                           s.t(
-                            'Per-song Last-Write-Wins sync across Android, Web, and Desktop',
-                            'Synchronizacja piosenek (nowsza wersja wygrywa) między Androidem, Webem i komputerem',
+                            'Per-song Last-Write-Wins sync across Android, Web, and Desktop via Google Drive',
+                            'Synchronizacja piosenek (nowsza wersja wygrywa) między Androidem, Webem i komputerem przez Dysk Google',
                           ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
@@ -300,8 +162,7 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
               const SizedBox(height: 16),
               if (_loading)
                 const Center(child: CircularProgressIndicator())
-              else ...[
-                // Primary: Unified Google Drive Sync
+              else
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
@@ -321,8 +182,8 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                             Expanded(
                               child: Text(
                                 s.t(
-                                  'Google Drive Sync (Recommended)',
-                                  'Synchronizacja z Dyskiem Google (zalecana)',
+                                  'Google Drive Sync',
+                                  'Synchronizacja z Dyskiem Google',
                                 ),
                                 style: theme.textTheme.titleSmall,
                               ),
@@ -410,186 +271,6 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                // Secondary: Optional 24h Guest Code Sync (no Google account needed)
-                ExpansionTile(
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 4),
-                  initiallyExpanded: !_driveSignedIn || _sessionId != null,
-                  title: Text(
-                    s.t(
-                      'Quick 24h Guest Sync (Code)',
-                      'Szybka synchronizacja gościa 24h (kod)',
-                    ),
-                  ),
-                  subtitle: Text(
-                    s.t(
-                      'Temporary sync without Google sign-in',
-                      'Tymczasowa synchronizacja bez logowania do Google',
-                    ),
-                  ),
-                  children: [
-                    if (_sessionId != null) ...[
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                s.t('Active session code', 'Kod aktywnej sesji'),
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              SelectableText(
-                                _sessionId!,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontFamily: 'RobotoMono',
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  OutlinedButton.icon(
-                                    onPressed: () {
-                                      unawaited(
-                                        Clipboard.setData(
-                                          ClipboardData(text: _sessionId!),
-                                        ),
-                                      );
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            s.t(
-                                              'Session code copied',
-                                              'Skopiowano kod sesji',
-                                            ),
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    icon: const Icon(Icons.copy, size: 16),
-                                    label: Text(s.t('Copy code', 'Kopiuj kod')),
-                                  ),
-                                  OutlinedButton.icon(
-                                    onPressed: () {
-                                      final url =
-                                          'https://songbook.igrek.dev/app/#/custom-songs?crosstrack=$_sessionId';
-                                      unawaited(
-                                        Clipboard.setData(
-                                          ClipboardData(text: url),
-                                        ),
-                                      );
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            s.t(
-                                              'CrossTrack web link copied',
-                                              'Skopiowano link CrossTrack',
-                                            ),
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    icon: const Icon(Icons.link, size: 16),
-                                    label: Text(
-                                      s.t('Copy web link', 'Kopiuj link'),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: busy ? null : _syncNow,
-                              icon: busy
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.sync),
-                              label: Text(
-                                busy
-                                    ? s.t('Syncing...', 'Synchronizowanie...')
-                                    : s.syncNowLabel,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          TextButton(
-                            onPressed: busy ? null : _leaveSession,
-                            child: Text(s.t('Disconnect', 'Rozłącz')),
-                          ),
-                        ],
-                      ),
-                    ] else ...[
-                      FilledButton.tonalIcon(
-                        onPressed: busy ? null : _startSession,
-                        icon: const Icon(Icons.cloud_sync_outlined),
-                        label: Text(
-                          s.t(
-                            'Start 24h guest session',
-                            'Rozpocznij sesję gościa 24h',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _joinController,
-                              decoration: InputDecoration(
-                                labelText: s.t('Session code', 'Kod sesji'),
-                                border: const OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              onSubmitted: (_) => unawaited(_joinSession()),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton.tonal(
-                            onPressed: busy ? null : _joinSession,
-                            child: Text(s.t('Join', 'Dołącz')),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 4),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text(
-                        s.t(
-                          'Keep guest session synced while editing',
-                          'Synchronizuj sesję gościa podczas edycji',
-                        ),
-                      ),
-                      value: settings.keepCustomSongsInSync,
-                      onChanged: (enabled) => unawaited(
-                        ref
-                            .read(libraryControllerProvider.notifier)
-                            .updateSettings(
-                              settings.copyWith(keepCustomSongsInSync: enabled),
-                            ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
               if (_statusMessage != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),

@@ -90,12 +90,8 @@ String? _matchPath(Uri uri) {
     return '/cast/${Uri.encodeComponent(segments[2])}';
   }
 
-  // CrossTrack deep link: /custom-songs?crosstrack={session_id}
+  // My Songs deep link: /custom-songs
   if (segments[0] == 'custom-songs') {
-    final ct = uri.queryParameters['crosstrack'];
-    if (ct != null && ct.trim().isNotEmpty) {
-      return '/custom-songs?crosstrack=${Uri.encodeQueryComponent(ct.trim())}';
-    }
     return '/custom-songs';
   }
 
