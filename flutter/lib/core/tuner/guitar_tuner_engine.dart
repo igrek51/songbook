@@ -1,90 +1,61 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// A single open string in a guitar tuning preset.
-class GuitarStringSpec {
-  const GuitarStringSpec({
-    required this.number,
-    required this.label,
-    required this.noteName,
-    required this.octave,
+import '../chords/model/note.dart';
+import '../chords/syntax/chord_names.dart';
+import '../models/enums.dart';
+
+/// A single chromatic equal-temperament pitch (A4 = 440 Hz) with automatic
+/// octave detection and notation-aware formatting.
+class ChromaticNote {
+  const ChromaticNote({
     required this.midiNote,
+    required this.pitchClass,
+    required this.octave,
     required this.frequencyHz,
   });
 
-  /// String number (6 = lowest E2, 1 = highest e4).
-  final int number;
-
-  /// Compact headstock label (`E`, `A`, `D`, `G`, `B`, `e`).
-  final String label;
-
-  /// Musical note name (`E`, `A`, `D`, `G`, `B`, `E`).
-  final String noteName;
-
-  /// Scientific pitch octave (`2`, `2`, `3`, `3`, `3`, `4`).
-  final int octave;
-
-  /// MIDI note number (`40`, `45`, `50`, `55`, `59`, `64`).
+  /// MIDI note number (`69` = A4 = 440 Hz, `40` = E2, `59` = B3/H3).
   final int midiNote;
+
+  /// Chromatic pitch class in `0..11` (`0` = C, `9` = A, `10` = Bb/B, `11` = B/H).
+  final int pitchClass;
+
+  /// Scientific pitch octave (`(midiNote ~/ 12) - 1`, so A4 has octave `4`).
+  final int octave;
 
   /// Exact equal-temperament frequency at A4 = 440 Hz.
   final double frequencyHz;
 
-  /// Full scientific note label, e.g. `E2`, `E4`.
-  String get scientificName => '$noteName$octave';
-}
+  /// Formats the note name (without octave) using the user's [ChordsNotation],
+  /// e.g. `B` in English, `H` in German, `Si` in Solfege.
+  String formatNoteName(
+    ChordsNotation notation, {
+    bool forceSharps = false,
+  }) {
+    var note = indexToNote(pitchClass);
+    if (forceSharps) {
+      note = convertToSharp(note, notation);
+    }
+    return ChordNames.formatNoteName(notation, note, minor: false);
+  }
 
-/// Standard 6-string guitar tuning (E2 - A2 - D3 - G3 - B3 - E4).
-const List<GuitarStringSpec> kStandardGuitarStrings = [
-  GuitarStringSpec(
-    number: 6,
-    label: 'E',
-    noteName: 'E',
-    octave: 2,
-    midiNote: 40,
-    frequencyHz: 82.4068892282175,
-  ),
-  GuitarStringSpec(
-    number: 5,
-    label: 'A',
-    noteName: 'A',
-    octave: 2,
-    midiNote: 45,
-    frequencyHz: 110.0,
-  ),
-  GuitarStringSpec(
-    number: 4,
-    label: 'D',
-    noteName: 'D',
-    octave: 3,
-    midiNote: 50,
-    frequencyHz: 146.8323839587038,
-  ),
-  GuitarStringSpec(
-    number: 3,
-    label: 'G',
-    noteName: 'G',
-    octave: 3,
-    midiNote: 55,
-    frequencyHz: 195.99771799087463,
-  ),
-  GuitarStringSpec(
-    number: 2,
-    label: 'B',
-    noteName: 'B',
-    octave: 3,
-    midiNote: 59,
-    frequencyHz: 246.94165062806206,
-  ),
-  GuitarStringSpec(
-    number: 1,
-    label: 'e',
-    noteName: 'E',
-    octave: 4,
-    midiNote: 64,
-    frequencyHz: 329.6275569128699,
-  ),
-];
+  /// Formats the full scientific note name with octave, e.g. `A4`, `H3`, `F#2`.
+  String formatScientific(
+    ChordsNotation notation, {
+    bool forceSharps = false,
+  }) {
+    return '${formatNoteName(notation, forceSharps: forceSharps)}$octave';
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChromaticNote && midiNote == other.midiNote;
+
+  @override
+  int get hashCode => midiNote.hashCode;
+}
 
 /// Raw pitch analysis result for a single audio window.
 class PitchFrameResult {
@@ -106,10 +77,11 @@ class PitchFrameResult {
   bool get hasPitch => frequencyHz != null;
 }
 
-/// Processed tuner reading mapped to a target guitar string with temporal smoothing.
+/// Processed chromatic tuner reading mapped to the nearest equal-temperament
+/// note with temporal smoothing.
 class TunerReading {
   const TunerReading({
-    required this.targetString,
+    required this.targetNote,
     required this.frequencyHz,
     required this.rawCents,
     required this.smoothedCents,
@@ -119,7 +91,7 @@ class TunerReading {
     required this.inTuneHoldProgress,
   });
 
-  final GuitarStringSpec targetString;
+  final ChromaticNote targetNote;
   final double frequencyHz;
   final double rawCents;
   final double smoothedCents;
@@ -129,21 +101,21 @@ class TunerReading {
   /// True when `|smoothedCents| <= inTuneToleranceCents`.
   final bool isInTune;
 
-  /// Progress from `0.0` to `1.0` toward confirming the string is steadily in tune.
+  /// Progress from `0.0` to `1.0` toward confirming the note is steadily in tune.
   final double inTuneHoldProgress;
 }
 
-/// Fast, pure-Dart guitar pitch detector using FFT-accelerated McLeod Pitch
-/// Method (MPM) with Butterworth bandpass pre-filtering (55-950 Hz),
+/// Fast, pure-Dart chromatic pitch detector using FFT-accelerated McLeod Pitch
+/// Method (MPM) with Butterworth bandpass pre-filtering (32-2400 Hz),
 /// missing-fundamental / 2nd-harmonic octave correction, and parabolic
-/// sub-sample interpolation for sub-cent accuracy.
+/// sub-sample interpolation for sub-cent accuracy across any instrument.
 class GuitarPitchDetector {
   GuitarPitchDetector({
     this.windowSize = 4096,
-    this.minFrequencyHz = 58.0,
-    this.maxFrequencyHz = 520.0,
-    this.rmsThreshold = 0.007,
-    this.clarityThreshold = 0.72,
+    this.minFrequencyHz = 38.0,
+    this.maxFrequencyHz = 1400.0,
+    this.rmsThreshold = 0.0015,
+    this.clarityThreshold = 0.60,
     this.mpmCutoff = 0.85,
   }) : assert(
          windowSize >= 1024 && (windowSize & (windowSize - 1)) == 0,
@@ -213,8 +185,9 @@ class GuitarPitchDetector {
     if (_cachedSampleRate == sampleRate) return;
     _cachedSampleRate = sampleRate;
 
-    // 2nd-order Butterworth High-Pass at 55 Hz (kills 50 Hz hum & sub-octave rumble).
-    const hpCutoff = 55.0;
+    // 2nd-order Butterworth High-Pass at 32 Hz: strips DC/handling thumps while
+    // passing bass E1 (41.2 Hz) and guitar low E2 (82.4 Hz) at full strength.
+    const hpCutoff = 32.0;
     final hpW0 = 2.0 * math.pi * hpCutoff / sampleRate;
     final hpCos = math.cos(hpW0);
     final hpAlpha = math.sin(hpW0) / math.sqrt2;
@@ -225,8 +198,9 @@ class GuitarPitchDetector {
     _hpA1 = (-2.0 * hpCos) / hpA0;
     _hpA2 = (1.0 - hpAlpha) / hpA0;
 
-    // 2nd-order Butterworth Low-Pass at 950 Hz (reduces pick fizz & high overtones).
-    final lpCutoff = math.min(950.0, sampleRate * 0.42);
+    // 2nd-order Butterworth Low-Pass at 2400 Hz: attenuates pick/air hiss while
+    // supporting guitar, ukulele, mandolin, violin, piano, and voice up to ~1.4 kHz.
+    final lpCutoff = math.min(2400.0, sampleRate * 0.42);
     final lpW0 = 2.0 * math.pi * lpCutoff / sampleRate;
     final lpCos = math.cos(lpW0);
     final lpAlpha = math.sin(lpW0) / math.sqrt2;
@@ -240,9 +214,6 @@ class GuitarPitchDetector {
 
   /// Analyzes a mono PCM window (length >= [windowSize]; uses the latest
   /// [windowSize] samples if longer).
-  ///
-  /// Optional [searchMinHz] / [searchMaxHz] can constrain the lag search range
-  /// when the user has locked a specific target string.
   PitchFrameResult analyzeWindow(
     Float32List samples,
     int sampleRate, {
@@ -275,8 +246,8 @@ class GuitarPitchDetector {
       return PitchFrameResult(frequencyHz: null, clarity: 0, rms: rawRms);
     }
 
-    // 2. Bandpass filter (55 Hz HPF -> 950 Hz LPF) with brief 32-sample edge taper
-    //    to avoid step transient at buffer start.
+    // 2. Bandpass filter (32 Hz HPF -> 2400 Hz LPF) with brief 32-sample edge
+    //    taper to avoid step transient at buffer start.
     _ensureFilterCoefficients(sampleRate);
     var hpX1 = 0.0, hpX2 = 0.0, hpY1 = 0.0, hpY2 = 0.0;
     var lpX1 = 0.0, lpX2 = 0.0, lpY1 = 0.0, lpY2 = 0.0;
@@ -315,13 +286,12 @@ class GuitarPitchDetector {
     }
 
     final filteredRms = math.sqrt(_prefixSq[n] / n);
-    if (filteredRms < gate * 0.45) {
+    if (filteredRms < gate * 0.25) {
       return PitchFrameResult(frequencyHz: null, clarity: 0, rms: rawRms);
     }
 
-    // 3. Skip the initial filter-settling margin (N/8 = 512 samples at N=4096,
-    //    ~11.6 ms) so the 55 Hz Butterworth HPF is in steady state before MPM
-    //    correlation — eliminates phase-skew bias on low E2 (82.41 Hz).
+    // 3. Skip the initial filter-settling margin (N/8 = 512 samples at N=4096)
+    //    so the HPF is in steady state before MPM correlation.
     final settle = n >> 3;
     final steadyLen = n - settle;
     final corrW = steadyLen >> 1;
@@ -369,8 +339,8 @@ class GuitarPitchDetector {
     }
 
     // 5. Determine valid lag bounds from frequency range.
-    final minHz = (searchMinHz ?? minFrequencyHz).clamp(45.0, 450.0);
-    final maxHz = (searchMaxHz ?? maxFrequencyHz).clamp(minHz + 10.0, 1200.0);
+    final minHz = (searchMinHz ?? minFrequencyHz).clamp(28.0, 600.0);
+    final maxHz = (searchMaxHz ?? maxFrequencyHz).clamp(minHz + 10.0, 2200.0);
     final minLag = math.max(8, (sampleRate / maxHz).floor());
     final maxLag = math.min(corrW - 3, (sampleRate / minHz).ceil());
     if (minLag >= maxLag) {
@@ -389,7 +359,6 @@ class GuitarPitchDetector {
 
     var tau = startTau;
     while (tau <= maxLag) {
-      // Wait for positive lobe.
       while (tau <= maxLag && _nsdf[tau] <= 0.0) {
         tau++;
       }
@@ -437,10 +406,9 @@ class GuitarPitchDetector {
     var chosenLag = peakLags[chosenIndex];
     var chosenVal = peakVals[chosenIndex];
 
-    // 7. Guitar bass fundamental guard (anti-octave-up error on low E2 / A2):
-    //    If a phone mic attenuates 82 Hz so the 2nd harmonic (164 Hz) nearly
-    //    matches the fundamental, NSDF(2 * tau) will STILL be strictly higher
-    //    than NSDF(tau) because the true fundamental repeats at 2 * tau.
+    // 7. Bass fundamental guard (anti-octave-up error on low E2 / A2 / bass):
+    //    If a phone mic attenuates the fundamental so the 2nd harmonic nearly
+    //    matches it, NSDF(2 * tau) will still be strictly higher than NSDF(tau).
     for (var pass = 0; pass < 2; pass++) {
       final doubled = chosenLag * 2;
       if (doubled > maxLag) break;
@@ -496,7 +464,6 @@ class GuitarPitchDetector {
   void _fft(Float64List re, Float64List im, {required bool inverse}) {
     final n = windowSize;
 
-    // Bit-reversal permutation.
     for (var i = 0; i < n; i++) {
       final j = _bitRev[i];
       if (i < j) {
@@ -604,80 +571,66 @@ double centsBetween(double measuredHz, double targetHz) {
   return 1200.0 * (math.log(measuredHz / targetHz) / math.ln2);
 }
 
-/// Finds the closest open guitar string in [strings] to [frequencyHz].
-GuitarStringSpec nearestGuitarString(
-  double frequencyHz, {
-  List<GuitarStringSpec> strings = kStandardGuitarStrings,
-}) {
-  var best = strings.first;
-  var bestAbsCents = centsBetween(frequencyHz, best.frequencyHz).abs();
-  for (var i = 1; i < strings.length; i++) {
-    final s = strings[i];
-    final absCents = centsBetween(frequencyHz, s.frequencyHz).abs();
-    if (absCents < bestAbsCents) {
-      bestAbsCents = absCents;
-      best = s;
-    }
-  }
-  return best;
+/// Converts a MIDI note number to its equal-temperament frequency at A4 = 440 Hz.
+double midiToFrequencyHz(int midiNote) =>
+    440.0 * math.pow(2.0, (midiNote - 69) / 12.0).toDouble();
+
+/// Maps any frequency in Hz to the nearest chromatic note across all 12 pitch
+/// classes and octaves (`A4 = 440 Hz = MIDI 69`).
+ChromaticNote nearestChromaticNote(double frequencyHz) {
+  final midiFloat = 69.0 + 12.0 * (math.log(frequencyHz / 440.0) / math.ln2);
+  final midiNote = midiFloat.round().clamp(12, 120);
+  final pitchClass = ((midiNote % 12) + 12) % 12;
+  final octave = (midiNote ~/ 12) - 1;
+  return ChromaticNote(
+    midiNote: midiNote,
+    pitchClass: pitchClass,
+    octave: octave,
+    frequencyHz: midiToFrequencyHz(midiNote),
+  );
 }
 
-/// Stateful real-time tracker that combines [GuitarPitchDetector] with:
-/// - Auto vs manual string locking (focused on standard `E A D G B e`)
-/// - String-switch hysteresis to prevent neighbor flicker during decay
+/// Converts raw linear RMS amplitude in `[0, 1]` to a responsive logarithmic
+/// VU level in `[0, 1]` spanning `-60 dBFS .. -10 dBFS`.
+double rmsToMeterLevel(double rms) {
+  if (rms <= 1e-6) return 0.0;
+  final db = 20.0 * (math.log(rms) / math.ln10);
+  return ((db + 60.0) / 50.0).clamp(0.0, 1.0);
+}
+
+/// Stateful real-time chromatic tuner tracker:
+/// - Always-on automatic 12-note + octave detection across all instruments
+/// - Boundary hysteresis between adjacent semitones to prevent flicker
 /// - 3-frame median spike rejection + adaptive EMA cents smoothing
-/// - In-tune hold tracking (`±5 cents` sustained for ~0.45s)
+/// - In-tune hold progress (`±5 cents` sustained for ~0.45s)
 class GuitarTunerTracker {
   GuitarTunerTracker({
     GuitarPitchDetector? detector,
-    this.strings = kStandardGuitarStrings,
     this.inTuneToleranceCents = 5.0,
     this.inTuneHoldDuration = const Duration(milliseconds: 450),
   }) : detector = detector ?? GuitarPitchDetector();
 
   final GuitarPitchDetector detector;
-  final List<GuitarStringSpec> strings;
   final double inTuneToleranceCents;
   final Duration inTuneHoldDuration;
 
-  bool _autoMode = true;
-  GuitarStringSpec _activeString = kStandardGuitarStrings.first;
-  GuitarStringSpec? _pendingString;
-  int _pendingStringFrames = 0;
+  ChromaticNote? _activeNote;
+  ChromaticNote? _pendingNote;
+  int _pendingNoteFrames = 0;
 
   final List<double> _recentCents = [];
   double? _smoothedCents;
   bool _wasActive = false;
 
   DateTime? _inTuneSince;
-  final Set<int> _tunedStringNumbers = <int>{};
 
-  bool get autoMode => _autoMode;
-  GuitarStringSpec get activeString => _activeString;
-  Set<int> get tunedStringNumbers => Set.unmodifiable(_tunedStringNumbers);
-
-  void setAutoMode(bool enabled) {
-    _autoMode = enabled;
-    _pendingString = null;
-    _pendingStringFrames = 0;
-  }
-
-  void selectManualString(GuitarStringSpec stringSpec) {
-    _autoMode = false;
-    if (_activeString.number != stringSpec.number) {
-      _activeString = stringSpec;
-      _resetSmoothing();
-    }
-  }
-
-  void clearTunedStrings() {
-    _tunedStringNumbers.clear();
-  }
+  ChromaticNote? get activeNote => _activeNote;
 
   void reset() {
     _resetSmoothing();
-    _pendingString = null;
-    _pendingStringFrames = 0;
+    _activeNote = null;
+    _pendingNote = null;
+    _pendingNoteFrames = 0;
     _wasActive = false;
   }
 
@@ -688,7 +641,7 @@ class GuitarTunerTracker {
   }
 
   /// Processes a full window of PCM samples and returns a [TunerReading] when
-  /// a stable guitar pitch is detected, or `null` during silence/unpitched noise.
+  /// a musical pitch is detected, or `null` during silence/unpitched noise.
   TunerReading? processWindow(
     Float32List samples,
     int sampleRate, {
@@ -696,16 +649,7 @@ class GuitarTunerTracker {
   }) {
     final ts = now ?? DateTime.now();
 
-    // Constrain search range when manually locked to a single string (±6 semitones),
-    // which eliminates octave/cross-string confusion while letting users tune very flat/sharp strings.
-    double? minHz;
-    double? maxHz;
-    if (!_autoMode) {
-      minHz = math.max(48.0, _activeString.frequencyHz * 0.7071); // -6 semitones
-      maxHz = math.min(600.0, _activeString.frequencyHz * 1.4142); // +6 semitones
-    }
-
-    // Mild RMS hysteresis so decaying sustain continues tracking smoothly.
+    // RMS hysteresis so decaying acoustic sustain continues tracking smoothly.
     final rmsGate = _wasActive
         ? detector.rmsThreshold * 0.55
         : detector.rmsThreshold;
@@ -713,8 +657,6 @@ class GuitarTunerTracker {
     final frame = detector.analyzeWindow(
       samples,
       sampleRate,
-      searchMinHz: minHz,
-      searchMaxHz: maxHz,
       rmsOverrideThreshold: rmsGate,
     );
 
@@ -727,38 +669,41 @@ class GuitarTunerTracker {
     final freq = frame.frequencyHz!;
     _wasActive = true;
 
-    if (_autoMode) {
-      final candidate = nearestGuitarString(freq, strings: strings);
-      if (candidate.number != _activeString.number) {
-        final distFromCurrent = centsBetween(
-          freq,
-          _activeString.frequencyHz,
-        ).abs();
-        // Immediate switch if > 220 cents away from previous string; otherwise require 2 frames.
-        if (distFromCurrent > 220.0) {
-          _activeString = candidate;
-          _pendingString = null;
-          _pendingStringFrames = 0;
+    final candidate = nearestChromaticNote(freq);
+    final current = _activeNote;
+    if (current == null) {
+      _activeNote = candidate;
+      _pendingNote = null;
+      _pendingNoteFrames = 0;
+      _resetSmoothing();
+    } else if (candidate.midiNote != current.midiNote) {
+      final distFromCurrent = centsBetween(freq, current.frequencyHz).abs();
+      // Switch immediately when clearly past the halfway boundary (> 70 cents);
+      // require 2 consecutive frames near the ±50¢ boundary to avoid flicker.
+      if (distFromCurrent > 70.0) {
+        _activeNote = candidate;
+        _pendingNote = null;
+        _pendingNoteFrames = 0;
+        _resetSmoothing();
+      } else if (_pendingNote?.midiNote == candidate.midiNote) {
+        _pendingNoteFrames++;
+        if (_pendingNoteFrames >= 2) {
+          _activeNote = candidate;
+          _pendingNote = null;
+          _pendingNoteFrames = 0;
           _resetSmoothing();
-        } else if (_pendingString?.number == candidate.number) {
-          _pendingStringFrames++;
-          if (_pendingStringFrames >= 2) {
-            _activeString = candidate;
-            _pendingString = null;
-            _pendingStringFrames = 0;
-            _resetSmoothing();
-          }
-        } else {
-          _pendingString = candidate;
-          _pendingStringFrames = 1;
         }
       } else {
-        _pendingString = null;
-        _pendingStringFrames = 0;
+        _pendingNote = candidate;
+        _pendingNoteFrames = 1;
       }
+    } else {
+      _pendingNote = null;
+      _pendingNoteFrames = 0;
     }
 
-    final rawCents = centsBetween(freq, _activeString.frequencyHz);
+    final target = _activeNote!;
+    final rawCents = centsBetween(freq, target.frequencyHz);
 
     // 3-frame median filter rejects isolated pick-transient glitches.
     _recentCents.add(rawCents);
@@ -768,7 +713,7 @@ class GuitarTunerTracker {
     final sorted = List<double>.of(_recentCents)..sort();
     final medianCents = sorted[sorted.length ~/ 2];
 
-    // Adaptive EMA: snappy when tuning peg moves quickly, calm when dialing in near 0.
+    // Adaptive EMA: snappy when tuning peg moves quickly, calm near 0¢.
     final prev = _smoothedCents;
     final double smoothed;
     if (prev == null) {
@@ -791,15 +736,12 @@ class GuitarTunerTracker {
         0.0,
         1.0,
       );
-      if (holdProgress >= 1.0) {
-        _tunedStringNumbers.add(_activeString.number);
-      }
     } else {
       _inTuneSince = null;
     }
 
     return TunerReading(
-      targetString: _activeString,
+      targetNote: target,
       frequencyHz: freq,
       rawCents: rawCents,
       smoothedCents: smoothed,

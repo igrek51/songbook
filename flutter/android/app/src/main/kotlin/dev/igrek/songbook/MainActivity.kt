@@ -532,8 +532,11 @@ class MainActivity : FlutterActivity() {
                 return
             }
             val bufferBytes = maxOf(minBuf * 2, hopSize * 4)
+            // Prefer MIC over UNPROCESSED: Android UNPROCESSED leaves ~20 dB of
+            // headroom for loud studio instruments, making normal acoustic guitar
+            // plucks (especially low E2/D3) too quiet on Pixel and similar phones.
             val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                listOf(MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.MIC)
+                listOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.UNPROCESSED)
             } else {
                 listOf(MediaRecorder.AudioSource.MIC)
             }
