@@ -11,6 +11,7 @@ import '../../core/api/api_exception.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
+import '../../platform/client_info.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
 import '../catalog/string_simplifier.dart';
@@ -2045,7 +2046,7 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
                 : _languageCtrl.text.trim().toLowerCase(),
             metadata: metadata.isEmpty ? null : metadata,
             originalSongId: widget.song.originalSongId,
-            appVersion: '2.0.0',
+            appVersion: kAppVersion,
           );
       if (!mounted) return;
       Navigator.of(context).pop(proposal);

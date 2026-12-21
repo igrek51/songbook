@@ -257,7 +257,11 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                           OutlinedButton.icon(
                             onPressed: () {
                               Navigator.of(context).pop();
-                              unawaited(context.push(AppRoutes.settings));
+                              unawaited(
+                                context.push(
+                                  '${AppRoutes.settings}?category=backup',
+                                ),
+                              );
                             },
                             icon: const Icon(Icons.settings_outlined, size: 18),
                             label: Text(

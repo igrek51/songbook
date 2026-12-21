@@ -1,29 +1,43 @@
-# Local Chords Editor
+# My Songs & Editor
 
-![](./assets/screenshots-mobile-en/04.png){ width="50%" }
+Write your own songs, tweak existing catalog songs for your band, organize everything into folders, and sync across devices.
 
-## Tools
-There are many useful tools in chords editor (in a local app), which make the editing easier:
+<div class="sb-screenshot-grid" markdown>
 
-- `Undo`: revert last changes
-- `Line`: select whole line or next lines
-- `Duplicate`: duplicate selection
-- `Reformat`: Reformat and rearrange to **standard chords format**, eg. by removing redundant whitespaces
-- `Validate`: Validate chords if it adheres to the Formatting standard (eg. whether the brackets are closed properly).
-- `Detect chords`: Find and mark chords automatically based on the chosen chords notation but keeping their original horizontal position (aligned with spaces) by removing 2 redundant spaces for each inserted `[ ]` characters.
-- `Transform`: Open menu with more transformations
-- `Move chords from upper line to matching words`: merge each two lines by moving chords (aligned with spaces) from upper line to lower line with lyrics, moving them to matching words they are above.
-- `Move chords from upper line to the right`: merge each two lines (upper with chords, lower with lyrics) by moving all chords to the end of line after lyrics
-- `Convert from other chords notation`: Convert all chord from other chords notation to the chosen one for a song
-- `Remove doubled blank lines`: Replace each double Enter (line break) with single one
-- `Replace Fis -> F#`: Replace all sound names ending with `is` to `#`
-- `Unmark chords`: Drop all chord marks: `[` and `]`
-- `Mark chords (not preserving indentation)`: Find and mark chords automatically by surrounding them with `[ ]`. Note that horizontal position of chords may be changed afterall.
-- `Remove everything inside brackets`: Remove text inside square brackets `[ ]` and the brackets themselves.
-- `Align misplaced chords`: Moves chords placed wrongly inside word (e.g. `w[C]ord`) to the beginning of the word.
-- `❮`: move cursor by one character left
-- `❯`: move cursor by one character right
-- `[` / `]`: insert suitable bracket (either opening or closing one)
-- `[Mark]`: Mark selection with chord brackets pair
-- `Copy`: Copy selection
-- `Paste`: Paste copied text
+<figure markdown>
+[![My Songs](./assets/screenshots/my-songs.png)](./assets/screenshots/my-songs.png)
+<figcaption>My Songs with folders & Google Drive sync</figcaption>
+</figure>
+
+<figure markdown>
+[![Song Editor](./assets/screenshots/editor.png)](./assets/screenshots/editor.png)
+<figcaption>Built-in Song Editor</figcaption>
+</figure>
+
+</div>
+
+## Managing Your Library (`My Songs`)
+
+- **Folders**: Create, rename, or remove folders (e.g., *Campfire*, *Band Set*, *Originals*) right inside **My Songs**.
+- **Make editable copy**: Open any official catalog song's 3-dot menu and choose **Make editable copy** to customize chords or lyrics locally.
+- **Import**: Import songs from `.txt`, `.cho`, `.pdf`, `.json`, or bulk `.zip` archives.
+- **Bulk actions**: Enter multi-select mode to export selected songs as a `.zip` archive of `"Artist - Title.txt"` files or bulk-delete them.
+- **Version history**: Every edit keeps a local revision snapshot so you can inspect diffs or restore an earlier draft.
+
+## Using the Song Editor
+
+Tap **New song** (or edit an existing song in **My Songs**) to open the editor:
+
+- **Metadata bar**: Tap **Edit** on the compact metadata bar at the top to edit **Title**, **Artist**, **Key**, **Capo**, **Tempo**, **Strumming pattern**, and **Folder** without wasting writing space.
+- **Live Preview**: Tap the eye icon to preview how your song looks (including tapping chords to hear them on acoustic guitar).
+- **Quick toolbar**:
+    - **`[]`**: Inserts chord brackets and places the cursor right inside them so you can type the chord immediately.
+    - **Undo / Redo**: Step through edits safely.
+    - **Detect & Inline**: Automatically detects chords written above lyrics (like tabs from Ultimate Guitar) and merges them inline into `[brackets]` at the right syllables.
+    - **Quick chord chips**: Tap any chord already used in the song to insert it at the cursor without retyping.
+- **Tools menu**:
+    - **Reformat & Validate**: Cleans redundant spaces and checks for unclosed brackets or invalid chord names.
+    - **Convert notation**: Converts chords from German, Dutch, Solfege, etc. into your active notation.
+    - **AI Chord Helper / AI Composer**: Generates a ready-to-paste prompt for your favorite AI assistant to compose chords from scratch (by title & artist) or fix/format existing lyrics and chords cleanly in Songbook format.
+
+See [Chord Format Guide](./chord-format.md) for the exact syntax rules.

@@ -2,52 +2,61 @@
 
 # Songbook
 
-[![GitHub version (latest SemVer)](https://img.shields.io/github/v/tag/igrek51/android-songbook?label=GitHub&sort=semver)](https://github.com/igrek51/android-songbook)
-[![Github Pages](https://img.shields.io/badge/docs-github.io-blue)](https://igrek51.github.io/android-songbook)
-[![Google Play](https://img.shields.io/badge/Google%20Play-igrek.songbook-blue)](https://play.google.com/store/apps/details?id=igrek.songbook)
+**Free, open-source song lyrics viewer with chords for guitar, ukulele, mandolin, piano, and singing.**
 
-Song lyrics viewer with chords to play on guitar, piano and sing
+[Open Web App](https://songbook.igrek.dev/app/){ .md-button .md-button--primary }
+[Quick Guide](./quick-guide.md){ .md-button }
+[GitHub](https://github.com/igrek51/songbook){ .md-button }
 
-See [Quick User Guide](./quick-guide.md) to get familiar with *Songbook*.
+Songbook runs everywhere from a single offline-first app: **Web (PWA)**, **Android**, **Android TV**, and **Linux Desktop**. It ships with an offline song catalog, zero ads, zero tracking, and zero subscriptions (GPL-3.0).
 
-## Features
-Our chief weapons are:
+---
 
-- Highlighting chords
-- [Chords transposition](./transpose.md) (any song to any key)
-- [Auto scrolling while playing](./autoscroll.md)
-- [Custom songs and chords editor](./chords-editor.md)
-- Playlists
-- [Chord diagrams](./chord-diagrams.md) for guitar, ukulele, mandolin and piano
-- [Sharing & Displaying songs on many devices over Internet connection](./song-cast.md)
-- [Several chord notations](./chord-notations.md): English (`Am Bbm Bb B C Dm`), German (`a b B H C d`), Solfege, Dutch, Japanese
-- Recognizing the key of the song
-- Automatic chords detection
-- [Different chord displaying styles](./displaying-styles.md)
-- Custom songs & settings synchronization between many devices, back-ups & restoring all application data
-- Editing synchronized songs in the [Web Editor](./web-editor.md)
-- Sharing songs by link
-- Always-on display while playing
-- Importing & Exporting songs from / to files or Google Drive
-- [Controls](./controls.md) with keyboard arrow keys, D-pad, headset button or external pedal
+## Highlights
 
-Songbook is a tool focused on guitarists, pianists and other musicians,but it also can be used just to view the songs lyrics on mobile devices.
-It has many songs with chords on board and its database can be easily extended with your own songs.
+- **Play & perform cleanly** -- Highlighted inline, above-lyrics, or right-aligned chords with [5 display styles](./displaying-styles.md), [6 chord notations](./chord-notations.md), fullscreen mode, and wake lock.
+- **[Transpose & Capo](./transpose.md)** -- Shift any song to any key, see the detected musical key (`C / Am`), set a Capo reminder, and save preferences per song.
+- **[Autoscroll](./autoscroll.md)** -- Smooth hands-free scrolling with fine-grained speed control (`0.01` steps), eye-focus line, per-song speed memory, and hardware key / pedal controls.
+- **[Chord Diagrams & Detector](./chord-diagrams.md)** -- Interactive diagrams with multiple voicings and tap-to-play guitar audio for **Guitar**, **Ukulele**, **Mandolin**, and **Piano**, plus a reverse chord detector.
+- **[Chromatic Tuner](./chromatic-tuner.md)** -- Real-time microphone pitch graph with cent offset and notation-aware note names.
+- **[SongCast](./song-cast.md)** -- Share your live song, transposition, and scroll position with friends over WebSockets.
+- **[My Songs & Editor](./chords-editor.md)** -- Organize personal songs in folders, convert tabs with one tap, use AI Composer prompts, import `.txt` / `.pdf` / `.zip`, and sync automatically via [Google Drive Cloud Backup](./cloud-sync.md).
+- **[Share Songs & Playlists](./sharing-by-link.md)** -- Share songs and setlists by link without storing private songs on Songbook servers.
 
-## Demo
-[![Songbook Demo](https://img.youtube.com/vi/VMsKZNkbl3A/0.jpg)](https://www.youtube.com/watch?v=VMsKZNkbl3A)
+---
 
-Example application screenshots:
+## Screenshots
 
-| [![](./assets/screenshots-mobile-en/01.png)](./assets/screenshots-mobile-en/01.png) | [![](./assets/screenshots-mobile-en/02.png)](./assets/screenshots-mobile-en/02.png) |
-|---|---|
-| [![](./assets/screenshots-mobile-en/03.png)](./assets/screenshots-mobile-en/03.png) | [![](./assets/screenshots-mobile-en/04.png)](./assets/screenshots-mobile-en/04.png) |
-| [![](./assets/screenshots-mobile-en/05.png)](./assets/screenshots-mobile-en/05.png) | [![](./assets/screenshots-mobile-en/06.png)](./assets/screenshots-mobile-en/06.png) |
-| [![](./assets/screenshots-mobile-en/07.png)](./assets/screenshots-mobile-en/07.png) | [![](./assets/screenshots-mobile-en/08.png)](./assets/screenshots-mobile-en/08.png) |
+<div class="sb-screenshot-grid" markdown>
 
-## Available on Google Play
+<figure markdown>
+[![Song Preview](./assets/screenshots/song-preview.png)](./assets/screenshots/song-preview.png)
+<figcaption>Song preview with chords</figcaption>
+</figure>
 
-*Songbook* is available on [Google Play](https://play.google.com/store/apps/details?id=igrek.songbook) for free.
-Please give it a ⭐️⭐️⭐️⭐️⭐️ star.
+<figure markdown>
+[![Transpose & Capo](./assets/screenshots/transpose.png)](./assets/screenshots/transpose.png)
+<figcaption>Transpose & Capo panel</figcaption>
+</figure>
 
-It is available on **phones**, **tablets** and **TV** devices with **Android**.
+<figure markdown>
+[![Chord Diagrams](./assets/screenshots/chord-diagrams.png)](./assets/screenshots/chord-diagrams.png)
+<figcaption>Chord diagrams with audio</figcaption>
+</figure>
+
+<figure markdown>
+[![Chromatic Tuner](./assets/screenshots/tuner.png)](./assets/screenshots/tuner.png)
+<figcaption>Real-time Chromatic Tuner</figcaption>
+</figure>
+
+</div>
+
+[![Songbook Desktop View](./assets/screenshots/song-preview-desktop.png){ .sb-desktop-shot }](./assets/screenshots/song-preview-desktop.png)
+
+---
+
+## Get Songbook
+
+- **Web App / PWA**: Open [songbook.igrek.dev/app/](https://songbook.igrek.dev/app/) in any browser and install it to your home screen or desktop for offline use.
+- **Android**: Available as a 100% FOSS build (F-Droid compliant, zero Google Play Services required).
+- **Source Code**: [github.com/igrek51/songbook](https://github.com/igrek51/songbook) by **Ireneusz Szulc** ([github.com/igrek51](https://github.com/igrek51)).

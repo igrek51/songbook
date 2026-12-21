@@ -187,35 +187,54 @@ class AdminSongHistoryEntry {
 
 @immutable
 class AdminFeedbackThreadSummary {
-  const AdminFeedbackThreadSummary({
+  AdminFeedbackThreadSummary({
     required this.id,
     required this.accountId,
     required this.status,
     this.subject,
+    this.category,
     this.lastMessageAt,
     this.unreadCount = 0,
     this.lastMessagePreview = '',
-  });
+    Map<String, Object?> metadata = const {},
+  }) : metadata = Map<String, Object?>.unmodifiable(metadata);
 
   final String id;
   final String accountId;
   final String? subject;
+  final String? category;
   final String status;
   final DateTime? lastMessageAt;
   final int unreadCount;
   final String lastMessagePreview;
+  final Map<String, Object?> metadata;
 
   bool get isClosed => status.toLowerCase() == 'closed';
 
+  String? get appVersion {
+    final v = metadata['app_version']?.toString().trim();
+    return (v == null || v.isEmpty) ? null : v;
+  }
+
+  String? get platform {
+    final p = metadata['platform']?.toString().trim();
+    return (p == null || p.isEmpty) ? null : p;
+  }
+
   factory AdminFeedbackThreadSummary.fromJson(Map<String, Object?> json) {
+    final rawMeta = json['metadata'];
     return AdminFeedbackThreadSummary(
       id: (json['id'] as String?) ?? '',
       accountId: (json['account_id'] as String?) ?? '',
       subject: json['subject'] as String?,
+      category: json['category'] as String?,
       status: (json['status'] as String?) ?? 'open',
       lastMessageAt: _parseDate(json['last_message_at']),
       unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
       lastMessagePreview: (json['last_message_preview'] as String?) ?? '',
+      metadata: rawMeta is Map
+          ? rawMeta.map((k, v) => MapEntry(k.toString(), v))
+          : const {},
     );
   }
 }
@@ -230,8 +249,10 @@ class AdminFeedbackThread {
     this.category,
     this.createdAt,
     this.updatedAt,
+    Map<String, Object?> metadata = const {},
     List<FeedbackMessage> messages = const [],
-  }) : messages = List<FeedbackMessage>.unmodifiable(messages);
+  }) : metadata = Map<String, Object?>.unmodifiable(metadata),
+       messages = List<FeedbackMessage>.unmodifiable(messages);
 
   final String id;
   final String accountId;
@@ -240,12 +261,24 @@ class AdminFeedbackThread {
   final String status;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final Map<String, Object?> metadata;
   final List<FeedbackMessage> messages;
 
   bool get isClosed => status.toLowerCase() == 'closed';
 
+  String? get appVersion {
+    final v = metadata['app_version']?.toString().trim();
+    return (v == null || v.isEmpty) ? null : v;
+  }
+
+  String? get platform {
+    final p = metadata['platform']?.toString().trim();
+    return (p == null || p.isEmpty) ? null : p;
+  }
+
   factory AdminFeedbackThread.fromJson(Map<String, Object?> json) {
     final rawMessages = (json['messages'] as List<Object?>?) ?? const [];
+    final rawMeta = json['metadata'];
     return AdminFeedbackThread(
       id: (json['id'] as String?) ?? '',
       accountId: (json['account_id'] as String?) ?? '',
@@ -254,6 +287,9 @@ class AdminFeedbackThread {
       status: (json['status'] as String?) ?? 'open',
       createdAt: _parseDate(json['created_at']),
       updatedAt: _parseDate(json['updated_at']),
+      metadata: rawMeta is Map
+          ? rawMeta.map((k, v) => MapEntry(k.toString(), v))
+          : const {},
       messages: [
         for (final m in rawMessages)
           if (m is Map)

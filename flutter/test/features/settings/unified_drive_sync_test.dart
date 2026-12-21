@@ -511,5 +511,396 @@ void main() {
         expect(merged.tweaks.single.capo, 5);
       },
     );
+
+    test(
+      'first sync merges additive local & cloud data, preserves both conflict directions in versionHistory, unions untimestamped playlists, and re-uploads merged backup',
+      () async {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final userStore = DriftUserDataStore(db);
+        final kv = InMemorySecureKvStore();
+        await kv.write('songbook.drive.access_token', 'tok');
+        await kv.write(
+          'songbook.drive.expires_at_ms',
+          '${DateTime.now().millisecondsSinceEpoch + 3600000}',
+        );
+
+        // Local unsynced device already has local-only song, playlist, fav, tweak,
+        // plus one newer edit and one older edit on shared song IDs.
+        await userStore.upsertCustomSong(
+          CustomSong(
+            id: 'song-local-only',
+            title: 'Local Original',
+            content: '[G]Written offline before first sync',
+            updateTimeMs: 1700000010000,
+          ),
+        );
+        await userStore.upsertCustomSong(
+          CustomSong(
+            id: 'song-local-wins',
+            title: 'Shared Song (Local Newer)',
+            content: '[C]Local newer lyrics',
+            updateTimeMs: 1700000020000,
+          ),
+        );
+        await userStore.upsertCustomSong(
+          CustomSong(
+            id: 'song-remote-wins',
+            title: 'Shared Song (Local Older)',
+            content: '[Am]Local older lyrics',
+            updateTimeMs: 1700000005000,
+          ),
+        );
+        await userStore.upsertPlaylist(
+          Playlist(
+            id: 'pl-local-only',
+            name: 'Local Set',
+            songs: const [SongRef(songId: 'song-local-only', isCustom: true)],
+          ),
+        );
+        await userStore.upsertPlaylist(
+          Playlist(
+            id: 'pl-legacy-same-id',
+            name: 'Campfire',
+            songs: const [
+              SongRef(songId: 'pub-1', isCustom: false),
+              SongRef(songId: 'pub-2', isCustom: false),
+            ],
+          ),
+        );
+        await userStore.setFavourite(
+          const SongRef(songId: 'pub-fav-local', isCustom: false),
+          isFavourite: true,
+        );
+        await userStore.upsertTweak(
+          const SongTweak(
+            songRef: SongRef(songId: 'pub-tweak-local', isCustom: false),
+            transposition: -2,
+          ),
+        );
+
+        // Cloud already has a backup from another device.
+        final initialCloud = UserDataSnapshot(
+          customSongs: [
+            CustomSong(
+              id: 'song-cloud-only',
+              title: 'Cloud Original',
+              content: '[D]Added on other device',
+              updateTimeMs: 1700000011000,
+            ),
+            CustomSong(
+              id: 'song-local-wins',
+              title: 'Shared Song (Cloud Older)',
+              content: '[C]Cloud older lyrics',
+              updateTimeMs: 1700000009000,
+            ),
+            CustomSong(
+              id: 'song-remote-wins',
+              title: 'Shared Song (Cloud Newer)',
+              content: '[Am]Cloud newer lyrics',
+              updateTimeMs: 1700000025000,
+            ),
+          ],
+          playlists: [
+            Playlist(
+              id: 'pl-cloud-only',
+              name: 'Cloud Set',
+              songs: const [SongRef(songId: 'song-cloud-only', isCustom: true)],
+            ),
+            Playlist(
+              id: 'pl-legacy-same-id',
+              name: 'Campfire',
+              songs: const [
+                SongRef(songId: 'pub-2', isCustom: false),
+                SongRef(songId: 'pub-3', isCustom: false),
+              ],
+            ),
+          ],
+          favourites: const [
+            SongRef(songId: 'pub-fav-cloud', isCustom: false),
+          ],
+          tweaks: const [
+            SongTweak(
+              songRef: SongRef(songId: 'pub-tweak-cloud', isCustom: false),
+              capo: 3,
+            ),
+          ],
+        );
+
+        var cloudJson = jsonEncode(initialCloud.toJson());
+        var cloudMd5 = 'md5-v1';
+        var uploadCount = 0;
+
+        final driveDio = Dio();
+        driveDio.httpClientAdapter = _MockAdapter((opts) async {
+          if (opts.path.contains('/upload/drive/v3/files/backup-file-1') &&
+              opts.method == 'PATCH') {
+            uploadCount++;
+            cloudJson = opts.data as String;
+            cloudMd5 = 'md5-v${uploadCount + 1}';
+            return (
+              200,
+              {
+                'id': 'backup-file-1',
+                'name': kDriveBackupFilename,
+                'mimeType': 'application/json',
+                'md5Checksum': cloudMd5,
+              },
+            );
+          }
+          if (opts.path.contains('/drive/v3/files/backup-file-1') &&
+              opts.queryParameters['alt'] == 'media') {
+            return (200, cloudJson);
+          }
+          if (opts.path.contains('/drive/v3/files/backup-file-1')) {
+            return (
+              200,
+              {
+                'id': 'backup-file-1',
+                'name': kDriveBackupFilename,
+                'mimeType': 'application/json',
+                'md5Checksum': cloudMd5,
+                'trashed': false,
+              },
+            );
+          }
+          if (opts.path.contains('/drive/v3/files') && opts.method == 'GET') {
+            return (
+              200,
+              {
+                'files': [
+                  {
+                    'id': 'backup-file-1',
+                    'name': kDriveBackupFilename,
+                    'mimeType': 'application/json',
+                    'md5Checksum': cloudMd5,
+                    'trashed': false,
+                  },
+                ],
+              },
+            );
+          }
+          return (404, {'error': 'unexpected ${opts.method} ${opts.path}'});
+        });
+
+        final backupService = PortableBackupService(
+          userDataStore: userStore,
+          catalogStore: DriftCatalogStore(db),
+          identityService: DeviceIdentityService(kv),
+        );
+        final driveClient = DriveBackupClient(
+          kv: kv,
+          dio: driveDio,
+          clientId: 'cid',
+        );
+        addTearDown(driveClient.dispose);
+
+        // First sync: pulls cloud, merges both sides, and pushes merged result.
+        final first = await driveClient.syncWithDriveNow(
+          backupService: backupService,
+        );
+        expect(first.pulled, isTrue);
+        expect(first.pushed, isTrue);
+        expect(first.upToDate, isFalse);
+        expect(uploadCount, 1);
+
+        final localAfter = await userStore.exportSnapshot();
+        final songsById = {for (final s in localAfter.customSongs) s.id: s};
+        expect(songsById.keys, {
+          'song-local-only',
+          'song-cloud-only',
+          'song-local-wins',
+          'song-remote-wins',
+        });
+
+        // Both conflict directions preserve the losing edit in versionHistory!
+        expect(songsById['song-local-wins']!.title, 'Shared Song (Local Newer)');
+        expect(
+          songsById['song-local-wins']!.versionHistory.map((h) => h.title),
+          contains('Shared Song (Cloud Older)'),
+        );
+        expect(
+          songsById['song-remote-wins']!.title,
+          'Shared Song (Cloud Newer)',
+        );
+        expect(
+          songsById['song-remote-wins']!.versionHistory.map((h) => h.title),
+          contains('Shared Song (Local Older)'),
+        );
+
+        // Additive playlists, favorites, tweaks, and untimestamped playlist union.
+        final plById = {for (final p in localAfter.playlists) p.id: p};
+        expect(plById.keys, {
+          'pl-local-only',
+          'pl-cloud-only',
+          'pl-legacy-same-id',
+        });
+        expect(
+          plById['pl-legacy-same-id']!.songs.map((s) => s.songId).toList(),
+          ['pub-1', 'pub-2', 'pub-3'],
+        );
+        expect(
+          localAfter.favourites.map((f) => f.songId).toSet(),
+          {'pub-fav-local', 'pub-fav-cloud'},
+        );
+        expect(
+          localAfter.tweaks.map((t) => t.songRef.songId).toSet(),
+          {'pub-tweak-local', 'pub-tweak-cloud'},
+        );
+
+        // Cloud JSON received the full merged collection too.
+        final uploadedSnap = UserDataSnapshot.fromJson(
+          (jsonDecode(cloudJson) as Map).map((k, v) => MapEntry(k.toString(), v)),
+        );
+        expect(
+          uploadedSnap.customSongs.map((s) => s.id).toSet(),
+          songsById.keys,
+        );
+
+        // Immediate second sync is a clean no-op (no redundant upload).
+        final second = await driveClient.syncWithDriveNow(
+          backupService: backupService,
+        );
+        expect(second.upToDate, isTrue);
+        expect(second.pulled, isFalse);
+        expect(second.pushed, isFalse);
+        expect(uploadCount, 1);
+      },
+    );
+
+    test(
+      'concurrent first-sync creation merges newly appeared remote backup before uploading',
+      () async {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final userStore = DriftUserDataStore(db);
+        final kv = InMemorySecureKvStore();
+        await kv.write('songbook.drive.access_token', 'tok');
+        await kv.write(
+          'songbook.drive.expires_at_ms',
+          '${DateTime.now().millisecondsSinceEpoch + 3600000}',
+        );
+
+        await userStore.upsertCustomSong(
+          CustomSong(
+            id: 'device-b-song',
+            title: 'Device B Song',
+            content: '[G]From B',
+            updateTimeMs: 1700000002000,
+          ),
+        );
+
+        final deviceASnap = UserDataSnapshot(
+          customSongs: [
+            CustomSong(
+              id: 'device-a-song',
+              title: 'Device A Song',
+              content: '[C]From A',
+              updateTimeMs: 1700000001000,
+            ),
+          ],
+        );
+        var cloudJson = jsonEncode(deviceASnap.toJson());
+        var searchCalls = 0;
+
+        final driveDio = Dio();
+        driveDio.httpClientAdapter = _MockAdapter((opts) async {
+          if (opts.path.contains('/upload/drive/v3/files/backup-race') &&
+              opts.method == 'PATCH') {
+            cloudJson = opts.data as String;
+            return (
+              200,
+              {
+                'id': 'backup-race',
+                'name': kDriveBackupFilename,
+                'mimeType': 'application/json',
+                'md5Checksum': 'md5-race-merged',
+              },
+            );
+          }
+          if (opts.path.contains('/drive/v3/files/backup-race') &&
+              opts.queryParameters['alt'] == 'media') {
+            return (200, cloudJson);
+          }
+          if (opts.path.contains('/drive/v3/files/backup-race')) {
+            return (
+              200,
+              {
+                'id': 'backup-race',
+                'name': kDriveBackupFilename,
+                'mimeType': 'application/json',
+                'md5Checksum': 'md5-race-a',
+                'trashed': false,
+              },
+            );
+          }
+          if (opts.path.contains('/drive/v3/files') && opts.method == 'GET') {
+            final q = (opts.queryParameters['q'] ?? '').toString();
+            if (q.contains('vnd.google-apps.folder')) {
+              return (
+                200,
+                {
+                  'files': [
+                    {'id': 'folder-1', 'name': kDriveFolderName},
+                  ],
+                },
+              );
+            }
+            searchCalls++;
+            // First two searches (tag + folder fallback) see no file yet;
+            // pre-upload re-check sees Device A's freshly created backup!
+            if (searchCalls <= 2) {
+              return (200, {'files': <Object?>[]});
+            }
+            return (
+              200,
+              {
+                'files': [
+                  {
+                    'id': 'backup-race',
+                    'name': kDriveBackupFilename,
+                    'mimeType': 'application/json',
+                    'md5Checksum': 'md5-race-a',
+                    'trashed': false,
+                  },
+                ],
+              },
+            );
+          }
+          return (404, {'error': 'unexpected ${opts.method} ${opts.path}'});
+        });
+
+        final backupService = PortableBackupService(
+          userDataStore: userStore,
+          catalogStore: DriftCatalogStore(db),
+          identityService: DeviceIdentityService(kv),
+        );
+        final driveClient = DriveBackupClient(
+          kv: kv,
+          dio: driveDio,
+          clientId: 'cid',
+        );
+        addTearDown(driveClient.dispose);
+
+        final res = await driveClient.syncWithDriveNow(
+          backupService: backupService,
+        );
+        expect(res.pulled, isTrue);
+        expect(res.pushed, isTrue);
+
+        final mergedLocal = await userStore.getCustomSongs();
+        expect(
+          mergedLocal.map((s) => s.id).toSet(),
+          {'device-a-song', 'device-b-song'},
+        );
+        final uploaded = UserDataSnapshot.fromJson(
+          (jsonDecode(cloudJson) as Map).map((k, v) => MapEntry(k.toString(), v)),
+        );
+        expect(
+          uploaded.customSongs.map((s) => s.id).toSet(),
+          {'device-a-song', 'device-b-song'},
+        );
+      },
+    );
   });
 }

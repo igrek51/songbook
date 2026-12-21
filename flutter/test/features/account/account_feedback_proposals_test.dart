@@ -18,6 +18,7 @@ import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/account/account_models.dart';
 import 'package:songbook/features/account/account_service.dart';
+import 'package:songbook/platform/client_info.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
 class _NoopSeedLoader extends CatalogSeedLoader {
@@ -97,9 +98,84 @@ void main() {
     });
   });
 
+  group('detectFeedbackPlatform', () {
+    test('detects native Android, iOS, and desktop platforms', () {
+      expect(
+        detectFeedbackPlatform(
+          isWeb: false,
+          targetPlatform: TargetPlatform.android,
+        ),
+        'Android',
+      );
+      expect(
+        detectFeedbackPlatform(
+          isWeb: false,
+          targetPlatform: TargetPlatform.iOS,
+        ),
+        'iOS',
+      );
+      expect(
+        detectFeedbackPlatform(
+          isWeb: false,
+          targetPlatform: TargetPlatform.linux,
+        ),
+        'Linux',
+      );
+    });
+
+    test('detects web desktop, web Android, and web iOS (including iPadOS)', () {
+      expect(
+        detectFeedbackPlatform(
+          isWeb: true,
+          targetPlatform: TargetPlatform.linux,
+          userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0',
+          maxTouchPoints: 0,
+        ),
+        'web desktop',
+      );
+      expect(
+        detectFeedbackPlatform(
+          isWeb: true,
+          targetPlatform: TargetPlatform.android,
+          userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36',
+          maxTouchPoints: 5,
+        ),
+        'web Android',
+      );
+      expect(
+        detectFeedbackPlatform(
+          isWeb: true,
+          targetPlatform: TargetPlatform.iOS,
+          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+          maxTouchPoints: 5,
+        ),
+        'web iOS',
+      );
+      expect(
+        detectFeedbackPlatform(
+          isWeb: true,
+          targetPlatform: TargetPlatform.macOS,
+          userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15',
+          maxTouchPoints: 5,
+        ),
+        'web iOS',
+      );
+      expect(
+        detectFeedbackPlatform(
+          isWeb: true,
+          targetPlatform: TargetPlatform.macOS,
+          userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15',
+          maxTouchPoints: 0,
+        ),
+        'web desktop',
+      );
+    });
+  });
+
   group('AccountService (/accounts, /feedback, /proposals)', () {
     test('parses account, feedback threads, replies, and proposals', () async {
       final calls = <String>[];
+      Map<String, Object?>? capturedFeedbackPayload;
       final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
       dio.httpClientAdapter = _MockJsonAdapter((opts) async {
         calls.add('${opts.method} ${opts.path}');
@@ -113,11 +189,14 @@ void main() {
           });
         }
         if (opts.path == '/feedback/threads' && opts.method == 'POST') {
+          capturedFeedbackPayload = Map<String, Object?>.from(
+            opts.data as Map,
+          );
           return (201, {
             'thread': {
               'id': 'th-1',
-              'subject': 'Song request',
-              'category': 'missing_song',
+              'subject': 'Bug report',
+              'category': 'bug',
               'status': 'open',
               'unread_count': 0,
               'messages': [
@@ -125,7 +204,7 @@ void main() {
                   'id': 'm-1',
                   'author_type': 'user',
                   'author_name': 'Guitarist',
-                  'body': 'Please add Blackbird',
+                  'body': 'Chords clipped on mobile',
                 },
               ],
             },
@@ -153,12 +232,17 @@ void main() {
       expect(profile.unreadFeedbackCount, 1);
 
       final thread = await service.createFeedbackThread(
-        subject: 'Song request',
-        message: 'Please add Blackbird',
-        category: 'missing_song',
+        subject: 'Bug report',
+        message: 'Chords clipped on mobile',
+        category: 'bug',
       );
       expect(thread.id, 'th-1');
-      expect(thread.messages.single.body, 'Please add Blackbird');
+      expect(thread.messages.single.body, 'Chords clipped on mobile');
+      final sentMeta = capturedFeedbackPayload?['metadata'] as Map?;
+      expect(sentMeta, isNotNull);
+      expect(sentMeta!['app_version'], kAppVersion);
+      expect(sentMeta['platform'], isA<String>());
+      expect((sentMeta['platform'] as String).isNotEmpty, isTrue);
 
       final updated = await service.markFeedbackThreadRead('th-1');
       expect(updated, 1);

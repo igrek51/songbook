@@ -460,11 +460,15 @@ class LibraryController extends Notifier<LibraryState> {
     final syncState = await userStore.getCrossTrackSyncState();
     final updatedDelFavs = Map<String, int>.of(syncState.deletedFavourites);
     final updatedFavTs = Map<String, int>.of(syncState.favouriteUpdatedAtMs);
+    final prevDel = updatedDelFavs[refItem.storageKey] ?? 0;
+    final prevAdd = updatedFavTs[refItem.storageKey] ?? 0;
+    final prevMax = prevDel > prevAdd ? prevDel : prevAdd;
+    final monotonicMs = nowMs > prevMax ? nowMs : prevMax + 1;
     if (isNowFav) {
       updatedDelFavs.remove(refItem.storageKey);
-      updatedFavTs[refItem.storageKey] = nowMs;
+      updatedFavTs[refItem.storageKey] = monotonicMs;
     } else {
-      updatedDelFavs[refItem.storageKey] = nowMs;
+      updatedDelFavs[refItem.storageKey] = monotonicMs;
     }
     await userStore.saveCrossTrackSyncState(
       syncState.copyWith(
@@ -481,8 +485,10 @@ class LibraryController extends Notifier<LibraryState> {
     final userStore = ref.read(userDataStoreProvider);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final syncState = await userStore.getCrossTrackSyncState();
+    final prevTs = syncState.tweakUpdatedAtMs[refItem.storageKey] ?? 0;
+    final nextTs = nowMs > prevTs ? nowMs : prevTs + 1;
     final updatedTweakTs = Map<String, int>.of(syncState.tweakUpdatedAtMs)
-      ..[refItem.storageKey] = nowMs;
+      ..[refItem.storageKey] = nextTs;
     await userStore.saveCrossTrackSyncState(
       syncState.copyWith(tweakUpdatedAtMs: updatedTweakTs),
     );
@@ -520,8 +526,12 @@ class LibraryController extends Notifier<LibraryState> {
     final userStore = ref.read(userDataStoreProvider);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final syncState = await userStore.getCrossTrackSyncState();
+    final prevTs = syncState.playlistUpdatedAtMs[playlistId] ?? 0;
+    final prevDel = syncState.deletedPlaylists[playlistId] ?? 0;
+    final prevMax = prevTs > prevDel ? prevTs : prevDel;
+    final nextTs = nowMs > prevMax ? nowMs : prevMax + 1;
     final updatedPlTs = Map<String, int>.of(syncState.playlistUpdatedAtMs)
-      ..[playlistId] = nowMs;
+      ..[playlistId] = nextTs;
     final updatedDelPl = Map<String, int>.of(syncState.deletedPlaylists)
       ..remove(playlistId);
     await userStore.saveCrossTrackSyncState(
@@ -693,12 +703,17 @@ class LibraryController extends Notifier<LibraryState> {
       nextVersionNumber += 1;
     }
 
+    final nextUpdateMs =
+        existing != null && nowMs <= existing.updateTimeMs
+        ? existing.updateTimeMs + 1
+        : nowMs;
+
     final toSave = song.copyWith(
       id: song.id.isEmpty ? _uuid.v4().replaceAll('-', '') : song.id,
       createTimeMs:
           existing?.createTimeMs ??
           (song.createTimeMs > 0 ? song.createTimeMs : nowMs),
-      updateTimeMs: nowMs,
+      updateTimeMs: nextUpdateMs,
       versionNumber: nextVersionNumber,
       versionHistory: nextHistory,
     );

@@ -1,30 +1,24 @@
-# Third Party Libraries
+# Open-Source Stack
 
-Here's the list of third-party libraries and tools used by *Songbook*:
+Songbook v2 is built as a single, 100% Free & Open-Source (GPL-3.0) cross-platform Flutter application with **zero ads, zero tracking, zero Firebase/Crashlytics, and zero proprietary Google Play Services SDKs** (F-Droid compliant).
 
-- [AdMob SDK](https://developers.google.com/admob/android/quick-start)
-- [Android SDK](https://github.com/AndroidSDKSources)
-- [Apache Commons Codec](https://github.com/apache/commons-codec)
-- [Firebase Crashlytics](https://firebase.google.com/docs/crashlytics)
-- [Google Drive API](https://developers.google.com/drive/api)
-- [Google Play Billing](https://developer.android.com/google/play/billing)
-- [Google Play Services](https://developers.google.com/android/guides/setup)
-- [Gradle](https://github.com/gradle/gradle)
-- [Guava](https://github.com/google/guava)
-- [Jackson](https://github.com/FasterXML/jackson)
-- [Java](https://github.com/openjdk/jdk)
-- [Jetpack Compose](https://github.com/android/compose-samples)
-- [JWTDecode](https://github.com/auth0/JWTDecode.Android)
-- [Kotlin](https://github.com/JetBrains/kotlin)
-- [Material Design icons](https://github.com/google/material-design-icons)
-- [Material for MkDocs](https://github.com/squidfunk/mkdocs-material)
-- [MkDocs](https://github.com/mkdocs/mkdocs)
-- [OkHttp](https://github.com/square/okhttp)
-- [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android)
-- [Protobuf](https://github.com/protocolbuffers/protobuf/)
-- [Python](https://github.com/python/cpython)
-- [RxAndroid](https://github.com/ReactiveX/RxAndroid)
-- [RxKotlin](https://github.com/ReactiveX/RxKotlin)
-- [SQLite](https://github.com/sqlite/sqlite)
+## Application Stack (Flutter)
 
-See [Copyright Notices](./copyright-notices.md).
+- [Flutter](https://flutter.dev/) & [Dart](https://dart.dev/) -- single codebase targeting Web (PWA), Android, Android TV, and Linux Desktop
+- [Riverpod](https://riverpod.dev/) -- reactive state management
+- [go_router](https://pub.dev/packages/go_router) -- declarative routing & deep linking
+- [Drift](https://drift.simonbinder.eu/) & [SQLite](https://www.sqlite.org/) -- offline-first local storage (native SQLite on Android/Linux, WASM + IndexedDB on Web)
+- [Dio](https://pub.dev/packages/dio) -- HTTP API client
+- [web_socket_channel](https://pub.dev/packages/web_socket_channel) -- SongCast real-time WebSockets
+- [archive](https://pub.dev/packages/archive) -- gzip seed decompression, ZIP export/import, and legacy `.bak` migration
+- [crypto](https://pub.dev/packages/crypto) & [encrypt](https://pub.dev/packages/encrypt) -- deterministic hashing, PKCE OAuth, and legacy `.bak` decryption
+- [Google Drive REST API](https://developers.google.com/drive/api) -- user-owned cloud backup via pure OAuth 2.0 PKCE (no Play Services SDK)
+- **Bundled FOSS Fonts**: Roboto, Roboto Mono, Noto Serif (Apache-2.0 / OFL)
+- **Material Design Icons** (Apache-2.0)
+
+## Documentation & Tooling
+
+- [MkDocs](https://www.mkdocs.org/) & [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/)
+- [Python](https://www.python.org/) & [FastAPI](https://fastapi.tiangolo.com/) / [Django](https://www.djangoproject.com/) (backend catalog & SongCast API)
+
+See [Licenses & Notices](./copyright-notices.md).

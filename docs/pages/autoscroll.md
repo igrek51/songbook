@@ -1,28 +1,29 @@
 # Autoscroll
-![](./assets/screenshots-mobile-en/03.png){ width="50%" }
 
-Click **Autoscroll** icon on top action bar to show autoscroll panel.
-Starting autoscroll causes the lyrics to be scrolled automatically by the timer.
+Play hands-free from start to finish with smooth automatic scrolling and speed controls.
 
-There is an moving **eye-focus zone** prompting where to look when playing.
-The progress of Autoscroll is indicated by the eye-focus zone (highlighted moving bar on the right).
+[![Autoscroll panel](./assets/screenshots/autoscroll.png){ .sb-phone-shot }](./assets/screenshots/autoscroll.png)
 
-To apply the **initial delay**, the autoscroll waits until the eye-focus zone enters the middle of the screen.
-Then, it starts scrolling the song until the end of song is reached.
-Also, there is a count-down timer displayed before scrolling at the beginning of the song.
+## Starting & Controlling Autoscroll
 
-You can interrupt the **initial delay** (initial countdown) by scrolling down manually.
-Then the scroll will be started immediately.
-On the other hand, if you scroll up manually while in countdown,
-the initial delay will be increased to give you more time.
+- Tap the **Autoscroll** icon on the Song Preview toolbar to open the docked panel, then tap **Start**.
+- **Double-tap** anywhere on the song lyrics to toggle Autoscroll on or off without opening the panel.
+- Tap the lyrics area while the panel is visible to dismiss the panel -- active scrolling continues uninterrupted.
 
-If the scrolling is too fast or too slow,
-you can adjust the **scroll speed** in settings or in autoscroll panel.
-However, it gets adjusted automatically, if you scroll up or down manually,
-while the autoscrolling is on.
-Then, it causes autoscroll speed to be **auto-adjusted** accordingly (speed up or slow down),
-so it learns your style.
+## Speed & Fine Tuning
 
-!!! tip
-    Double click on screen to toggle autoscrolling.
-    Clicking once again will turn it off.
+- Drag the **speed slider** or tap **`-`** / **`+`** to adjust speed in fine **`0.01`** steps.
+- Toggle **Save speed per song** in the Autoscroll panel to remember a custom pace for that individual song.
+- While Autoscroll is active, manual scrolling up or down can automatically adjust the speed to match your playing tempo (configurable in **Settings > Controls**).
+
+## Eye-Focus Zone & Initial Delay
+
+At the start of a song, Autoscroll applies an initial delay while the **eye-focus guide** moves down into your reading zone:
+
+- Scroll down manually to skip the initial delay and begin scrolling immediately.
+- Scroll up manually during the countdown to add more preparation time.
+
+You can customize the default speed, initial delay, eye-focus line visibility, and auto-advance to the next playlist song in **Settings > Controls**.
+
+!!! tip "Hands-free pedals & volume keys"
+    You can also control scroll speed with **volume buttons**, **keyboard arrow keys**, a **headset button**, or an **external Bluetooth/wired pedal**. See [Controls & Shortcuts](./controls.md).

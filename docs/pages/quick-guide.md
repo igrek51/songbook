@@ -1,187 +1,75 @@
-# Quick User Guide
-Here are some tips and features of *Songbook* which you may not know about.
+# Quick Guide
 
-## Song Selection
-You can choose a song from the **Artists** view,
-**Top songs**, **Latest songs** list or **Search** panel.
+A short tour of Songbook's layout and everyday workflows.
 
-**Search** panel without any phrase shows the list of **all** songs in alphabetical order.
+## 1. Navigation
 
-!!! tip
-    You can search a song by **title**, **artist** or even by a **fragment of the lyrics**.
-    Search by any word, uppercase / lowercase doesn't matter.
+Songbook uses five bottom tabs on phones (or a left navigation rail on tablets and desktop):
 
-## Song Preview
-[![](./assets/screenshots-mobile-en/01.png){ width="250" }](./assets/screenshots-mobile-en/01.png)
-[![](./assets/screenshots-mobile-en/06.png){ width="250" }](./assets/screenshots-mobile-en/06.png)
+| Tab | What it does |
+|---|---|
+| **Top** | Most popular songs from the catalog. Use the filter icon in the top bar to pick song languages. |
+| **Search** | Instant search across **official songs**, **artists**, and your own **My Songs** -- by title, artist, or lyrics. |
+| **My Songs** | Your personal songs organized in folders, with multi-select ZIP export and Google Drive sync. |
+| **Playlists** | Custom setlists plus your pinned automatic **Favorites** playlist at the top. |
+| **History** | Recently opened songs and artists (automatically deduplicated so the latest visit stays at the top). |
 
-*Songbook* displays the **lyrics** of the song with highlighted **chords**.
-On a song preview it keeps the display always on.
+Open the **side drawer** for **Latest**, **Artists**, **Random**, **My Proposals**, **SongCast**, **Chord Diagrams**, **Chromatic Tuner**, **Settings**, and **Feedback**.
 
-!!! tip
-    Pinch with two fingers to change the font size.
+<div class="sb-screenshot-grid" markdown>
 
-You can customize the [**Chords Displaying Style**](./displaying-styles.md) in a song.
-In **Settings**, choose one of the options how to present the chords:
+<figure markdown>
+[![Top Songs](./assets/screenshots/top-songs.png)](./assets/screenshots/top-songs.png)
+<figcaption>Top Songs</figcaption>
+</figure>
 
-- **Chords inline**, among the words
-- **Chords above lyrics**, in a separate line
-- **Chords aligned to right**, at the end of line
-- **Lyrics only**, chords hidden
-- **Chords only**, lyrics hidden
+<figure markdown>
+[![Search](./assets/screenshots/search.png)](./assets/screenshots/search.png)
+<figcaption>Search by title, artist, or lyrics</figcaption>
+</figure>
 
-In **Settings**, you can also pick your favourite [**Chord Notation**](./chord-notations.md):
+<figure markdown>
+[![Playlists](./assets/screenshots/playlists.png)](./assets/screenshots/playlists.png)
+<figcaption>Playlists & pinned Favorites</figcaption>
+</figure>
 
-- **English (B, F#)**: `Am Bb B C C# Dm Eb`,
-- **German (H, F#)**: `a B H C C# d Eb`,
-- **German (H, Fis)**: `a B H C Cis d Es`,
-- **Dutch (B, Fis)**: `Am Bes B C Cis Dm Es`,
-- **Solfege (Do-Re)**: `Lam Sib Si Do Do# Rem Mib`,
-- **Japanese**: `Im Hen-ro Ro Ha Ei-ha Nim Hen-ho`
+</div>
 
-Default **chord notation** had already been set automatically depending on your **system language**
-(due to some chord notations are used in particular countries).
+---
 
-Find out more about [Chord Notations](./chord-notations.md).
+## 2. Reading & Playing a Song
 
-## Transposing
-[![](./assets/screenshots-mobile-en/02.png){ width="250" }](./assets/screenshots-mobile-en/02.png)
+Tap any song to open **Song Preview**. While a song is open, Songbook keeps the screen awake automatically.
 
-You can transpose the chords of any song to **any key**.
-Click transposing icon 
-![](./assets/res-drawable/transpose.png){ style="background: #1564C0; height: 1.5em; vertical-align: top;" }
-on top action bar to show the transposing panel.
+- **Pinch** with two fingers to resize the font on the fly.
+- **Tap any chord** to hear it strummed on acoustic guitar and inspect its fingering diagram (both behaviors can be toggled in **Settings > Chords**).
+- **Tap the song title or artist** in the top bar to open Song Info (with clickable artist links and update date).
+- **Double-tap** the lyrics area to start or pause Autoscroll.
+- **Tap the lyrics area** while the Transpose or Autoscroll panel is open to dismiss the panel cleanly (active autoscrolling keeps running).
 
-- Click `-5`, `-1`, `+1`, `+5` buttons to transpose by particular number of **semitones**.
-- Click `0` button to restore the original key.
+Use the **top toolbar** below the header for 1-tap access to **Transpose**, **Autoscroll**, **Chord Diagrams**, **Quick Settings**, **Manage Playlists**, or **Fullscreen**. You can customize which shortcuts appear (or hide the bar by unselecting all) in **Settings > Display > Preview top bar shortcuts**.
 
-!!! tip "Did you know?"
-    *Songbook* **automatically** recognizes **the key** of the song based on the chords it is composed of
-    and displays it in the *Transposing* panel.
-    Detected **Major key** is shown in conjunction with its **minor key** counterpart, eg. `C / Am`.
+[![Quick Settings](./assets/screenshots/quick-settings.png){ .sb-phone-shot }](./assets/screenshots/quick-settings.png)
 
-## Autoscroll
-[![](./assets/screenshots-mobile-en/03.png){ width="250" }](./assets/screenshots-mobile-en/03.png)
+---
 
-Click **Autoscroll** icon
-![](./assets/res-drawable/scroll1.png){ style="background: #1564C0; height: 1.5em; vertical-align: top;" }
-on top action bar to show autoscroll panel.
-Starting autoscroll causes the lyrics to be scrolled automatically by the timer.
+## 3. Customize Look & Chords
 
-There is an moving **eye-focus zone** prompting where to look when playing.
-The progress of Autoscroll is indicated by the eye-focus zone (highlighted moving bar on the right).
+Open **Quick Settings** right from Song Preview, or visit **Settings** for full control:
 
-To apply the **initial delay**, the autoscroll waits until the eye-focus zone enters the middle of the screen.
-Then, it starts scrolling the song until the end of song is reached.
-Also, there is a count-down timer displayed before scrolling at the beginning of the song.
+- **Themes**: *Dark Side of the Moon* (Dark), *Whiter Shade of Pale* (Light), System, plus **Pure Black (AMOLED)**.
+- **[Displaying Styles](./displaying-styles.md)**: Chords above lyrics, inline, aligned right, chords only, or lyrics only.
+- **[Chord Notations](./chord-notations.md)**: English (`B, F#`), German (`H, F#` / `H, Fis`), Dutch (`B, Fis`), Solfege (`Do-Re`), or Japanese.
+- **Language filter**: Remembered across Top, Search, and Catalog settings.
 
-You can interrupt the **initial delay** (initial countdown) by scrolling down manually.
-Then the scroll will be started immediately.
-On the other hand, if you scroll up manually while in countdown,
-the initial delay will be increased to give you more time.
+[![Settings on Desktop](./assets/screenshots/settings-desktop.png){ .sb-desktop-shot }](./assets/screenshots/settings-desktop.png)
 
-If the scrolling is too fast or too slow,
-you can adjust the **scroll speed** in the **Settings** or in autoscroll panel.
-However, it gets adjusted automatically, if you scroll up or down manually,
-while the autoscrolling is on.
-Then, it causes autoscroll speed to be **auto-adjusted** accordingly (speed up or slow down),
-so it learns your style.
+---
 
-!!! tip
-    Double click on screen to toggle autoscrolling.
-    Clicking once again will turn it off.
+## 4. Keep Your Songs Everywhere
 
-## Chord Diagrams
-[![](./assets/screenshots-mobile-en/07.png){ width="250" }](./assets/screenshots-mobile-en/07.png)
-[![](./assets/screenshots-mobile-en/05.png){ width="250" }](./assets/screenshots-mobile-en/05.png)
+1. Write or import personal songs in **[My Songs](./chords-editor.md)**.
+2. Connect **Google Drive** in **Settings > Sync & Data > Cloud Backup** to automatically sync custom songs, playlists, favorites, and per-song transposition/scroll tweaks across Android, Web, and Desktop.
+3. Prefer offline backups? Export a portable JSON backup, export songs as a `.zip` archive, or configure automatic **Local folder backup** (Android SAF / Linux).
 
-*Songbook* can prompt you with the chord diagram graphics,
-if you don't know how to play a particular chord on your instrument.
-
-Pick your instrument in the **Settings**:
-
-- **Guitar**,
-- **Ukulele**,
-- **Mandolin**,
-- **Piano**.
-
-Click the diagrams button
-![](./assets/res-drawable/grid.png){ style="background: #1564C0; height: 1.5em; vertical-align: top;" }
-in the context of a song to get the list of all unique chords occurring in a song.
-Alternatively you can choose the option **Chord Diagrams** from the main menu to search the chord by name.
-
-## Custom Songs
-[![](./assets/screenshots-mobile-en/04.png){ width="250" }](./assets/screenshots-mobile-en/04.png)
-
-You can view your custom songs by clicking **My songs** in the main menu.
-To add a new one, click the :material-plus: icon in the main navigation menu.
-
-Add your lyrics as a simple text with chords in **square brackets**.
-Find out more about [Chord Format Specification](./chord-format.md).
-
-There are many useful tools in [**Local Chords Editor**](./chords-editor.md),
-which make the editing easier.
-
-You can also edit your songs on any other device by starting **Synchronize Session** in a [Web Editor](./web-editor.md).
-
-!!! tip
-    You can load your own song from a **local file** on your device
-    or any **cloud drive** supported by your device (like **Google Drive**).
-    Import from either **Text file** (`.txt`), **PDF document** (`.pdf`) or **Google Docs** document.
-
-!!! tip "Desktop Editor: Web Editor method"
-    You can **synchronize** your songs with a **Web Editor** to modify them in any browser, for instance on your desktop computer.
-    Then synchronize them back to see the changes on your local device.
-    Click *3-dots* icon on *My Songs* and pick *Synchronize with Web Editor*.
-    This will start a temporary session for **24 hours**, which you can access by opening the link on any device.
-    If changes were made in both places (locally and remotely), there might be a conflict to be resolved.
-
-!!! tip "Desktop Editor: Drive method"
-    If you prefer to edit your songs on a desktop computer in a **TXT** file,
-    you can upload it to **Google Drive** and then you can import it from the *Songbook* on your mobile device.
-
-## Contributing
-*Songbook* allows you to **publish** your own songs and **share** them with others.
-
-Find out more about [Contributing](./contributing.md).
-
-## Controls
-You can control *Songbook* with:
-
-- Touch screen
-- Volume buttons
-- D-Pad remote control
-- Keyboard's arrow keys
-- Headset button
-- External pedal plugged with mini jack cable
-
-Find out more about [Controls](./controls.md).
-
-## Song Cast
-**Song Cast** is a *Songbook*'s protocol to display songs on many devices.
-Create a room so that your friends could join it.
-Once the presenter chooses a song, it will be broadcasted and displayed on all devices connected to a room.
-
-## Sharing by Link
-You can share your own songs by link.
-Choose **Share** option and you'll get your song compressed in the URL,
-which you can share to anyone having the *Songbook* app.
-
-## Playlists
-You can collect any songs in a **Playlists** (setlists).
-For instance, you can keep your songs in the playlists called
-"Training", "Fingerstyle", "Campfire", "Concert", "Improvisation", etc.
-
-## Miscellaneous
-
-!!! tip
-    You can use **Random song** option to open a shuffled song from **all songs**,
-    from **favourites** or from a current **playlist**.
-
-!!! tip
-    Use **Save Backup** option in **Settings** from time to time to 
-    keep your application data safe and to synchronize data between many devices.
-
-!!! tip
-    There's a lot of optional, customizable features in *Songbook*.
-    Walk through the **Settings** to discover them.
+See [Cloud Backup & Sync](./cloud-sync.md) for details.

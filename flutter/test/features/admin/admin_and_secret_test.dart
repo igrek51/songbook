@@ -117,6 +117,30 @@ void main() {
 
       expect(paths, contains('POST /admin/feedback/th-9/messages'));
       expect(paths, contains('POST /admin/feedback/th-9/close'));
+
+      final summary = AdminFeedbackThreadSummary.fromJson({
+        'id': 'th-9',
+        'account_id': 'acc-1',
+        'subject': 'Audio glitch',
+        'category': 'bug',
+        'status': 'open',
+        'metadata': {'app_version': '2.0.0', 'platform': 'web Android'},
+      });
+      expect(summary.category, 'bug');
+      expect(summary.appVersion, '2.0.0');
+      expect(summary.platform, 'web Android');
+
+      final detail = AdminFeedbackThread.fromJson({
+        'id': 'th-9',
+        'account_id': 'acc-1',
+        'subject': 'Audio glitch',
+        'category': 'bug',
+        'status': 'open',
+        'metadata': {'app_version': '2.0.0', 'platform': 'Android'},
+        'messages': const <Object?>[],
+      });
+      expect(detail.appVersion, '2.0.0');
+      expect(detail.platform, 'Android');
     });
   });
 

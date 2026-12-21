@@ -209,7 +209,9 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
       ),
       GoRoute(
         path: AppRoutes.settings,
-        builder: (context, state) => const SettingsScreen(),
+        builder: (context, state) => SettingsScreen(
+          initialCategory: state.uri.queryParameters['category'],
+        ),
       ),
       GoRoute(
         path: AppRoutes.admin,

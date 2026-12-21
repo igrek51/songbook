@@ -1,36 +1,42 @@
-# Controls
+# Controls & Shortcuts
 
-Songbook is mostly focused on a touch screen controls.
-However, it can also be controlled by D-Pad remote controls (on Android TV)
-or keyboard's arrow keys.
+Songbook works comfortably with touch screens, keyboards, volume keys, headsets, Bluetooth pedals, and Android TV remotes.
 
-Control methods available in Songbook:
+## Touch Gestures (Song Preview)
 
-- Touch screen
-- Volume buttons
-- D-Pad remote control
-- Keyboard's arrow keys
-- Headset button
-- External pedal plugged with mini jack cable
+- **Pinch** with two fingers to adjust font size.
+- **Double-tap** lyrics to start or pause Autoscroll.
+- **Tap a chord** to hear it strummed on guitar and open its diagram (both configurable in **Settings > Chords**).
+- **Tap the song title or artist** in the app bar to open Song Info.
+- **Tap lyrics** while the Transpose or Autoscroll panel is docked to hide the panel without stopping Autoscroll.
 
-## Volume buttons
-In settings, you can enable feature "Volume buttons control scroll speed",
-if you want to use Up / Down volume buttons to increase or decrease scroll speed respectively.
+## Keyboard Shortcuts (Web, Desktop & Hardware Keyboards)
 
-## Headset button / External pedal
-You can plug in the **headset** (headphones with microphone and a **button**)
-or a pedal (external device for musicians).
+Press **`?`** anywhere in Songbook (or open **Settings > About > Keyboard shortcuts**) to see the interactive shortcut list.
 
-In settings, define the Media button action (what should happen after pressing it).
+| Key | Action |
+|---|---|
+| `Space` | Toggle Autoscroll |
+| `Up` / `Down` | Scroll lyrics up or down |
+| `Left` / `Right` | Previous / next song when playing from a playlist |
+| `+` / `-` | Increase or decrease transposition |
+| `F` | Toggle Fullscreen mode |
+| `Esc` | Close open panel / exit Fullscreen |
+| `?` | Show keyboard shortcuts help |
 
-## D-Pad / Arrow keys
-You can use Directional keys on a remote control or arrow keys to navigate between the available buttons.
+## Volume Buttons (Android)
 
-On a song preview, **Up** and **Down** keys will scroll the song if available.
-**Left** and **Right** keys will switch to previous or next song from a current playlist, 
-if a song was opened from a playlist context.
+Enable **Volume buttons control scroll** in **Settings > Controls** to use hardware Volume Up / Volume Down buttons to scroll or adjust Autoscroll speed while playing.
 
-## On a song preview
-Pinch with two fingers to change the font size.
+## Headset Button & External Pedals
 
-Double click on screen to toggle autoscrolling. Clicking once again will turn it off.
+Connect a wired headset button or external page-turner pedal and configure its action in **Settings > Controls > Media button action**:
+
+- **Scroll & next song**
+- **Scroll down**
+- **Next song**
+- **Do nothing**
+
+## Android TV / D-Pad
+
+Use directional keys to navigate lists and toolbar controls. In Song Preview, **Up/Down** scrolls the song and **Left/Right** steps through the active playlist.

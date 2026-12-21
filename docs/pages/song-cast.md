@@ -1,12 +1,22 @@
-# Song Cast
+# SongCast (Live Jam)
 
-**Song Cast** is a *Songbook*'s protocol to display songs on many devices.
-Create a room so that your friends could join it.
-Once the presenter chooses a song, it will be broadcasted and displayed on all devices connected to a room.
+Play together with friends in real time. **SongCast** broadcasts the active song, transposition, and scroll position from one **Presenter** to any number of **Spectators** over WebSockets -- across phones, tablets, browsers, and desktop.
 
-**Song Cast** shares and displays songs on many devices over Internet connection.
+[![SongCast](./assets/screenshots/song-cast.png){ .sb-phone-shot }](./assets/screenshots/song-cast.png)
 
-Share the code with others so they can join this room as *Spectators*.
-As a presenter you can control the song's scroll on all devices by either sharing scroll position or enabling **Slides mode**
-(click **Song Cast** icon in a song preview).
-**Slides mode** presents only selected lines of the song and animates them on Spectator's device.
+## Starting a Room (Presenter)
+
+1. Open **SongCast** from the side drawer (under **Tools**).
+2. Set your room display name (or tap the refresh button to roll a fun random name).
+3. Tap **Start presenting** to create a 6-digit room code and shareable link (`https://songbook.igrek.dev/c/<code>`).
+4. Open any song or playlist -- your current song, transposition, and scroll position sync to everyone in the room.
+
+## Joining a Room (Spectator)
+
+1. Open **SongCast** and enter the 6-digit room code (or open the Presenter's room link directly).
+2. Follow along automatically while keeping your own preferred **font size**, **chord display style**, **chord notation**, and **instrument diagrams**.
+3. Spectators can choose whether to follow the Presenter's transposition key or play in their own key.
+
+## Presenter Controls on Song Preview
+
+While presenting, a compact **SongCast** docked bar is available right on Song Preview to share live scroll updates or switch to **Slides mode** (highlighting and broadcasting selected lyric lines cleanly).

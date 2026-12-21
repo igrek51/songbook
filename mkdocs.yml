@@ -1,9 +1,12 @@
 site_name: Songbook Manual
-repo_name: igrek51/android-songbook
-repo_url: https://github.com/igrek51/android-songbook
-site_author: igrek51
+site_description: Free, open-source song lyrics viewer with chords, transposition, autoscroll, chord diagrams, chromatic tuner, and SongCast for Web, Android, and Desktop.
+site_url: https://igrek51.github.io/android-songbook/
+site_author: Ireneusz Szulc
+repo_name: igrek51/songbook
+repo_url: https://github.com/igrek51/songbook
 docs_dir: docs/pages
 edit_uri: ''
+
 theme:
   name: material
   icon:
@@ -11,60 +14,81 @@ theme:
     logo: material/music-note
   favicon: assets/favicon.png
   palette:
-    - scheme: default
-      primary: indigo
-      accent: blue
-      toggle:
-        icon: material/toggle-switch-off-outline
-        name: Switch to dark mode
     - scheme: slate
-      primary: black
+      primary: blue
       accent: light blue
       toggle:
-        icon: material/toggle-switch
+        icon: material/weather-sunny
         name: Switch to light mode
+    - scheme: default
+      primary: blue
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
   font:
     text: Roboto
     code: Roboto Mono
   features:
+    - navigation.instant
+    - navigation.sections
     - navigation.expand
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+extra_css:
+  - assets/extra.css
+
 markdown_extensions:
   - admonition
+  - pymdownx.details
   - pymdownx.highlight:
       use_pygments: true
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
   - pymdownx.emoji:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - attr_list
+  - md_in_html
   - toc:
       permalink: true
+
 plugins:
   - search
+
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/igrek51/android-songbook
+      link: https://github.com/igrek51/songbook
       name: Songbook on GitHub
+    - icon: material/web
+      link: https://songbook.igrek.dev/app/
+      name: Open Songbook Web App
 
 nav:
-  - About: index.md
-  - Quick User Guide: quick-guide.md
-  - Features:
-    - Transpose: transpose.md
+  - Home: index.md
+  - Quick Guide: quick-guide.md
+  - Playing Songs:
+    - Transpose & Capo: transpose.md
     - Autoscroll: autoscroll.md
-    - Chord diagrams: chord-diagrams.md
     - Displaying Styles: displaying-styles.md
     - Chord Notations: chord-notations.md
-    - Controls: controls.md
-    - Song Cast: song-cast.md
-  - Custom Songs:
-    - Chord Format Specification: chord-format.md
-    - Local Chords Editor: chords-editor.md
-    - Web Editor: web-editor.md
+    - Controls & Shortcuts: controls.md
+  - Tools:
+    - Chord Diagrams & Detector: chord-diagrams.md
+    - Chromatic Tuner: chromatic-tuner.md
+    - SongCast (Live Jam): song-cast.md
+  - Library & Sync:
+    - My Songs & Editor: chords-editor.md
+    - Chord Format Guide: chord-format.md
+    - Cloud Backup & Sync: cloud-sync.md
+    - Sharing Songs & Playlists: sharing-by-link.md
     - Contributing: contributing.md
-    - Sharing by Link: sharing-by-link.md
-  - Development:
-    - Third Party Libraries: develop/tech-stack.md
-    - Copyright Notices: develop/copyright-notices.md
-  - Changelog: CHANGELOG.md
+  - Project:
+    - Changelog: CHANGELOG.md
+    - Open-Source Stack: develop/tech-stack.md
+    - Licenses & Notices: develop/copyright-notices.md

@@ -1,97 +1,27 @@
 # Chord Notations
 
-**Chord Notation** is the note naming convention in music.
+**Chord Notation** controls how note names and minor chords are written across Song Preview, Transpose, Chord Diagrams, and the Chromatic Tuner.
 
-*Songbook* supports several chord notations:
+Change your preferred notation anytime in **Quick Settings** or **Settings > Chords > Chord notation**.
 
--   **English (B, F#)** - 
-    used in most countries.
+## Supported Notations
 
-    Names for the 12 notes:
+| Notation | Common regions | Minor style | 12 chromatic notes |
+|---|---|---|---|
+| **English (B, F#)** | Global default | `Em`, `Am` | `A`, `A#`/`Bb`, `B`, `C`, `C#`/`Db`, `D`, `D#`/`Eb`, `E`, `F`, `F#`/`Gb`, `G`, `G#`/`Ab` |
+| **German (H, F#)** | Poland, Germany, Austria, Czechia, Nordics, Central Europe | lowercase (`e`, `a`) | `A`, `A#`/`B`, `H`, `C`, `C#`/`Db`, `D`, `D#`/`Eb`, `E`, `F`, `F#`/`Gb`, `G`, `G#`/`Ab` |
+| **German (H, Fis)** | German-speaking & Central Europe (`-is`/`-es` style) | lowercase (`e`, `a`) | `A`, `Ais`/`B`, `H`, `C`, `Cis`/`Des`, `D`, `Dis`/`Es`, `E`, `F`, `Fis`/`Ges`, `G`, `Gis`/`As` |
+| **Dutch (B, Fis)** | Netherlands, Indonesia | `Em`, `Am` | `A`, `Ais`/`Bes`, `B`, `C`, `Cis`/`Des`, `D`, `Dis`/`Es`, `E`, `F`, `Fis`/`Ges`, `G`, `Gis`/`As` |
+| **Solfege (Do-Re)** | Italy, France, Spain, Romania, Latin America, Greece | `Mim`, `Lam` | `La`, `La#`/`Sib`, `Si`, `Do`, `Do#`/`Reb`, `Re`, `Re#`/`Mib`, `Mi`, `Fa`, `Fa#`/`Solb`, `Sol`, `Sol#`/`Lab` |
+| **Japanese** | Japan | `Im`, `Nim` | `I`, `Ei-i`/`Hen-ro`, `Ro`, `Ha`, `Ei-ha`/`Hen-ni`, `Ni`, `Ei-ni`/`Hen-ho`, `Ho`, `He`, `Ei-he`/`Hen-to`, `To`, `Ei-to`/`Hen-i` |
 
-    `A`, `A#` or **`Bb`**, **`B`**, `C`, `C#` or `Db`, `D`, `D#` or `Eb`, `E`, `F`, `F#` or `Gb`, `G`, `G#` or `Ab`
+!!! warning "English `B` vs German `B` / `H`"
+    In **English** notation, `B` is one semitone below `C` (`Bb` is two semitones below `C`).
+    In **German** notation, `H` is one semitone below `C`, while `B` is two semitones below `C` (equivalent to English `Bb`), and minor chords use lowercase letters (`e` = `Em`).
+    Make sure your song's source notation matches what you enter in the editor so transposition converts accurately.
 
-    Minor chords are denoted by appending `m` to the main note name (eg. `Em`).
+## Sharps (`#`) vs Flats (`b`)
 
--   **German (H, F#)** - 
-    used in Austria, Czech Republic, Germany, Denmark, Estonia, Finland, Hungary, Norway, Poland, Serbia, Slovakia, Slovenia, Sweden.
+By default, Songbook selects sharps or flats automatically based on the song's detected key (for example, `Bb` in F major rather than `A#`, so each scale letter appears once).
 
-    Names for the 12 notes:
-
-    `A`, `A#` or **`B`**, **`H`**, `C`, `C#` or `Db`, `D`, `D#` or `Eb`, `E`, `F`, `F#` or `Gb`, `G`, `G#` or `Ab`
-
-    Minor chords are denoted by lowercase note name (eg. `e` is *E minor*).
-
--   **German (H, Fis)** -
-    alternative **German** notation with `-is`/`-es` accidentals.
-
-    Names for the 12 notes:
-
-    `A`, `Ais` or **`B`**, **`H`**, `C`, `Cis` or `Des`, `D`, `Dis` or `Es`, `E`, `F`, `Fis` or `Ges`, `G`, `Gis` or `As`
-
-    Minor chords are denoted by lowercase note name.
-
--   **Dutch (B, Fis)** -
-    used in Netherlands, Indonesia.
-
-    Names for the 12 notes:
-
-    `A`, `Ais` or **`Bes`**, **`B`**, `C`, `Cis` or `Des`, `D`, `Dis` or `Es`, `E`, `F`, `Fis` or `Ges`, `G`, `Gis` or `As`
-
-    Minor chords are denoted by appending `m` to the main note name.
-
--   **Solfege (Do-Re)** - 
-    used in Italy, France, Spain, Romania, Russia, Latin America, Greece, Israel, Turkey, Latvia.
-
-    Names for the 12 notes:
-    
-    `La`, `La#` or `Sib`, `Si`, `Do`, `Do#` or `Reb`, `Re`, `Re#` or `Mib`, `Mi`, `Fa`, `Fa#` or `Solb`, `Sol`, `Sol#` or `Lab`
-
-    Minor chords are denoted by appending `m` to the main note name.
-
--   **Japanese** -
-    used in Japan.
-
-    Names for the 12 notes:
-
-    `I`, `Ei-i` or `Hen-ro`, `Ro`, `Ha`, `Ei-ha` or `Hen-ni`, `Ni`, `Ei-ni` or `Hen-ho`, `Ho`, `He`, `Ei-he` or `Hen-to`, `To`, `Ei-to` or `Hen-i`
-
-    Minor chords are denoted by appending `m` to the main note name.
-
-
-You can pick your favourite chord notation in the Settings.
-
-Default chord notation had already been set automatically depending on your system language
-since some chord notations are used only in particular countries.
-
-!!! note
-    Name **`B`** in music can denote completely different notes depending on the chord notation.
-    According to **English** notation `B` is the note being 1 semitone lower than `C`,
-    while according to **German** notation it's the sound that is 2 semitones lower than `C` (so it's English `Bb`).
-    Thus, it's extremely important to specify the appropriate **chord notation** before interpreting chords.
-
-!!! note
-    **German** chord notation changes note names to lowercase in case of a minor chord,
-    eg. `d` (instead of English `Dm`).
-    Songbook takes that into account too.
-
-!!! question "What's the difference between C# or Db?"
-    Basically, it depends on the **key** you're working on.
-    In music, you don't mix **sharps** and **flats** in one song.
-    Also, you avoid using the same note letter (with different **modifiers**) more than once
-    in the same scale in classical theory.
-
-    For instance, **F major** key consists of notes:
-    `F`, `G`, `A`, `Bb` (or `A#`), `C`, `D`, `E`.
-
-    It makes sense to write it with **flats** `F, G, A, Bb, C, D, E`,
-    so each letter occurs only once.
-
-    If you write it with **sharps** `F, G, A, A#, C, D, E`,
-    you end up with `A` occurring twice (in 2 variants) and no `B` at all. It seems to be more wrong.
-
-    Thus, it depends on the **key** context.
-    Sometimes it's better to call it `C#` (eg. in **D major** key)
-    and sometimes it makes more sense to call it `Db` (eg. in **Ab / G# major** key).
-
-    *Songbook* takes that into account when displaying chords, once it detects a **key**.
+If you prefer always seeing sharp note names (`F#`, `C#`, `A#`) regardless of key, enable **Force sharp notes** in **Settings > Chords**.

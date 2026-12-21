@@ -22,7 +22,6 @@ import '../admin/admin_service.dart';
 import '../cast/cast_service.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
-import '../editor/cross_track_sheet.dart';
 import '../editor/drive_songs_sheet.dart';
 import '../preview/chord_diagrams_screen.dart';
 import '../preview/preview_panels.dart';
@@ -51,8 +50,8 @@ enum _SettingsCategory {
     icon: Icons.translate_outlined,
   ),
   backup(
-    title: 'Sync',
-    subtitle: 'Nickname, CrossTrack, JSON & v1 .bak backups, Drive sync',
+    title: 'Sync & Data',
+    subtitle: 'Nickname, Cloud Backup, JSON & v1 .bak backups, folder sync',
     icon: Icons.cloud_sync_outlined,
   ),
   about(
@@ -284,12 +283,24 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.backup,
   ),
   _SearchableSettingEntry(
+    keyId: 'cloud_backup',
+    title: 'Cloud Backup (Google Drive)',
+    titlePl: 'Kopia w chmurze (Dysk Google)',
+    subtitle:
+        'Automatic backup and sync of custom songs, playlists, and favorites',
+    subtitlePl:
+        'Automatyczna kopia i synchronizacja własnych piosenek, playlist i ulubionych',
+    keywords:
+        'cloud backup google drive sync auto automatic songbook folder crosstrack kopia chmura dysk synchronizacja',
+    category: _SettingsCategory.backup,
+  ),
+  _SearchableSettingEntry(
     keyId: 'portable_backup',
     title: 'Portable JSON & v1 .bak backup',
     titlePl: 'Kopia zapasowa JSON i v1 .bak',
     subtitle: 'Export, merge, restore backups, or import Android v1 .bak',
     subtitlePl: 'Eksportuj, łącz, przywracaj kopie lub importuj plik v1 .bak',
-    keywords: 'backup export import restore migration bak json crosstrack drive kopia dysk',
+    keywords: 'backup export import restore migration bak json drive kopia dysk',
     category: _SettingsCategory.backup,
   ),
   _SearchableSettingEntry(
@@ -300,6 +311,15 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     subtitlePl: 'Zapisuj automatyczne kopie zapasowe w wybranym folderze na urządzeniu',
     keywords: 'local folder saf syncthing auto backup directory folder lokalny kopia automatyczna',
     category: _SettingsCategory.backup,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'user_manual',
+    title: 'User Manual (Online Docs)',
+    titlePl: 'Podręcznik użytkownika (Dokumentacja)',
+    subtitle: 'Full Songbook documentation and guides',
+    subtitlePl: 'Pełna dokumentacja i poradniki Songbooka',
+    keywords: 'manual docs documentation guide help handbook podręcznik dokumentacja pomoc',
+    category: _SettingsCategory.about,
   ),
   _SearchableSettingEntry(
     keyId: 'chord_format_guide',
@@ -320,6 +340,24 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.about,
   ),
   _SearchableSettingEntry(
+    keyId: 'author_info',
+    title: 'Author: Ireneusz Szulc',
+    titlePl: 'Autor: Ireneusz Szulc',
+    subtitle: 'GitHub profile (github.com/igrek51)',
+    subtitlePl: 'Profil GitHub (github.com/igrek51)',
+    keywords: 'author autor ireneusz szulc github igrek51 developer creator',
+    category: _SettingsCategory.about,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'source_code',
+    title: 'Source code (GitHub)',
+    titlePl: 'Kod źródłowy (GitHub)',
+    subtitle: 'Songbook project on GitHub (github.com/igrek51/songbook)',
+    subtitlePl: 'Projekt Songbook na GitHub (github.com/igrek51/songbook)',
+    keywords: 'source code github repo repository songbook open source foss gpl kod źródłowy',
+    category: _SettingsCategory.about,
+  ),
+  _SearchableSettingEntry(
     keyId: 'admin_secret',
     title: 'Admin login & secret commands',
     titlePl: 'Logowanie admina i tajne komendy',
@@ -332,7 +370,9 @@ const List<_SearchableSettingEntry> _searchableEntries = [
 
 /// Searchable 6-category hierarchical Settings home screen.
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.initialCategory});
+
+  final String? initialCategory;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -344,6 +384,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   _SettingsCategory _selectedCategory = _SettingsCategory.display;
   String? _highlightKey;
   int _highlightNonce = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final requested = widget.initialCategory?.trim();
+    if (requested != null && requested.isNotEmpty) {
+      for (final cat in _SettingsCategory.values) {
+        if (cat.name == requested) {
+          _selectedCategory = cat;
+          break;
+        }
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -416,6 +470,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final isWide = MediaQuery.sizeOf(context).width >= 840;
+    if (!isWide &&
+        widget.initialCategory != null &&
+        widget.initialCategory!.trim().isNotEmpty) {
+      return _SettingsCategoryPage(
+        category: _selectedCategory,
+        highlightKey: _highlightKey,
+      );
+    }
     final trimmed = _query.trim().toLowerCase();
     final matches = trimmed.isEmpty
         ? const <_SearchableSettingEntry>[]
@@ -2250,6 +2312,49 @@ class _BackupAccountSettingsBodyState
     }
   }
 
+  Future<void> _openSongbookDriveFolder() async {
+    final s = AppStrings.of(context);
+    final driveClient = ref.read(driveBackupClientProvider);
+    final bridge = ref.read(platformBridgeProvider);
+    setState(() => _busy = true);
+    try {
+      final folderId = await driveClient.findOrCreateSongbookFolder();
+      final url = 'https://drive.google.com/drive/folders/$folderId';
+      final opened = await bridge.openExternalUrl(url);
+      if (!opened) {
+        await Clipboard.setData(ClipboardData(text: url));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                s.t(
+                  'Songbook/ folder link copied to clipboard.',
+                  'Skopiowano link do folderu Songbook/ do schowka.',
+                ),
+              ),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        final msg = _formatSettingsError(s, e);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'Could not open Songbook/ folder: $msg',
+                'Nie udało się otworzyć folderu Songbook/: $msg',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _confirmDisconnectDrive(DriveBackupClient driveClient) async {
     final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
@@ -2574,166 +2679,193 @@ class _BackupAccountSettingsBodyState
         ),
         if (driveClient.isConfigured) ...[
           const Divider(),
-          _SectionLabel(
-            s.t('Google Drive (Songbook/ folder)', 'Dysk Google (folder Songbook/)'),
-          ),
-          if (!_driveSignedIn) ...[
-            ListTile(
-              leading: const Icon(Icons.add_to_drive),
-              title: Text(s.t('Sign in with Google', 'Zaloguj przez Google')),
-              subtitle: Text(
-                s.t(
-                  'Store backups directly in your visible Songbook/ Drive folder',
-                  'Zapisuj kopie bezpośrednio w widocznym folderze Songbook/ na Dysku Google',
-                ),
-              ),
-              trailing: FilledButton(
-                onPressed: (_busy || _awaitingExternalSignIn)
-                    ? null
-                    : _signInWithGoogleDrive,
-                child: Text(s.t('Sign in', 'Zaloguj')),
-              ),
-            ),
-            if (_awaitingExternalSignIn)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Card(
-                  key: const ValueKey<String>('drive_waiting_card'),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                s.t(
-                                  'Waiting for Google sign-in in browser...',
-                                  'Oczekiwanie na logowanie Google w przeglądarce...',
-                                ),
-                                style: Theme.of(context).textTheme.bodyMedium,
-                              ),
-                            ),
-                          ],
+          wrap(
+            'cloud_backup',
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          s.t('Cloud Backup', 'Kopia w chmurze'),
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(color: colorScheme.primary),
                         ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            TextButton(
-                              onPressed: _cancelPendingDriveSignIn,
-                              child: Text(s.cancelLabel),
-                            ),
-                            TextButton(
-                              onPressed: _pasteDriveSignInCodeManually,
-                              child: Text(
-                                s.t(
-                                  'Enter code manually',
-                                  'Wpisz kod ręcznie',
-                                ),
-                              ),
-                            ),
-                          ],
+                      ),
+                      if (_driveSignedIn)
+                        TextButton.icon(
+                          key: const ValueKey<String>('open_drive_folder_btn'),
+                          onPressed: _busy ? null : _openSongbookDriveFolder,
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.open_in_new, size: 16),
+                          label: Text(
+                            s.t('Open Songbook/', 'Otwórz Songbook/'),
+                          ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
-              ),
-          ] else ...[
-            SwitchListTile(
-              title: Text(
-                s.t(
-                  'Automatic Google Drive sync & backup',
-                  'Automatyczna synchronizacja z Dyskiem Google',
-                ),
-              ),
-              subtitle: Text(
-                s.t(
-                  'Auto-syncs custom songs, playlists, and favorites after edits · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
-                  'Automatycznie synchronizuje własne piosenki, playlisty i ulubione po zmianach · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
-                ),
-              ),
-              value: settings.syncBackupAutomatically,
-              onChanged: (v) => unawaited(
-                ref
-                    .read(libraryControllerProvider.notifier)
-                    .updateSettings(
-                      settings.copyWith(syncBackupAutomatically: v),
+                if (!_driveSignedIn) ...[
+                  ListTile(
+                    leading: const Icon(Icons.add_to_drive),
+                    title: Text(
+                      s.t('Sign in with Google', 'Zaloguj przez Google'),
                     ),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.sync),
-              title: Text(
-                s.t(
-                  'Sync with Google Drive now',
-                  'Synchronizuj z Dyskiem Google teraz',
-                ),
-              ),
-              subtitle: Text(
-                s.t(
-                  'Two-way per-song merge with Songbook/songbook-backup-v2.json · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
-                  'Dwukierunkowe łączenie piosenek z Songbook/songbook-backup-v2.json · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
-                ),
-              ),
-              onTap: _busy ? null : _backupToDrive,
-            ),
-            ListTile(
-              leading: const Icon(Icons.cloud_download_outlined),
-              title: Text(
-                s.t(
-                  'Restore & merge from Google Drive',
-                  'Przywróć i połącz z Dysku Google',
-                ),
-              ),
-              onTap: _busy ? null : _restoreFromDrive,
-            ),
-            ListTile(
-              leading: const Icon(Icons.edit_document),
-              title: Text(
-                s.t(
-                  'Browse & edit Drive songs',
-                  'Przeglądaj i edytuj piosenki z Dysku',
-                ),
-              ),
-              subtitle: Text(
-                s.t(
-                  'Open .txt / .cho files from Songbook/ and save in-place',
-                  'Otwieraj pliki .txt / .cho z Songbook/ i zapisuj bezpośrednio na Dysku',
-                ),
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => unawaited(showDriveSongsSheet(context, ref)),
-            ),
-            ListTile(
-              leading: const Icon(Icons.logout),
-              title: Text(s.t('Disconnect Google Drive', 'Odłącz Dysk Google')),
-              onTap: () => unawaited(_confirmDisconnectDrive(driveClient)),
-            ),
-          ],
-        ],
-        const Divider(),
-        _SectionLabel(s.t('Cross-Device Editing', 'Edycja między urządzeniami')),
-        ListTile(
-          leading: const Icon(Icons.sync_alt),
-          title: Text(s.t('CrossTrack Sync', 'Synchronizacja CrossTrack')),
-          subtitle: Text(
-            s.t(
-              'Sync custom songs across Android, Web, and Desktop via Google Drive',
-              'Synchronizuj własne piosenki między Androidem, Web i komputerem przez Dysk Google',
+                    subtitle: Text(
+                      s.t(
+                        'Automatically back up and sync custom songs, playlists, and favorites in your Songbook/ Drive folder',
+                        'Automatycznie twórz kopię i synchronizuj własne piosenki, playlisty i ulubione w folderze Songbook/ na Dysku Google',
+                      ),
+                    ),
+                    trailing: FilledButton(
+                      onPressed: (_busy || _awaitingExternalSignIn)
+                          ? null
+                          : _signInWithGoogleDrive,
+                      child: Text(s.t('Sign in', 'Zaloguj')),
+                    ),
+                  ),
+                  if (_awaitingExternalSignIn)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Card(
+                        key: const ValueKey<String>('drive_waiting_card'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      s.t(
+                                        'Waiting for Google sign-in in browser...',
+                                        'Oczekiwanie na logowanie Google w przeglądarce...',
+                                      ),
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodyMedium,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  TextButton(
+                                    onPressed: _cancelPendingDriveSignIn,
+                                    child: Text(s.cancelLabel),
+                                  ),
+                                  TextButton(
+                                    onPressed: _pasteDriveSignInCodeManually,
+                                    child: Text(
+                                      s.t(
+                                        'Enter code manually',
+                                        'Wpisz kod ręcznie',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ] else ...[
+                  SwitchListTile(
+                    key: const ValueKey<String>('cloud_auto_sync_switch'),
+                    title: Text(
+                      s.t(
+                        'Automatic backup & sync',
+                        'Automatyczna kopia i synchronizacja',
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.t(
+                        'Sync custom songs, playlists, and favorites to Google Drive after edits · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                        'Synchronizuj własne piosenki, playlisty i ulubione z Dyskiem Google po zmianach · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                      ),
+                    ),
+                    value: settings.syncBackupAutomatically,
+                    onChanged: (v) => unawaited(
+                      ref
+                          .read(libraryControllerProvider.notifier)
+                          .updateSettings(
+                            settings.copyWith(syncBackupAutomatically: v),
+                          ),
+                    ),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.sync),
+                    title: Text(
+                      s.t(
+                        'Sync with Google Drive now',
+                        'Synchronizuj z Dyskiem Google teraz',
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.t(
+                        'Two-way per-song merge with Songbook/songbook-backup-v2.json · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                        'Dwukierunkowe łączenie piosenek z Songbook/songbook-backup-v2.json · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                      ),
+                    ),
+                    onTap: _busy ? null : _backupToDrive,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.cloud_download_outlined),
+                    title: Text(
+                      s.t(
+                        'Restore & merge from Google Drive',
+                        'Przywróć i połącz z Dysku Google',
+                      ),
+                    ),
+                    onTap: _busy ? null : _restoreFromDrive,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.edit_document),
+                    title: Text(
+                      s.t(
+                        'Browse & edit Drive songs',
+                        'Przeglądaj i edytuj piosenki z Dysku',
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.t(
+                        'Open .txt / .cho files from Songbook/ and save in-place',
+                        'Otwieraj pliki .txt / .cho z Songbook/ i zapisuj bezpośrednio na Dysku',
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => unawaited(showDriveSongsSheet(context, ref)),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.logout),
+                    title: Text(
+                      s.t('Disconnect Google Drive', 'Odłącz Dysk Google'),
+                    ),
+                    onTap: () => unawaited(_confirmDisconnectDrive(driveClient)),
+                  ),
+                ],
+              ],
             ),
           ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => unawaited(showCrossTrackSheet(context, ref)),
-        ),
+        ],
         const Divider(),
         _SectionLabel(s.t('Portable Backups & Migration', 'Kopie zapasowe i migracja')),
         wrap(
@@ -2916,6 +3048,23 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 32),
       children: [
         wrap(
+          'user_manual',
+          ListTile(
+            key: const ValueKey<String>('settings_about_manual_tile'),
+            leading: const Icon(Icons.menu_book_outlined),
+            title: Text(
+              s.t('Songbook Manual', 'Podręcznik Songbooka'),
+            ),
+            subtitle: const Text('https://igrek51.github.io/android-songbook/'),
+            trailing: const Icon(Icons.open_in_new, size: 18),
+            onTap: () => unawaited(
+              ref
+                  .read(platformBridgeProvider)
+                  .openExternalUrl('https://igrek51.github.io/android-songbook/'),
+            ),
+          ),
+        ),
+        wrap(
           'chord_format_guide',
           ListTile(
             leading: const Icon(Icons.school_outlined),
@@ -2967,6 +3116,40 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
             s.t(
               'Catalog v${library.syncState.catalogVersion} · rev ${library.syncState.lastRevision} · ${library.publicSongs.length} song${library.publicSongs.length == 1 ? '' : 's'}',
               'Katalog v${library.syncState.catalogVersion} · rew. ${library.syncState.lastRevision} · ${_formatPolishSongsCount(library.publicSongs.length)}',
+            ),
+          ),
+        ),
+        wrap(
+          'author_info',
+          ListTile(
+            key: const ValueKey<String>('settings_about_author_tile'),
+            leading: const Icon(Icons.person_outline),
+            title: Text(
+              s.t('Author: Ireneusz Szulc', 'Autor: Ireneusz Szulc'),
+            ),
+            subtitle: const Text('https://github.com/igrek51'),
+            trailing: const Icon(Icons.open_in_new, size: 18),
+            onTap: () => unawaited(
+              ref
+                  .read(platformBridgeProvider)
+                  .openExternalUrl('https://github.com/igrek51'),
+            ),
+          ),
+        ),
+        wrap(
+          'source_code',
+          ListTile(
+            key: const ValueKey<String>('settings_about_github_repo_tile'),
+            leading: const Icon(Icons.code),
+            title: Text(
+              s.t('Source code (GitHub)', 'Kod źródłowy (GitHub)'),
+            ),
+            subtitle: const Text('https://github.com/igrek51/songbook'),
+            trailing: const Icon(Icons.open_in_new, size: 18),
+            onTap: () => unawaited(
+              ref
+                  .read(platformBridgeProvider)
+                  .openExternalUrl('https://github.com/igrek51/songbook'),
             ),
           ),
         ),

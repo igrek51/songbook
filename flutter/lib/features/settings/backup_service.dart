@@ -374,44 +374,33 @@ class PortableBackupService {
       } else if (remote != null && local == null) {
         mergedSongs.add(remote);
       } else if (local != null && remote != null) {
-        if (remoteAliveMs > localAliveMs) {
-          final changed =
-              local.content != remote.content ||
-              local.title != remote.title ||
-              (local.artist ?? '').trim() != (remote.artist ?? '').trim();
-          final history = List<CustomSongSnapshot>.of(remote.versionHistory);
-          if (changed) {
-            history.insert(
-              0,
-              CustomSongSnapshot(
-                savedAtMs: local.updateTimeMs,
-                title: local.title,
-                artist: local.artist,
-                content: local.content,
-                chordsNotation: local.chordsNotation,
-                metadata: local.metadata,
-              ),
-            );
-            if (history.length > maxSnapshots) {
-              history.removeRange(maxSnapshots, history.length);
-            }
-          }
-          // Honor the strictly newer song's folder (including explicit null/root).
-          mergedSongs.add(remote.copyWith(versionHistory: history));
-        } else if (localAliveMs > remoteAliveMs) {
-          // Honor the strictly newer local song's folder (including explicit null/root).
-          mergedSongs.add(local);
-        } else {
+        final remoteWins = remoteAliveMs > localAliveMs;
+        final isTie = remoteAliveMs == localAliveMs;
+        final winner = remoteWins ? remote : local;
+        final loser = remoteWins ? local : remote;
+        final contentDiffers =
+            local.content != remote.content ||
+            local.title != remote.title ||
+            (local.artist ?? '').trim() != (remote.artist ?? '').trim();
+
+        final mergedHistory = _mergeSongVersionHistories(
+          winner: winner,
+          loser: loser,
+          snapshotLoser: contentDiffers,
+          maxSnapshots: maxSnapshots,
+        );
+
+        var resolved = winner.copyWith(versionHistory: mergedHistory);
+        if (isTie) {
           final mergedFolder =
               (local.folder != null && local.folder!.trim().isNotEmpty)
               ? local.folder
               : remote.folder;
-          mergedSongs.add(
-            mergedFolder != local.folder
-                ? local.copyWith(folder: mergedFolder)
-                : local,
-          );
+          if (mergedFolder != resolved.folder) {
+            resolved = resolved.copyWith(folder: mergedFolder);
+          }
         }
+        mergedSongs.add(resolved);
       }
     }
     mergedSongs.sort((a, b) => a.id.compareTo(b.id));
@@ -476,7 +465,28 @@ class PortableBackupService {
       } else if (remotePl != null && localPl == null) {
         playlistsById[pid] = remotePl;
       } else if (localPl != null && remotePl != null) {
-        playlistsById[pid] = rTs > lTs ? remotePl : localPl;
+        if (rTs > lTs) {
+          playlistsById[pid] = remotePl;
+        } else if (lTs > rTs) {
+          playlistsById[pid] = localPl;
+        } else {
+          // Equal timestamps (including 0 == 0 on first sync / legacy data):
+          // union songs from both sides so neither device loses songs.
+          final seenSongKeys = <String>{};
+          final unionSongs = <SongRef>[];
+          for (final ref in [...localPl.songs, ...remotePl.songs]) {
+            if (seenSongKeys.add(ref.storageKey)) {
+              unionSongs.add(ref);
+            }
+          }
+          final mergedName = localPl.name.trim().isNotEmpty
+              ? localPl.name
+              : remotePl.name;
+          playlistsById[pid] = localPl.copyWith(
+            name: mergedName,
+            songs: unionSongs,
+          );
+        }
       }
     }
 
@@ -580,6 +590,49 @@ class PortableBackupService {
         customSongFolders: activeFolders.toList()..sort(),
       ),
     );
+  }
+
+  static List<CustomSongSnapshot> _mergeSongVersionHistories({
+    required CustomSong winner,
+    required CustomSong loser,
+    required bool snapshotLoser,
+    required int maxSnapshots,
+  }) {
+    final seen = <String>{};
+    final out = <CustomSongSnapshot>[];
+
+    String snapKey(CustomSongSnapshot snap) =>
+        '${snap.savedAtMs}|${snap.title}|${(snap.artist ?? '').trim()}|${snap.content}';
+
+    void addIfNew(CustomSongSnapshot snap) {
+      if (seen.add(snapKey(snap))) {
+        out.add(snap);
+      }
+    }
+
+    if (snapshotLoser) {
+      addIfNew(
+        CustomSongSnapshot(
+          savedAtMs: loser.updateTimeMs,
+          title: loser.title,
+          artist: loser.artist,
+          content: loser.content,
+          chordsNotation: loser.chordsNotation,
+          metadata: loser.metadata,
+        ),
+      );
+    }
+
+    final combined = <CustomSongSnapshot>[
+      ...winner.versionHistory,
+      ...loser.versionHistory,
+    ]..sort((a, b) => b.savedAtMs.compareTo(a.savedAtMs));
+
+    for (final snap in combined) {
+      addIfNew(snap);
+      if (out.length >= maxSnapshots) break;
+    }
+    return out.length > maxSnapshots ? out.sublist(0, maxSnapshots) : out;
   }
 
   /// Deterministic content digest over syncable library data (excluding
@@ -920,13 +973,51 @@ class DriveBackupClient {
     }
   }
 
-  /// Unified two-way Google Drive sync (Custom Songs + Playlists + Favourites
-  /// + Tweaks + Tombstones) using per-song Last-Write-Wins CRDT resolution.
+  static UserDataSnapshot? _parseRemoteBackupJson(String rawRemote) {
+    final trimmed = rawRemote.trim();
+    if (trimmed.isEmpty) return null;
+    final decoded = jsonDecode(trimmed);
+    if (decoded is! Map) {
+      throw const FormatException(
+        'Remote Google Drive backup is not a valid JSON object.',
+      );
+    }
+    return UserDataSnapshot.fromJson(
+      decoded.map((k, v) => MapEntry(k.toString(), v)),
+    );
+  }
+
+  static bool _hasLocalOnlyMetadataDiff(
+    UserDataSnapshot before,
+    UserDataSnapshot after,
+  ) {
+    if (before.history.length != after.history.length) return true;
+    for (var i = 0; i < before.history.length; i++) {
+      if (before.history[i] != after.history[i]) return true;
+    }
+    final beforeHistById = <String, List<CustomSongSnapshot>>{
+      for (final s in before.customSongs) s.id: s.versionHistory,
+    };
+    for (final s in after.customSongs) {
+      final prev = beforeHistById[s.id];
+      if (prev == null || !listEquals(prev, s.versionHistory)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Unified two-way Google Drive sync (Custom Songs + Playlists + Favorites
+  /// + Tweaks + Tombstones) using per-item Last-Write-Wins CRDT resolution.
   ///
   /// 1. Checks remote metadata (`md5Checksum`) via cached `fileId` or
   ///    `appProperties` (works even if user moved or renamed `Songbook/`).
-  /// 2. Pulls & merges if remote changed (or [forcePull] is true).
-  /// 3. Uploads merged `songbook-backup-v2.json` only if local/merged differs.
+  /// 2. Always pulls & merges on first sync (`lastSyncedMd5 == null`) or when
+  ///    remote changed (or [forcePull] is true), preserving additive local and
+  ///    remote items and snapshotting any conflicting edits in version history.
+  /// 3. Re-checks remote right before uploading (including concurrent first
+  ///    creation) and uploads merged `songbook-backup-v2.json` only if it
+  ///    actually differs from the latest cloud state.
   Future<DriveSyncResult> syncWithDriveNow({
     required PortableBackupService backupService,
     AppSettings? settings,
@@ -934,12 +1025,13 @@ class DriveBackupClient {
     bool forcePull = false,
   }) async {
     await resolveConfiguration();
-    final remoteMeta = await findUnifiedBackupFile();
+    var remoteMeta = await findUnifiedBackupFile();
     final lastSyncedMd5 = await kv.read(_lastSyncedMd5Key);
     final lastSyncedLocalDigest = await kv.read(_lastSyncedLocalDigestKey);
     final remoteChanged =
         remoteMeta != null &&
         (forcePull ||
+            lastSyncedMd5 == null ||
             remoteMeta.md5Checksum == null ||
             remoteMeta.md5Checksum != lastSyncedMd5);
 
@@ -947,16 +1039,11 @@ class DriveBackupClient {
     String? remoteDigest;
     if (remoteMeta != null && remoteChanged) {
       final rawRemote = await readDriveFile(remoteMeta.id);
-      if (rawRemote.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawRemote);
-        if (decoded is Map) {
-          remoteSnapshot = UserDataSnapshot.fromJson(
-            decoded.map((k, v) => MapEntry(k.toString(), v)),
-          );
-          remoteDigest = PortableBackupService.computeSyncContentDigest(
-            remoteSnapshot,
-          );
-        }
+      remoteSnapshot = _parseRemoteBackupJson(rawRemote);
+      if (remoteSnapshot != null) {
+        remoteDigest = PortableBackupService.computeSyncContentDigest(
+          remoteSnapshot,
+        );
       }
     }
 
@@ -973,14 +1060,17 @@ class DriveBackupClient {
       merged = PortableBackupService.mergeSnapshots(localFresh, remoteSnapshot);
       final mergedDigestAfterPull =
           PortableBackupService.computeSyncContentDigest(merged);
-      if (mergedDigestAfterPull != localFreshDigest) {
+      final localChanged =
+          mergedDigestAfterPull != localFreshDigest ||
+          _hasLocalOnlyMetadataDiff(localFresh, merged);
+      if (localChanged) {
         await backupService.userDataStore.importSnapshot(merged, replace: true);
         pulled = true;
       }
     }
 
     var mergedDigest = PortableBackupService.computeSyncContentDigest(merged);
-    final needsPush =
+    var needsPush =
         remoteMeta == null ||
         (remoteDigest != null && mergedDigest != remoteDigest) ||
         (remoteDigest == null && lastSyncedLocalDigest != mergedDigest);
@@ -989,40 +1079,54 @@ class DriveBackupClient {
     String? finalMd5 = remoteMeta?.md5Checksum;
 
     if (needsPush) {
-      // Guard against concurrent upload from another device between pull and push.
-      if (remoteMeta != null && remoteMeta.md5Checksum != null) {
-        final currentMeta = await _withAuthorizedRetry(
-          (token) => _fetchFileMeta(remoteMeta.id, token),
+      // Guard against concurrent first-sync creation or concurrent upload from
+      // another device between our initial read and push.
+      DriveFileEntry? latestMeta;
+      if (remoteMeta == null) {
+        latestMeta = await findUnifiedBackupFile();
+      } else if (remoteMeta.md5Checksum != null) {
+        latestMeta = await _withAuthorizedRetry(
+          (token) => _fetchFileMeta(remoteMeta!.id, token),
         );
-        if (currentMeta != null &&
-            currentMeta.md5Checksum != null &&
-            currentMeta.md5Checksum != remoteMeta.md5Checksum) {
-          final latestRaw = await readDriveFile(currentMeta.id);
-          if (latestRaw.trim().isNotEmpty) {
-            final latestDecoded = jsonDecode(latestRaw);
-            if (latestDecoded is Map) {
-              final latestRemote = UserDataSnapshot.fromJson(
-                latestDecoded.map((k, v) => MapEntry(k.toString(), v)),
-              );
-              final latestLocal =
-                  await backupService.userDataStore.exportSnapshot();
-              merged = PortableBackupService.mergeSnapshots(
-                latestLocal,
-                latestRemote,
-              );
-              await backupService.userDataStore.importSnapshot(
-                merged,
-                replace: true,
-              );
-              pulled = true;
-              mergedDigest = PortableBackupService.computeSyncContentDigest(
-                merged,
-              );
-            }
-          }
-        }
       }
 
+      final remoteAppearedOrChanged =
+          latestMeta != null &&
+          (remoteMeta == null ||
+              (latestMeta.md5Checksum != null &&
+                  latestMeta.md5Checksum != remoteMeta.md5Checksum));
+
+      if (remoteAppearedOrChanged) {
+        remoteMeta = latestMeta;
+        final latestRaw = await readDriveFile(latestMeta.id);
+        final latestRemote = _parseRemoteBackupJson(latestRaw);
+        if (latestRemote != null) {
+          final latestRemoteDigest =
+              PortableBackupService.computeSyncContentDigest(latestRemote);
+          final latestLocal =
+              await backupService.userDataStore.exportSnapshot();
+          final latestLocalDigest =
+              PortableBackupService.computeSyncContentDigest(latestLocal);
+          merged = PortableBackupService.mergeSnapshots(
+            latestLocal,
+            latestRemote,
+          );
+          mergedDigest = PortableBackupService.computeSyncContentDigest(merged);
+          if (mergedDigest != latestLocalDigest ||
+              _hasLocalOnlyMetadataDiff(latestLocal, merged)) {
+            await backupService.userDataStore.importSnapshot(
+              merged,
+              replace: true,
+            );
+            pulled = true;
+          }
+          finalMd5 = latestMeta.md5Checksum;
+          needsPush = mergedDigest != latestRemoteDigest;
+        }
+      }
+    }
+
+    if (needsPush) {
       final exportJson = const JsonEncoder.withIndent('  ').convert({
         ...merged.toJson(),
         'app_version': '2.0.0',

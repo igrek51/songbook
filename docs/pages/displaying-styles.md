@@ -1,51 +1,66 @@
 # Displaying Styles
-Songbook allows to customize the style of displaying chords in a song.
 
-Thanks to indicating precisely the place where the chord is accentuated (right before the word),
-Songbook can interpret that information in different ways when displaying a chord.
-You can choose how you want to display the chords in settings.
+Songbook lets you choose how chords are rendered relative to lyrics -- without ever modifying the song file.
 
-Given the following text file
-```
+Because chords are marked inline right before the accented syllable (see [Chord Format Guide](./chord-format.md)), Songbook can cleanly re-render any song in five styles. Switch styles anytime from **Quick Settings** on Song Preview or **Settings > Display > Chords display style**.
+
+[![Quick Settings display style preview](./assets/screenshots/quick-settings.png){ .sb-phone-shot }](./assets/screenshots/quick-settings.png)
+
+## Available Styles
+
+Given this source snippet:
+
+```text
 Oh can't you [C]see, you belong to [G]me
 How my poor heart [A]aches, with every step you [D]take
 ```
 
-you can choose how to present the chords on a song preview:
+### Chords above lyrics
 
-- **Chords inline (among the words)** (as original text, but chords are bold with a color accent)
-    ```
-    Oh can't you C see, you belong to G me
-    How my poor heart A aches, with every step you D take
-    ```
+Chords appear on a dedicated line right above the syllables they accent:
 
-- **Chords above the lyrics (on a separate line)**
-    ```
-                 C                  G
-    Oh can't you see, you belong to me
-                      A                         D
-    How my poor heart aches, with every step you take
-    ```
+```text
+             C                  G
+Oh can't you see, you belong to me
+                  A                         D
+How my poor heart aches, with every step you take
+```
 
-- **Chords aligned to right (at the end of line)**
-    ```
-    Oh can't you see, you belong to me                       C G
-    How my poor heart aches, with every step you take        A D
-    ```
+### Chords inline
 
-- **Lyrics alone (chords hidden)**
-    ```
-    Oh can't you see, you belong to me
-    How my poor heart aches, with every step you take
-    ```
+Chords stay inline with the words, highlighted in bold accent color:
 
-- **Chords alone (lyrics hidden)**
-    ```
-    C G
-    A D
-    ```
+```text
+Oh can't you C see, you belong to G me
+How my poor heart A aches, with every step you D take
+```
 
-!!! info "Remember"
-    When editing a song, don't put the chords above words, keep them in the same line (among the words).
-    Don't choose for others.
-    Let others pick their favourite displaying style.
+### Chords aligned right
+
+Chords are grouped cleanly on the right side of each line. When a line is too wide for a narrow screen, Songbook wraps the lyrics together with their matching chords so chords never detach onto orphan lines:
+
+```text
+Oh can't you see, you belong to me                       C G
+How my poor heart aches, with every step you take        A D
+```
+
+### Lyrics only
+
+Hides all chords for singers or pure lyric reading:
+
+```text
+Oh can't you see, you belong to me
+How my poor heart aches, with every step you take
+```
+
+### Chords only
+
+Shows only the chord progression line by line:
+
+```text
+C G
+A D
+```
+
+!!! tip "Keep chords inline in source files"
+    When creating or publishing songs, always write chords inline in `[brackets]` rather than placing them on separate lines above lyrics. That way every player can switch between **Chords above**, **Inline**, **Aligned right**, and **Lyrics only** seamlessly.

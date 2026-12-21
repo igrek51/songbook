@@ -919,6 +919,12 @@ class _AuthenticatedAdminViewState
             separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (context, idx) {
               final t = _feedbackThreads[idx];
+              final envParts = <String>[
+                if (t.category != null && t.category!.trim().isNotEmpty)
+                  t.category!.trim(),
+                if (t.platform != null) t.platform!,
+                if (t.appVersion != null) 'v${t.appVersion!}',
+              ];
               return ListTile(
                 leading: Badge(
                   isLabelVisible: t.unreadCount > 0,
@@ -932,10 +938,25 @@ class _AuthenticatedAdminViewState
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: Text(
-                  t.lastMessagePreview,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (envParts.isNotEmpty)
+                      Text(
+                        envParts.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                    Text(
+                      t.lastMessagePreview,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
                 trailing: Text(
                   formatShortDateTime(t.lastMessageAt),
@@ -1089,6 +1110,44 @@ class _AdminFeedbackThreadScreenState
           ? Center(child: Text(_error!))
           : Column(
               children: [
+                if (thread != null &&
+                    (thread.platform != null ||
+                        thread.appVersion != null ||
+                        (thread.category != null &&
+                            thread.category!.trim().isNotEmpty)))
+                  Container(
+                    width: double.infinity,
+                    color: colorScheme.surfaceContainerLow,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        if (thread.category != null &&
+                            thread.category!.trim().isNotEmpty)
+                          Text(
+                            '${s.t('Category', 'Kategoria')}: ${thread.category!.trim()}',
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(color: colorScheme.onSurfaceVariant),
+                          ),
+                        if (thread.platform != null)
+                          Text(
+                            '${s.t('Platform', 'Platforma')}: ${thread.platform!}',
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(color: colorScheme.onSurfaceVariant),
+                          ),
+                        if (thread.appVersion != null)
+                          Text(
+                            '${s.t('Version', 'Wersja')}: ${thread.appVersion!}',
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(color: colorScheme.onSurfaceVariant),
+                          ),
+                      ],
+                    ),
+                  ),
                 Expanded(
                   child: ListView.builder(
                     padding: const EdgeInsets.all(14),

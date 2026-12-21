@@ -188,7 +188,7 @@ class AppStrings {
       'chords' => _t('Chords', 'Chwyty'),
       'autoscroll' => _t('Controls', 'Sterowanie'),
       'catalog' => _t('Catalog', 'Katalog'),
-      'backup' => _t('Sync', 'Synchronizacja'),
+      'backup' => _t('Sync & Data', 'Synchronizacja i dane'),
       'about' => _t('About', 'O aplikacji'),
       _ => id,
     };
@@ -213,8 +213,8 @@ class AppStrings {
         'Filtry języków piosenek, szukanie w tekście, synchronizacja, losowanie',
       ),
       'backup' => _t(
-        'Account nickname, JSON & v1 .bak backup, folder sync, Google Drive',
-        'Nick konta, kopia JSON i v1 .bak, folder lokalny, Dysk Google',
+        'Account nickname, Cloud Backup, JSON & v1 .bak backup, folder sync',
+        'Nick konta, kopia w chmurze, kopia JSON i v1 .bak, folder lokalny',
       ),
       'about' => _t(
         'Chord format guide, keyboard shortcuts, changelog, version, admin',

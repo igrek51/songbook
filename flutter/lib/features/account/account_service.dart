@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_providers.dart';
+import '../../platform/client_info.dart';
 import 'account_models.dart';
 
 /// Client for passwordless Device Accounts (`/api/v2/accounts`),
@@ -149,6 +150,10 @@ class AccountService {
     String category = 'feedback',
     Map<String, Object?>? metadata,
   }) {
+    final mergedMetadata = <String, Object?>{
+      ...buildClientFeedbackMetadata(),
+      ...?metadata,
+    };
     return runApiRequest(() async {
       final response = await _dio.post<Object?>(
         '/feedback/threads',
@@ -156,7 +161,7 @@ class AccountService {
           'subject': subject.trim(),
           'message': message.trim(),
           'category': category,
-          'metadata': ?metadata,
+          'metadata': mergedMetadata,
         },
       );
       final map = _asJsonMap(response.data);

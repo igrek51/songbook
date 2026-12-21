@@ -295,7 +295,7 @@ void main() {
       expect(find.text('Chords'), findsOneWidget);
       expect(find.text('Controls'), findsOneWidget);
       expect(find.text('Catalog'), findsOneWidget);
-      expect(find.text('Sync'), findsOneWidget);
+      expect(find.text('Sync & Data'), findsOneWidget);
       expect(find.text('About'), findsOneWidget);
 
       // Search for AMOLED filters to Pure black entry
@@ -303,14 +303,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Pure black (AMOLED)'), findsOneWidget);
 
-      // Clear search and drill into Sync
+      // Clear search and drill into Sync & Data
       await tester.tap(find.byTooltip('Clear search'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Sync'));
+      await tester.tap(find.text('Sync & Data'));
       await tester.pumpAndSettle();
 
       expect(find.text('Export portable backup (JSON)'), findsOneWidget);
       expect(find.text('Import legacy Android v1 backup (.bak)'), findsOneWidget);
+      // Redundant Cross-Device Editing / CrossTrack Sync loop is removed from Settings.
+      expect(find.text('Cross-Device Editing'), findsNothing);
+      expect(find.text('CrossTrack Sync'), findsNothing);
       // Unconfigured build omits Google Drive section cleanly.
       expect(find.text('Sign in with Google'), findsNothing);
 
@@ -481,8 +484,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Open Sync category -> Device Account -> Display nickname.
-        await tester.tap(find.text('Sync'));
+        // Open Sync & Data category -> Device Account -> Display nickname.
+        await tester.tap(find.text('Sync & Data'));
         await tester.pumpAndSettle();
 
         final nickFinder = find.byKey(
@@ -554,6 +557,18 @@ void main() {
             );
           }
           if (opts.path.contains('/drive/v3/files')) {
+            final q = opts.queryParameters['q']?.toString() ?? '';
+            if (q.contains('vnd.google-apps.folder')) {
+              return (
+                200,
+                {
+                  'files': <Object?>[
+                    {'id': 'songbook-folder-42', 'name': 'Songbook'},
+                  ],
+                },
+                'application/json',
+              );
+            }
             return (200, {'files': <Object?>[]}, 'application/json');
           }
           return (404, {'error': 'not found'}, 'application/json');
@@ -588,9 +603,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Sync'));
+        await tester.tap(find.text('Sync & Data'));
         await tester.pumpAndSettle();
 
+        expect(find.text('Cloud Backup'), findsOneWidget);
+        expect(find.text('Google Drive (Songbook/ folder)'), findsNothing);
+        expect(find.text('Cross-Device Editing'), findsNothing);
+        expect(find.text('CrossTrack Sync'), findsNothing);
         expect(find.text('Sign in with Google'), findsOneWidget);
         expect(find.text('Finish Google Drive sign-in'), findsNothing);
 
@@ -615,10 +634,67 @@ void main() {
         expect(find.text('Finish Google Drive sign-in'), findsNothing);
         expect(find.text('Sign in with Google'), findsNothing);
         expect(
-          find.text('Automatic Google Drive sync & backup'),
+          find.text('Automatic backup & sync'),
           findsOneWidget,
         );
         expect(find.text('Connected to Google Drive.'), findsOneWidget);
+
+        // Tap "Open Songbook/" button next to Cloud Backup -> opens exact Drive folder URL.
+        final openFolderBtn = find.byKey(
+          const ValueKey<String>('open_drive_folder_btn'),
+        );
+        expect(openFolderBtn, findsOneWidget);
+        await tester.tap(openFolderBtn);
+        await tester.pumpAndSettle();
+        expect(
+          fakeBridge.openedUrls,
+          contains('https://drive.google.com/drive/folders/songbook-folder-42'),
+        );
+
+        // Open About category -> verify manual, author & GitHub repo links open externally.
+        await tester.tap(find.text('About'));
+        await tester.pumpAndSettle();
+        final manualTile = find.byKey(
+          const ValueKey<String>('settings_about_manual_tile'),
+        );
+        expect(manualTile, findsOneWidget);
+        expect(find.text('Songbook Manual'), findsOneWidget);
+        expect(
+          find.text('https://igrek51.github.io/android-songbook/'),
+          findsOneWidget,
+        );
+        await tester.tap(manualTile);
+        await tester.pumpAndSettle();
+        expect(
+          fakeBridge.openedUrls,
+          contains('https://igrek51.github.io/android-songbook/'),
+        );
+
+        final authorTile = find.byKey(
+          const ValueKey<String>('settings_about_author_tile'),
+        );
+        expect(authorTile, findsOneWidget);
+        expect(find.text('Author: Ireneusz Szulc'), findsOneWidget);
+        expect(find.text('https://github.com/igrek51'), findsOneWidget);
+        await tester.tap(authorTile);
+        await tester.pumpAndSettle();
+        expect(
+          fakeBridge.openedUrls,
+          contains('https://github.com/igrek51'),
+        );
+
+        final repoTile = find.byKey(
+          const ValueKey<String>('settings_about_github_repo_tile'),
+        );
+        expect(repoTile, findsOneWidget);
+        expect(find.text('Source code (GitHub)'), findsOneWidget);
+        expect(find.text('https://github.com/igrek51/songbook'), findsOneWidget);
+        await tester.tap(repoTile);
+        await tester.pumpAndSettle();
+        expect(
+          fakeBridge.openedUrls,
+          contains('https://github.com/igrek51/songbook'),
+        );
       },
     );
   });
@@ -628,7 +704,14 @@ class _FakeDriveDeepLinkBridge extends NoopPlatformBridge {
   _FakeDriveDeepLinkBridge(this._stream);
 
   final Stream<PlatformEvent> _stream;
+  final List<String> openedUrls = [];
 
   @override
   Stream<PlatformEvent> get events => _stream;
+
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    openedUrls.add(url);
+    return true;
+  }
 }

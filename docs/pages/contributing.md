@@ -1,29 +1,35 @@
 # Contributing
-Songbook allows you to **publish** your own songs and **share** them with others.
 
-## How to publish a song?
-Create a custom song in **My songs** panel.
+Help grow the official Songbook catalog by publishing new songs, improving existing chords, or requesting missing songs.
 
-Click :material-dots-vertical: button and select **Publish** option to send your song.
+## Propose a New Song
 
-Your song will be reviewed against [Chord Format Specification](./chord-format.md)
-so make sure it adheres to the formatting principles.
-If everything's fine, expect your song to appear in the **Latest songs** in the next database update.
+1. Create and format the song in **My Songs** following the [Chord Format Guide](./chord-format.md).
+2. Run **Reformat** and **Validate** in the Song Editor to ensure clean inline `[chord]` syntax.
+3. Open the song's 3-dot menu and select **Propose to catalog**.
+4. Track review status anytime under **My Proposals** in the side drawer.
 
-## Revision of the song
-You can also suggest an improvement of some chords or lyrics,
-if you have noticed some errors in a song.
+## Suggest an Improvement to an Official Song
 
-Do it by clicking :material-dots-vertical: button next to a song,
-choose **Make editable copy**. Revise the errors in a song and publish it.
+Spotted wrong chords or a typo in a catalog song?
 
-## Missing song?
-If you didn't find your favourite song in a database
-or you feel that some song is missing,
-you can use **Missing song** option to request a song
-and propose filling the gaps in the database.
+1. Open the song's 3-dot menu and choose **Make editable copy**.
+2. Fix the chords or lyrics in **My Songs**.
+3. Open the 3-dot menu on your edited copy and select **Propose song improvement**.
 
-!!! note
-    You can also add the missing song on your own to **My songs**.
-    Then use the **Publish** option to fill the gaps in the database.
-    We encourage you to do so.
+## Request a Missing Song
+
+1. Search for the song in the **Search** tab first.
+2. If it is not in the catalog, tap **Request missing song** (or open **My Proposals > My Requests** from the side drawer).
+3. Enter the song **Title** and **Artist** to submit a request.
+
+!!! tip "Add it yourself in seconds"
+    You do not have to wait for a catalog update to play a missing song -- add it to **My Songs** right away (or use the built-in **AI Composer** prompt helper in the Song Editor) and optionally propose it for everyone else!
+
+## Send Feedback or Report a Bug
+
+Open **Feedback** in the side drawer to send anonymous feedback or report an issue (no email required) and read replies directly inside the app.
+
+## Contribute Code
+
+Songbook is 100% Free & Open-Source Software (GPL-3.0). Contributions, translations, and bug reports are welcome at [github.com/igrek51/songbook](https://github.com/igrek51/songbook).

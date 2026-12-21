@@ -5,7 +5,21 @@ All **user-facing**, notable changes will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0] - 2026
+### Added
+- **Cross-platform Flutter v2 rewrite**: One unified offline-first app for **Web (PWA)**, **Android**, **Android TV**, and **Linux Desktop**.
+- **Chromatic Tuner**: Real-time microphone pitch graph (`-50¢` to `+50¢`) across all 12 notes with octave detection, Hz display, and notation-aware note names.
+- **Interactive Chord Detector**: Reverse-lookup chords on interactive Guitar, Ukulele, Mandolin fretboards and a 2-octave Piano keyboard.
+- **Tap-to-Play Chord Audio**: Tap any chord in Song Preview, Editor Preview, or Chord Diagrams to hear it strummed on acoustic guitar.
+- **Per-song Key & Capo Preferences**: Remember both transposition offset and Capo reminder per song directly from the Transpose panel.
+- **Cloud Backup (Google Drive)**: Automatic two-way LWW merge sync across Web, Android, and Desktop using your own `Songbook/songbook-backup-v2.json` file, plus direct Drive folder link and in-place `.txt`/`.cho` file editing.
+- **Stateless Link Sharing**: Share songs and playlists via Google Drive short links (`/s2/...`) or self-contained compressed `SB1` links without storing private data on Songbook servers.
+- **File-manager My Songs & AI Composer**: Folder organization, multi-select bulk ZIP export/import, local revision history, and AI Composer / Format prompt generator.
+- **Playlists & Pinned Favorites**: Dedicated Playlists tab with automatic pinned Favorites playlist and checkbox-based "Manage playlists" picker.
+- **My Proposals & Anonymous Feedback**: Track song proposals and missing song requests separately, plus anonymous 2-way feedback inbox.
+- **100% FOSS & F-Droid Compliant**: Removed AdMob, Firebase/Crashlytics, Google Play Billing, and proprietary Play Services SDKs.
+- **Material 3 Themes**: *Dark Side of the Moon* (Dark), *Whiter Shade of Pale* (Light), System, and Pure Black (AMOLED) themes, with full English and Polish localization.
+
 ## [1.38.9] - 1922 - 2024-11-08
 ### Fixed
 - Fixed launching dedicated Activity on Android TV devices.

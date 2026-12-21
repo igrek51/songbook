@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import base64
 import functools
+import gzip
 import http.server
 import json
 import os
@@ -40,14 +41,67 @@ DEFAULT_ROUTES = [
     ("artists", "/app/#/artists"),
     ("latest", "/app/#/latest"),
     ("my_songs", "/app/#/custom-songs"),
+    ("playlists", "/app/#/playlists"),
     ("editor", "/app/#/editor/new"),
     ("tutorial", "/app/#/editor-tutorial"),
     ("cast", "/app/#/cast"),
     ("chord_diagrams", "/app/#/chord-diagrams"),
+    ("tuner", "/app/#/tuner"),
     ("feedback", "/app/#/feedback"),
     ("settings", "/app/#/settings"),
     ("admin", "/app/#/admin"),
 ]
+
+SEED_CATALOG_PATH = ROOT / "flutter" / "assets" / "seed" / "catalog.json.gz"
+
+
+def find_sample_song_route() -> tuple[str, str] | None:
+    """Pick a recognizable English song with chords from the bundled seed catalog."""
+    if not SEED_CATALOG_PATH.is_file():
+        return None
+    try:
+        with gzip.open(SEED_CATALOG_PATH, "rt", encoding="utf-8") as fh:
+            data = json.load(fh)
+        songs = data.get("songs") or []
+        preferred_titles = (
+            "wish you were here",
+            "knockin' on heaven's door",
+            "wonderwall",
+            "hallelujah",
+            "house of the rising sun",
+            "hotel california",
+        )
+        by_title = {}
+        fallback_en = None
+        for song in songs:
+            if not isinstance(song, dict) or not song.get("id"):
+                continue
+            title = str(song.get("title") or "").strip().lower()
+            versions = song.get("versions") or []
+            has_chords = any(
+                isinstance(v, dict) and "[" in str(v.get("content") or "")
+                for v in versions
+            )
+            if not has_chords:
+                continue
+            if title in preferred_titles and title not in by_title:
+                by_title[title] = str(song["id"])
+            if fallback_en is None:
+                langs = {
+                    str(v.get("language") or "").lower()
+                    for v in versions
+                    if isinstance(v, dict)
+                }
+                if "en" in langs:
+                    fallback_en = str(song["id"])
+        for pref in preferred_titles:
+            if pref in by_title:
+                return ("song_preview", f"/app/#/song/public/{by_title[pref]}")
+        if fallback_en:
+            return ("song_preview", f"/app/#/song/public/{fallback_en}")
+    except Exception:
+        return None
+    return None
 
 
 class AppBaseHandler(http.server.SimpleHTTPRequestHandler):
@@ -219,6 +273,12 @@ def main() -> int:
     parser.add_argument("--wait-initial", type=float, default=3.5)
     parser.add_argument("--wait-route", type=float, default=0.8)
     parser.add_argument("--only", help="Only capture a single route name")
+    parser.add_argument(
+        "--scale",
+        type=float,
+        default=1.0,
+        help="Device scale factor for screenshots (e.g. 2.0 for retina)",
+    )
     args = parser.parse_args()
 
     if not (WEB_BUILD_DIR / "index.html").is_file():
@@ -231,7 +291,11 @@ def main() -> int:
     verbose = bool(os.environ.get("VERBOSE_SCREENSHOTS"))
     chrome = find_chrome()
     args.out.mkdir(parents=True, exist_ok=True)
-    routes = [r for r in DEFAULT_ROUTES if not args.only or r[0] == args.only]
+    all_routes = list(DEFAULT_ROUTES)
+    sample_song = find_sample_song_route()
+    if sample_song is not None:
+        all_routes.insert(0, sample_song)
+    routes = [r for r in all_routes if not args.only or r[0] == args.only]
 
     handler = functools.partial(AppBaseHandler, directory=str(WEB_BUILD_DIR))
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as httpd:
@@ -247,6 +311,8 @@ def main() -> int:
                     "--disable-gpu",
                     "--no-sandbox",
                     "--hide-scrollbars",
+                    "--use-fake-device-for-media-stream",
+                    "--use-fake-ui-for-media-stream",
                     f"--user-data-dir={profile_dir}",
                     f"--remote-debugging-port={debug_port}",
                     "about:blank",
@@ -268,7 +334,7 @@ def main() -> int:
                             {
                                 "width": width,
                                 "height": height,
-                                "deviceScaleFactor": 1,
+                                "deviceScaleFactor": args.scale,
                                 "mobile": viewport_name == "mobile",
                             },
                             verbose=verbose,
@@ -291,6 +357,68 @@ def main() -> int:
                             print(
                                 f"Captured {out_file.relative_to(ROOT)} ({len(png_bytes)} bytes)"
                             )
+
+                            # Capture key interactive sub-panels on mobile for documentation.
+                            if viewport_name == "mobile" and route_name == "song_preview":
+                                for panel_name, tap_x, tap_y in (
+                                    ("transpose", 49, 76),
+                                    ("autoscroll", 146, 76),
+                                    ("quick_settings", 341, 76),
+                                ):
+                                    cdp.call("Page.navigate", {"url": url}, verbose=verbose)
+                                    time.sleep(args.wait_route)
+                                    for ev_type in ("mousePressed", "mouseReleased"):
+                                        cdp.call(
+                                            "Input.dispatchMouseEvent",
+                                            {
+                                                "type": ev_type,
+                                                "x": tap_x,
+                                                "y": tap_y,
+                                                "button": "left",
+                                                "clickCount": 1,
+                                            },
+                                            verbose=verbose,
+                                        )
+                                    time.sleep(0.7)
+                                    panel_shot = cdp.call(
+                                        "Page.captureScreenshot",
+                                        {"format": "png"},
+                                        verbose=verbose,
+                                    )
+                                    panel_bytes = base64.b64decode(panel_shot["data"])
+                                    panel_file = args.out / f"{panel_name}_{viewport_name}.png"
+                                    panel_file.write_bytes(panel_bytes)
+                                    print(
+                                        f"Captured {panel_file.relative_to(ROOT)} ({len(panel_bytes)} bytes)"
+                                    )
+                            elif (
+                                viewport_name == "mobile"
+                                and route_name == "chord_diagrams"
+                            ):
+                                for ev_type in ("mousePressed", "mouseReleased"):
+                                    cdp.call(
+                                        "Input.dispatchMouseEvent",
+                                        {
+                                            "type": ev_type,
+                                            "x": 292,
+                                            "y": 84,
+                                            "button": "left",
+                                            "clickCount": 1,
+                                        },
+                                        verbose=verbose,
+                                    )
+                                time.sleep(0.7)
+                                det_shot = cdp.call(
+                                    "Page.captureScreenshot",
+                                    {"format": "png"},
+                                    verbose=verbose,
+                                )
+                                det_bytes = base64.b64decode(det_shot["data"])
+                                det_file = args.out / f"chord_detector_{viewport_name}.png"
+                                det_file.write_bytes(det_bytes)
+                                print(
+                                    f"Captured {det_file.relative_to(ROOT)} ({len(det_bytes)} bytes)"
+                                )
                 finally:
                     cdp.close()
             finally:
