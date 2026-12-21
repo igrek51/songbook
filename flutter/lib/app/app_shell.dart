@@ -14,6 +14,7 @@ import '../features/catalog/catalog_screens.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/catalog/song_actions.dart';
 import '../features/secret/secret_commands_dialog.dart';
+import '../features/settings/app_rating_sheet.dart';
 import '../features/settings/backup_service.dart';
 import '../l10n/app_strings.dart';
 import '../platform/web_storage_persistence.dart';
@@ -157,6 +158,8 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
   bool _isDriveSignedIn = false;
   bool _isDrawerOpen = false;
   int _lastBranchIndex = -1;
+  bool _autoRatingPromptScheduled = false;
+  RouterDelegate<Object>? _attachedRouterDelegate;
 
   StatefulNavigationShell get navigationShell => widget.navigationShell;
 
@@ -166,6 +169,74 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     if (kIsWeb) {
       unawaited(_checkWebStoragePersistence());
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final delegate = GoRouter.maybeOf(context)?.routerDelegate;
+    if (!identical(delegate, _attachedRouterDelegate)) {
+      _attachedRouterDelegate?.removeListener(_onRouterChanged);
+      _attachedRouterDelegate = delegate;
+      _attachedRouterDelegate?.addListener(_onRouterChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _attachedRouterDelegate?.removeListener(_onRouterChanged);
+    _attachedRouterDelegate = null;
+    super.dispose();
+  }
+
+  void _onRouterChanged() {
+    if (!mounted) return;
+    final supported = ref.read(inAppReviewSupportedProvider).value ?? false;
+    _maybeScheduleAutoRatingPrompt(
+      ref.read(libraryControllerProvider),
+      inAppReviewSupported: supported,
+    );
+  }
+
+  void _maybeScheduleAutoRatingPrompt(
+    LibraryState library, {
+    required bool inAppReviewSupported,
+  }) {
+    if (_autoRatingPromptScheduled || library.isLoading) return;
+    if (!isEligibleForAutoInAppReview(
+      library.settings,
+      isSupported: inAppReviewSupported,
+    )) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _autoRatingPromptScheduled || _isDrawerOpen) return;
+      if (ModalRoute.of(context)?.isCurrent != true) return;
+      final latestSettings = ref.read(libraryControllerProvider).settings;
+      if (!isEligibleForAutoInAppReview(
+        latestSettings,
+        isSupported: inAppReviewSupported,
+      )) {
+        return;
+      }
+      _autoRatingPromptScheduled = true;
+      unawaited(
+        Future<void>.delayed(const Duration(milliseconds: 300), () {
+          if (!mounted) return;
+          final currentSettings = ref.read(libraryControllerProvider).settings;
+          if (_isDrawerOpen ||
+              ModalRoute.of(context)?.isCurrent != true ||
+              !isEligibleForAutoInAppReview(
+                currentSettings,
+                isSupported: inAppReviewSupported,
+              )) {
+            _autoRatingPromptScheduled = false;
+            return;
+          }
+          unawaited(triggerInAppReview(ref));
+        }),
+      );
+    });
   }
 
   Future<void> _checkWebStoragePersistence() async {
@@ -320,7 +391,13 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
+    final inAppReviewSupported =
+        ref.watch(inAppReviewSupportedProvider).value ?? false;
     _maybeApplyHomeScreen(library);
+    _maybeScheduleAutoRatingPrompt(
+      library,
+      inAppReviewSupported: inAppReviewSupported,
+    );
     final currentBranch = navigationShell.currentIndex;
     if (_lastBranchIndex != currentBranch) {
       final previousBranch = _lastBranchIndex;
@@ -609,19 +686,30 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                                     },
                                   ),
                                   IconButton(
+                                    tooltip: s.drawerSongCast,
+                                    icon: const Icon(Icons.cast_outlined),
+                                    onPressed: () =>
+                                        unawaited(context.push(AppRoutes.cast)),
+                                  ),
+                                  IconButton(
+                                    tooltip: s.drawerChordDiagrams,
+                                    icon: const Icon(Icons.grid_on),
+                                    onPressed: () => unawaited(
+                                      context.push(AppRoutes.chordDiagrams),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: s.drawerTuner,
+                                    icon: const Icon(Icons.graphic_eq),
+                                    onPressed: () => unawaited(
+                                      context.push(AppRoutes.tuner),
+                                    ),
+                                  ),
+                                  IconButton(
                                     tooltip: s.drawerSettings,
                                     icon: const Icon(Icons.settings_outlined),
                                     onPressed: () =>
                                         unawaited(context.push(AppRoutes.settings)),
-                                  ),
-                                  IconButton(
-                                    tooltip: s.drawerFeedback,
-                                    icon: Badge(
-                                      isLabelVisible: unreadFeedback > 0,
-                                      child: const Icon(Icons.forum_outlined),
-                                    ),
-                                    onPressed: () =>
-                                        unawaited(context.push(AppRoutes.feedback)),
                                   ),
                                 ],
                               ),

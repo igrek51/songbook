@@ -1,10 +1,52 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_providers.dart';
 import '../../platform/client_info.dart';
+import '../../platform/secure_kv.dart';
 import 'account_models.dart';
+
+const String kSubmittedProposalHashesKvKey = 'submitted_proposal_hashes_v1';
+
+Future<Set<String>> readCachedProposalHashes(SecureKvStore kv) async {
+  try {
+    final raw = await kv.read(kSubmittedProposalHashesKvKey);
+    if (raw == null || raw.isEmpty) return <String>{};
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return <String>{};
+    return decoded
+        .map((e) => e?.toString().trim() ?? '')
+        .where((e) => e.isNotEmpty)
+        .toSet();
+  } catch (_) {
+    return <String>{};
+  }
+}
+
+Future<Set<String>> saveCachedProposalHashes(
+  SecureKvStore kv,
+  Iterable<String> hashes,
+) async {
+  final list = hashes
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toSet()
+      .toList(growable: false);
+  final capped = list.length > 500 ? list.sublist(list.length - 500) : list;
+  await kv.write(kSubmittedProposalHashesKvKey, jsonEncode(capped));
+  return capped.toSet();
+}
+
+Future<Set<String>> addCachedProposalHashes(
+  SecureKvStore kv,
+  Iterable<String> newHashes,
+) async {
+  final existing = await readCachedProposalHashes(kv);
+  return saveCachedProposalHashes(kv, {...existing, ...newHashes});
+}
 
 /// Client for passwordless Device Accounts (`/api/v2/accounts`),
 /// 2-way Feedback Inbox (`/api/v2/feedback`), and Song Proposals (`/api/v2/proposals`).

@@ -51,8 +51,33 @@ Future<void> openSong(
   }
 }
 
-Future<void> openRandomSong(BuildContext context, WidgetRef ref) async {
-  final picked = ref.read(libraryControllerProvider.notifier).pickRandomSong();
+Future<void> openRandomSong(
+  BuildContext context,
+  WidgetRef ref, {
+  String? playlistId,
+  SongRef? exclude,
+}) async {
+  final uri = ref.read(appRouterProvider).routerDelegate.currentConfiguration.uri;
+  final isOnSongPreview =
+      uri.pathSegments.length >= 3 && uri.pathSegments[0] == 'song';
+  final activePlaylistId =
+      playlistId ??
+      (isOnSongPreview ? uri.queryParameters['playlist'] : null);
+  final activeExclude =
+      exclude ??
+      (isOnSongPreview
+          ? SongRef(
+              songId: uri.pathSegments[2],
+              isCustom: uri.pathSegments[1] == 'custom',
+            )
+          : null);
+
+  final picked = ref
+      .read(libraryControllerProvider.notifier)
+      .pickRandomSongWithContext(
+        exclude: activeExclude,
+        playlistId: activePlaylistId,
+      );
   if (picked == null) {
     if (context.mounted) {
       final s = AppStrings.of(context);
@@ -69,7 +94,26 @@ Future<void> openRandomSong(BuildContext context, WidgetRef ref) async {
     }
     return;
   }
-  await openSong(context, ref, picked.ref);
+  if (isOnSongPreview && context.mounted) {
+    unawaited(
+      ref.read(libraryControllerProvider.notifier).recordSongOpen(picked.item.ref),
+    );
+    context.pushReplacement(
+      songPreviewPath(
+        picked.item.ref,
+        playlistId: picked.playlistId,
+        playlistIndex: picked.playlistIndex,
+      ),
+    );
+    return;
+  }
+  await openSong(
+    context,
+    ref,
+    picked.item.ref,
+    playlistId: picked.playlistId,
+    playlistIndex: picked.playlistIndex,
+  );
 }
 
 class EmptyStateView extends StatelessWidget {

@@ -11,6 +11,8 @@ import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
 import 'package:songbook/core/api/api_providers.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
+import 'package:songbook/core/chords/model/lyrics_model.dart';
+import 'package:songbook/core/models/enums.dart';
 import 'package:songbook/core/storage/catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
@@ -18,7 +20,10 @@ import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/cast/cast_controller.dart';
 import 'package:songbook/features/cast/cast_preview_bar.dart';
+import 'package:songbook/features/cast/cast_screen.dart';
 import 'package:songbook/features/cast/cast_service.dart';
+import 'package:songbook/features/preview/lyrics_canvas.dart';
+import 'package:songbook/features/preview/song_preview_screen.dart';
 import 'package:songbook/features/shares/qr_code_dialog.dart';
 import 'package:songbook/platform/secure_kv.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -337,7 +342,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Start a Cast room'), findsOneWidget);
+    expect(find.text('Start a SongCast room'), findsOneWidget);
     expect(find.text('Join by 6-digit code'), findsOneWidget);
 
     await tester.tap(find.text('Start presenting'));
@@ -512,12 +517,13 @@ void main() {
     // Fresh KV: Restore button is hidden!
     expect(find.textContaining('Restore'), findsNothing);
 
-    // Start room -> shows large formatted room code, Share link, QR code.
+    // Start room -> shows large formatted room code, Copy link, QR code.
     await tester.tap(find.text('Start presenting'));
     await tester.pumpAndSettle();
 
     expect(find.text('#809 102'), findsOneWidget);
-    expect(find.text('Share link'), findsOneWidget);
+    expect(find.text('Copy link'), findsOneWidget);
+    expect(find.text('Share link'), findsNothing);
     expect(find.text('QR code'), findsOneWidget);
 
     // Open QR code dialog.
@@ -566,10 +572,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Chat msg 1', findRichText: true), findsOneWidget);
 
-    // Leave room -> lobby now offers "Restore room #809102".
+    // Leave room -> lobby now offers "Restore room #809102" as the first card
+    // with a filled primary button above "Start a SongCast room".
     await tester.tap(find.text('Leave'));
     await tester.pumpAndSettle();
+    final restoreCard = find.byKey(
+      const ValueKey<String>('cast_restore_room_card'),
+    );
+    final startCard = find.byKey(
+      const ValueKey<String>('cast_start_room_card'),
+    );
+    expect(restoreCard, findsOneWidget);
     expect(find.text('Restore room #809102'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: restoreCard,
+        matching: find.byKey(const ValueKey<String>('cast_restore_room_btn')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(restoreCard).dy,
+      lessThan(tester.getTopLeft(startCard).dy),
+    );
   });
 
   testWidgets('CastDockedPanel links header to hub, hides unused track buttons, labels Sync, and prevents duplicate spectator saves', (
@@ -751,6 +776,691 @@ void main() {
       expect(regenerated.split(' '), hasLength(2));
       expect(regenerated, isNot(equals(initialName)));
       expect(capturedRef.read(castControllerProvider).memberName, regenerated);
+    },
+  );
+
+  testWidgets(
+    'Spectator sending chat in SongCast hub does not reopen SongPreview, while a new presenter song still auto-opens',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      var currentSongId = 's1';
+      var currentSongTitle = 'First Live Song';
+      final chatMessages = <Map<String, Object?>>[
+        {
+          'timestamp': 1700000001,
+          'author': 'Host',
+          'text': 'Welcome everyone!',
+        },
+      ];
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast/334455/join') {
+          return (200, {
+            'short_id': '334455',
+            'public_member_id': 'guest-1',
+            'member_name': 'Happy Panda',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/334455/chat') {
+          final body = opts.data as Map<String, Object?>;
+          chatMessages.add({
+            'timestamp': 1700000010 + chatMessages.length,
+            'author': 'Happy Panda',
+            'text': body['text'],
+          });
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path == '/cast/334455') {
+          return (200, {
+            'short_id': '334455',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000020,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+              {
+                'public_member_id': 'guest-1',
+                'name': 'Happy Panda',
+                'type': 'guest',
+              },
+            ],
+            'song': {
+              'id': currentSongId,
+              'chosen_by': 'owner-1',
+              'title': currentSongTitle,
+              'artist': 'Live Band',
+              'content': '[G]Playing live',
+              'chords_notation_id': 3,
+            },
+            'playlist': null,
+            'scroll': null,
+            'chat_messages': List<Map<String, Object?>>.from(chatMessages),
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/334455/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Join room as spectator -> stays on SongCast Hub (does not auto-open SongPreview right away).
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Room code'),
+        '334455',
+      );
+      await tester.tap(find.text('Join'));
+      await tester.pumpAndSettle();
+
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        AppRoutes.cast,
+      );
+      expect(find.text('First Live Song'), findsOneWidget);
+      // Spectator cannot clear Now Playing.
+      expect(
+        find.byKey(const ValueKey<String>('cast_clear_song_btn')),
+        findsNothing,
+      );
+      // Historical chat on initial join must NOT show a snackbar.
+      expect(find.byType(SnackBar), findsNothing);
+
+      // Scroll to Room Chat and send a message as spectator.
+      await tester.scrollUntilVisible(
+        find.text('Room Chat'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      final chatField = find.widgetWithText(
+        TextField,
+        'Send a message to the room...',
+      );
+      await tester.enterText(chatField, 'Hello from spectator!');
+      await tester.tap(find.byIcon(Icons.send));
+      await tester.pumpAndSettle();
+
+      // Must stay on SongCast hub (must NOT open SongPreview).
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        AppRoutes.cast,
+      );
+      expect(
+        find.textContaining('Hello from spectator!', findRichText: true),
+        findsOneWidget,
+      );
+      // Sender must NOT see a snackbar for their own chat message.
+      expect(find.byType(SnackBar), findsNothing);
+
+      // Presenter changes to a DIFFERENT song -> spectator auto-opens SongPreview.
+      currentSongId = 's2';
+      currentSongTitle = 'Second Live Song';
+      wsController.add(
+        jsonEncode({
+          'type': 'SongSelectedEvent',
+          'data': const <String, Object?>{},
+        }),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        '${AppRoutes.song}/cast/live',
+      );
+      expect(find.text('Second Live Song'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Incoming SongCast chat from another member shows snackbar with OPEN action that opens SongCast hub',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      final chatMessages = <Map<String, Object?>>[
+        {
+          'timestamp': 1700000001,
+          'author': 'Happy Panda',
+          'text': 'Old message before join',
+        },
+      ];
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast') {
+          return (200, {
+            'short_id': '667788',
+            'public_member_id': 'owner-1',
+            'member_name': 'Host',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/667788') {
+          return (200, {
+            'short_id': '667788',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000020,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+              {
+                'public_member_id': 'guest-1',
+                'name': 'Happy Panda',
+                'type': 'guest',
+              },
+            ],
+            'song': {
+              'id': 's1',
+              'chosen_by': 'owner-1',
+              'title': 'Campfire Tune',
+              'artist': 'Friends',
+              'content': '[G]Singing together',
+              'chords_notation_id': 3,
+            },
+            'playlist': null,
+            'scroll': null,
+            'chat_messages': List<Map<String, Object?>>.from(chatMessages),
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/667788/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.top);
+      addTearDown(router.dispose);
+
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              capturedRef = ref;
+              return const SongbookApp();
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Host creates room while browsing Top songs.
+      await tester.runAsync(
+        () => capturedRef
+            .read(castControllerProvider.notifier)
+            .createRoom(memberName: 'Host'),
+      );
+      await tester.pumpAndSettle();
+
+      // Old message present at join does NOT show a snackbar.
+      expect(find.byType(SnackBar), findsNothing);
+
+      // Another member ("Happy Panda") sends "Hello!" -> WS event triggers resync.
+      chatMessages.add({
+        'timestamp': 1700000050,
+        'author': 'Happy Panda',
+        'text': 'Hello!',
+      });
+      await tester.runAsync(() async {
+        wsController.add(
+          jsonEncode({
+            'type': 'ChatMessageEvent',
+            'data': const <String, Object?>{},
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Happy Panda: Hello!'), findsOneWidget);
+      expect(find.text('OPEN'), findsOneWidget);
+
+      // Tapping OPEN navigates to SongCast hub.
+      await tester.tap(find.text('OPEN'));
+      await tester.pumpAndSettle();
+
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        AppRoutes.cast,
+      );
+    },
+  );
+
+  testWidgets(
+    'Restoring SongCast room stays on Hub, shows Welcome back snackbar, and lets Presenter clear Now Playing',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      final kv = InMemorySecureKvStore();
+      await kv.write(kLastCastRoomKvKey, '445566');
+
+      var hasSong = true;
+      var clearCalls = 0;
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast/rejoin') {
+          return (200, {
+            'short_id': '445566',
+            'public_member_id': 'owner-1',
+            'member_name': 'Happy Panda',
+            'rejoined': true,
+          });
+        }
+        if (opts.path == '/cast/445566/song' && opts.method == 'DELETE') {
+          clearCalls++;
+          hasSong = false;
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path == '/cast/445566') {
+          return (200, {
+            'short_id': '445566',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000020,
+            'ttl': 3600,
+            'members': [
+              {
+                'public_member_id': 'owner-1',
+                'name': 'Happy Panda',
+                'type': 'owner',
+              },
+            ],
+            'song': hasSong
+                ? {
+                    'id': 's1',
+                    'chosen_by': 'owner-1',
+                    'title': 'Campfire Classic',
+                    'artist': 'Acoustic Duo',
+                    'content': '[G]Playing live',
+                    'chords_notation_id': 3,
+                  }
+                : null,
+            'playlist': null,
+            'scroll': null,
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/445566/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(kv),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap Restore room -> stays on SongCast Hub and shows Welcome back snackbar.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('cast_restore_room_btn')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        AppRoutes.cast,
+      );
+      expect(find.text('Welcome back, Happy Panda!'), findsOneWidget);
+      expect(find.text('Campfire Classic'), findsOneWidget);
+
+      // Presenter clears Now Playing -> song becomes empty.
+      final clearBtn = find.byKey(const ValueKey<String>('cast_clear_song_btn'));
+      expect(clearBtn, findsOneWidget);
+      await tester.tap(clearBtn);
+      await tester.pumpAndSettle();
+
+      expect(clearCalls, 1);
+      expect(find.text('Campfire Classic'), findsNothing);
+      expect(clearBtn, findsNothing);
+      expect(
+        find.textContaining('Open any song from your catalog'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  test(
+    'formatArrangedLineForCastSlide and buildSpectatorSlideSpans highlight mixed lyrics and chords',
+    () {
+      final mixedLine = LyricsLine(
+        fragments: [
+          LyricsFragment(
+            text: 'Na szlak moich blizn poprowadź palec,',
+            type: LyricsTextType.regularText,
+          ),
+          LyricsFragment(
+            text: 'Dm Gm Bb A',
+            type: LyricsTextType.chords,
+          ),
+        ],
+      );
+      final serialized = formatArrangedLineForCastSlide(mixedLine);
+      expect(
+        serialized,
+        'Na szlak moich blizn poprowadź palec, [Dm Gm Bb A]',
+      );
+
+      const normalStyle = TextStyle(color: Colors.white);
+      const chordStyle = TextStyle(
+        color: Colors.red,
+        fontWeight: FontWeight.bold,
+      );
+
+      final bracketedSpans = buildSpectatorSlideSpans(
+        slideText: '[Bb (A)]\n$serialized',
+        notation: ChordsNotation.german,
+        normalStyle: normalStyle,
+        chordStyle: chordStyle,
+      ).whereType<TextSpan>().toList();
+
+      expect(
+        bracketedSpans.any((s) => s.text == 'Bb (A)' && s.style == chordStyle),
+        isTrue,
+      );
+      expect(
+        bracketedSpans.any(
+          (s) =>
+              s.text == 'Na szlak moich blizn poprowadź palec, ' &&
+              s.style == normalStyle,
+        ),
+        isTrue,
+      );
+      expect(
+        bracketedSpans.any(
+          (s) => s.text == 'Dm Gm Bb A' && s.style == chordStyle,
+        ),
+        isTrue,
+      );
+      // No literal brackets leaked into rendered spans.
+      expect(
+        bracketedSpans.any((s) => (s.text ?? '').contains('[')),
+        isFalse,
+      );
+
+      // Legacy unbracketed mixed line fallback still highlights trailing chords.
+      final legacySpans = buildSpectatorSlideSpans(
+        slideText: 'Na szlak moich blizn poprowadź palec, Dm Gm Bb A',
+        notation: ChordsNotation.english,
+        normalStyle: normalStyle,
+        chordStyle: chordStyle,
+      ).whereType<TextSpan>().toList();
+
+      expect(
+        legacySpans.any(
+          (s) =>
+              s.text == 'Na szlak moich blizn poprowadź palec, ' &&
+              s.style == normalStyle,
+        ),
+        isTrue,
+      );
+      expect(
+        legacySpans.any(
+          (s) => s.text == 'Dm Gm Bb A' && s.style == chordStyle,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'LyricsCanvasController centers presenter slide focus window vertically and allows overscroll across all lines',
+    () {
+      final ctrl = LyricsCanvasController();
+      addTearDown(ctrl.dispose);
+
+      // Normal scroll mode on a short 5-line song (140px < 600px viewport):
+      ctrl.updateLayoutMetrics(
+        viewportSize: const Size(400, 600),
+        fontSize: 20,
+        lineHeightPx: 28,
+        totalLines: 5,
+        contentMaxWidthPx: 0,
+      );
+      expect(ctrl.contentTopPaddingPx, 2.0);
+      expect(ctrl.maxScrollY, 0.0);
+
+      // Presenter 2-line slide mode: focus window (2 * 28 = 56px) is centered
+      // at (600 - 56) / 2 = 272px, and presenter can scroll all 5 lines through it.
+      ctrl.updateLayoutMetrics(
+        viewportSize: const Size(400, 600),
+        fontSize: 20,
+        lineHeightPx: 28,
+        totalLines: 5,
+        contentMaxWidthPx: 0,
+        slideWindowLines: 2,
+      );
+      expect(ctrl.contentTopPaddingPx, 272.0);
+      expect(ctrl.maxScrollY, 4 * 28.0);
+    },
+  );
+
+  testWidgets(
+    'Spectator Full lyrics / Slide view toggle lives in bottom CastDockedPanel and highlights mixed slide chords',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast/243875/join') {
+          return (200, {
+            'short_id': '243875',
+            'public_member_id': 'guest-1',
+            'member_name': 'Spectator',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/243875') {
+          return (200, {
+            'short_id': '243875',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000020,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+              {
+                'public_member_id': 'guest-1',
+                'name': 'Spectator',
+                'type': 'guest',
+              },
+            ],
+            'song': {
+              'id': 's-wolf',
+              'chosen_by': 'owner-1',
+              'title': 'Wilcza Zamieć',
+              'artist': 'Wiedźmin',
+              'content':
+                  '[Bb (A)]\n'
+                  'Na szlak moich blizn poprowadź palec, [Dm Gm Bb A]\n'
+                  'By nasze drogi spleść gwiazdom na przekór. [Dm G C A]',
+              'chords_notation_id': 3,
+            },
+            'playlist': null,
+            'scroll': {
+              'view_start': 0.0,
+              'view_end': 2.0,
+              'visible_text':
+                  '[Bb (A)]\nNa szlak moich blizn poprowadź palec, [Dm Gm Bb A]',
+              'mode': 3, // slides2
+            },
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/243875/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Join room as spectator, then open the live song from Now Playing.
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Room code'),
+        '243875',
+      );
+      await tester.tap(find.text('Join'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      // Slide view is active, and Full lyrics button is inside CastDockedPanel
+      // (NOT a floating ActionChip).
+      expect(find.byType(LyricsCanvasWidget), findsNothing);
+      expect(find.byType(ActionChip), findsNothing);
+      final toggleBtn = find.byKey(
+        const ValueKey<String>('cast_spectator_slide_toggle_btn'),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(CastDockedPanel),
+          matching: toggleBtn,
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Full lyrics'), findsOneWidget);
+
+      // Tap Full lyrics -> switches to full LyricsCanvasWidget and button flips to Slide view.
+      await tester.tap(toggleBtn);
+      await tester.pumpAndSettle();
+      expect(find.byType(LyricsCanvasWidget), findsOneWidget);
+      expect(find.text('Slide view'), findsOneWidget);
+      expect(find.byType(ActionChip), findsNothing);
+
+      // Tap Slide view -> returns to Slide view and button flips back to Full lyrics.
+      await tester.tap(toggleBtn);
+      await tester.pumpAndSettle();
+      expect(find.byType(LyricsCanvasWidget), findsNothing);
+      expect(find.text('Full lyrics'), findsOneWidget);
     },
   );
 }

@@ -1,4 +1,9 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+
+import '../../core/models/models.dart';
 
 DateTime? _parseIsoDate(Object? raw) {
   if (raw is String && raw.isNotEmpty) {
@@ -232,6 +237,14 @@ class SongProposal {
   bool get isApproved => status.toLowerCase() == 'approved';
   bool get isRejected => status.toLowerCase() == 'rejected';
 
+  /// Deterministic SHA-256 fingerprint for local duplicate-proposal detection.
+  String get contentHash => computeProposalHash(
+    title: title,
+    artist: artist,
+    content: content,
+    originalSongId: originalSongId,
+  );
+
   factory SongProposal.fromJson(Map<String, Object?> json) {
     return SongProposal(
       id: (json['id'] as String?) ?? '',
@@ -249,6 +262,54 @@ class SongProposal {
       updatedAt: _parseIsoDate(json['updated_at']),
     );
   }
+}
+
+String _normalizeProposalText(String value) =>
+    value.replaceAll('\r\n', '\n').trim();
+
+/// Computes a deterministic SHA-256 hash of a proposal's canonical payload
+/// (title, artist, lyrics/chords content, and optional original catalog song ID).
+String computeProposalHash({
+  required String title,
+  required String artist,
+  required String content,
+  String? originalSongId,
+}) {
+  final canonical = <String, String>{
+    'title': title.trim(),
+    'artist': artist.trim(),
+    'content': _normalizeProposalText(content),
+    'original_song_id': (originalSongId ?? '').trim(),
+  };
+  return sha256.convert(utf8.encode(jsonEncode(canonical))).toString();
+}
+
+/// Returns `true` when an improvement proposal makes no changes compared to
+/// the original official catalog [original] song (content, title, artist, or
+/// official key/capo/strumming metadata).
+bool isProposalIdenticalToOriginal({
+  required Song original,
+  required String proposedTitle,
+  required String proposedArtist,
+  required String proposedContent,
+  Map<String, Object?> proposedMetadata = const {},
+}) {
+  if (_normalizeProposalText(proposedContent) !=
+      _normalizeProposalText(original.defaultVersion?.content ?? '')) {
+    return false;
+  }
+  if (proposedTitle.trim() != original.title.trim()) {
+    return false;
+  }
+  if (proposedArtist.trim() != original.artistsDisplay.trim()) {
+    return false;
+  }
+  for (final field in const ['key', 'capo', 'strumming']) {
+    final nextVal = proposedMetadata[field]?.toString().trim() ?? '';
+    final origVal = original.metadata[field]?.toString().trim() ?? '';
+    if (nextVal != origVal) return false;
+  }
+  return true;
 }
 
 @immutable

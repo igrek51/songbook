@@ -372,6 +372,18 @@ class MainActivity : FlutterActivity() {
                 result.success(true)
             }
 
+            "isInAppReviewSupported" -> {
+                result.success(InAppReviewBridge.isSupported)
+            }
+
+            "requestInAppReview" -> {
+                runOnUiThread {
+                    InAppReviewBridge.requestReview(this) { launched ->
+                        runOnUiThread { result.success(launched) }
+                    }
+                }
+            }
+
             else -> result.notImplemented()
         }
     }

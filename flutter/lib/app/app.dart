@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/logging/app_log_buffer.dart';
+import '../features/cast/cast_controller.dart';
+import '../features/cast/cast_models.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/settings/backup_service.dart';
 import '../l10n/app_strings.dart';
@@ -28,6 +30,8 @@ class SongbookApp extends ConsumerStatefulWidget {
 
 class _SongbookAppState extends ConsumerState<SongbookApp>
     with WidgetsBindingObserver {
+  final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<PlatformEvent>? _platformSub;
   bool _deepLinksInitialized = false;
 
@@ -97,6 +101,66 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
     _navigateToDeepLink(initial);
   }
 
+  AppStrings _currentStrings() {
+    final appLang = ref.read(libraryControllerProvider).settings.appLanguage;
+    final locale =
+        localeFromAppLanguage(appLang) ?? PlatformDispatcher.instance.locale;
+    return AppStrings(locale);
+  }
+
+  String _currentRoutePath() {
+    final config = ref.read(appRouterProvider).routerDelegate.currentConfiguration;
+    if (config.isEmpty) return config.uri.path;
+    return config.last.matchedLocation;
+  }
+
+  void _showCastRejoinSnackBar(String rawMemberName) {
+    if (!mounted) return;
+    final messenger = _scaffoldMessengerKey.currentState;
+    if (messenger == null) return;
+    final name = rawMemberName.trim();
+    final s = _currentStrings();
+    final text = name.isNotEmpty
+        ? s.t('Welcome back, $name!', 'Witaj z powrotem, $name!')
+        : s.t('Welcome back!', 'Witaj z powrotem!');
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void _showCastChatSnackBar(CastChatMessage message) {
+    if (!mounted) return;
+    final messenger = _scaffoldMessengerKey.currentState;
+    if (messenger == null) return;
+    final text = message.text.trim();
+    if (text.isEmpty) return;
+    final author = message.author.trim();
+    final formatted = author.isNotEmpty ? '$author: $text' : text;
+    final s = _currentStrings();
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            formatted,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+          action: SnackBarAction(
+            label: s.t('OPEN', 'OTWÓRZ'),
+            onPressed: () {
+              final router = ref.read(appRouterProvider);
+              final currentPath = _currentRoutePath();
+              if (currentPath != AppRoutes.cast &&
+                  !currentPath.startsWith('${AppRoutes.cast}/')) {
+                unawaited(router.push(AppRoutes.cast));
+              }
+            },
+          ),
+        ),
+      );
+  }
+
   Future<void> _completeDriveOAuthCallback(Uri uri) async {
     final driveClient = ref.read(driveBackupClientProvider);
     final bool ok;
@@ -111,6 +175,29 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
       return;
     }
     if (!ok) return;
+    if (mounted) {
+      final router = ref.read(appRouterProvider);
+      final currentPath = _currentRoutePath();
+      if (currentPath != AppRoutes.settings) {
+        unawaited(router.push('${AppRoutes.settings}?category=backup'));
+      }
+      final s = _currentStrings();
+      final messenger = _scaffoldMessengerKey.currentState;
+      if (messenger != null) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                s.t(
+                  'Connected to Google Drive.',
+                  'Połączono z Dyskiem Google.',
+                ),
+              ),
+            ),
+          );
+      }
+    }
     try {
       final libraryNotifier = ref.read(libraryControllerProvider.notifier);
       await libraryNotifier.initialized;
@@ -158,6 +245,20 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
   @override
   Widget build(BuildContext context) {
     _ensureDeepLinkListener();
+    ref.listen<CastChatNotification?>(
+      castControllerProvider.select((s) => s.latestIncomingChat),
+      (prev, next) {
+        if (next == null || next.id == prev?.id) return;
+        _showCastChatSnackBar(next.message);
+      },
+    );
+    ref.listen<CastRejoinNotification?>(
+      castControllerProvider.select((s) => s.latestRejoin),
+      (prev, next) {
+        if (next == null || next.id == prev?.id) return;
+        _showCastRejoinSnackBar(next.memberName);
+      },
+    );
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     final pureBlack = ref.watch(pureBlackThemeProvider);
@@ -184,6 +285,7 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
           ),
         },
         child: MaterialApp.router(
+          scaffoldMessengerKey: _scaffoldMessengerKey,
           title: 'Songbook',
           debugShowCheckedModeBanner: false,
           locale: resolvedLocale,

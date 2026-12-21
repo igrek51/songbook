@@ -9,6 +9,7 @@ import '../../core/api/api_exception.dart';
 import '../../core/models/models.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
+import '../settings/app_rating_sheet.dart';
 import 'cast_models.dart';
 import 'cast_service.dart';
 
@@ -22,6 +23,22 @@ int slideLineCountForMode(CastScrollControl mode) {
     CastScrollControl.slides8 => 8,
     CastScrollControl.none || CastScrollControl.shareScroll => 0,
   };
+}
+
+@immutable
+class CastChatNotification {
+  const CastChatNotification({required this.id, required this.message});
+
+  final int id;
+  final CastChatMessage message;
+}
+
+@immutable
+class CastRejoinNotification {
+  const CastRejoinNotification({required this.id, required this.memberName});
+
+  final int id;
+  final String memberName;
 }
 
 @immutable
@@ -39,6 +56,8 @@ class CastUiState {
     this.followTransposition = true,
     this.scrollMode = CastScrollControl.shareScroll,
     this.reconnectAttempts = 0,
+    this.latestIncomingChat,
+    this.latestRejoin,
   });
 
   final CastConnectionStatus status;
@@ -53,6 +72,8 @@ class CastUiState {
   final bool followTransposition;
   final CastScrollControl scrollMode;
   final int reconnectAttempts;
+  final CastChatNotification? latestIncomingChat;
+  final CastRejoinNotification? latestRejoin;
 
   bool get isInRoom => shortId != null && shortId!.isNotEmpty;
   bool get isPresenter =>
@@ -80,6 +101,10 @@ class CastUiState {
     bool? followTransposition,
     CastScrollControl? scrollMode,
     int? reconnectAttempts,
+    CastChatNotification? latestIncomingChat,
+    bool clearIncomingChat = false,
+    CastRejoinNotification? latestRejoin,
+    bool clearRejoin = false,
   }) {
     return CastUiState(
       status: status ?? this.status,
@@ -96,6 +121,12 @@ class CastUiState {
       followTransposition: followTransposition ?? this.followTransposition,
       scrollMode: scrollMode ?? this.scrollMode,
       reconnectAttempts: reconnectAttempts ?? this.reconnectAttempts,
+      latestIncomingChat: clearIncomingChat || clearRoom
+          ? null
+          : (latestIncomingChat ?? this.latestIncomingChat),
+      latestRejoin: clearRejoin || clearRoom
+          ? null
+          : (latestRejoin ?? this.latestRejoin),
     );
   }
 }
@@ -127,6 +158,9 @@ class CastController extends Notifier<CastUiState> {
   bool _refreshQueued = false;
   bool _disposed = false;
   int _joinGeneration = 0;
+  final List<String> _pendingLocalChatTexts = <String>[];
+  int _incomingChatSeq = 0;
+  int _rejoinSeq = 0;
 
   @override
   CastUiState build() {
@@ -207,8 +241,18 @@ class CastController extends Notifier<CastUiState> {
         memberName: joined.memberName,
         session: session,
         reconnectAttempts: 0,
+        clearIncomingChat: true,
+        latestRejoin: CastRejoinNotification(
+          id: ++_rejoinSeq,
+          memberName: joined.memberName,
+        ),
       );
       _connectWebSocket(joined.shortId);
+      unawaited(
+        ref
+            .read(libraryControllerProvider.notifier)
+            .recordRatingMilestone(RatingMilestones.playlistOrCast),
+      );
       return true;
     } catch (e) {
       if (_disposed || gen != _joinGeneration) return false;
@@ -256,8 +300,21 @@ class CastController extends Notifier<CastUiState> {
         memberName: joined.memberName,
         session: session,
         reconnectAttempts: 0,
+        clearIncomingChat: true,
+        latestRejoin: joined.rejoined
+            ? CastRejoinNotification(
+                id: ++_rejoinSeq,
+                memberName: joined.memberName,
+              )
+            : null,
+        clearRejoin: !joined.rejoined,
       );
       _connectWebSocket(joined.shortId);
+      unawaited(
+        ref
+            .read(libraryControllerProvider.notifier)
+            .recordRatingMilestone(RatingMilestones.playlistOrCast),
+      );
       return true;
     } catch (e) {
       if (_disposed || gen != _joinGeneration) return false;
@@ -293,8 +350,21 @@ class CastController extends Notifier<CastUiState> {
         memberName: joined.memberName,
         session: session,
         reconnectAttempts: 0,
+        clearIncomingChat: true,
+        latestRejoin: joined.rejoined
+            ? CastRejoinNotification(
+                id: ++_rejoinSeq,
+                memberName: joined.memberName,
+              )
+            : null,
+        clearRejoin: !joined.rejoined,
       );
       _connectWebSocket(joined.shortId);
+      unawaited(
+        ref
+            .read(libraryControllerProvider.notifier)
+            .recordRatingMilestone(RatingMilestones.playlistOrCast),
+      );
       return true;
     } catch (e) {
       if (_disposed || gen != _joinGeneration) return false;
@@ -332,7 +402,26 @@ class CastController extends Notifier<CastUiState> {
     try {
       final session = await ref.read(castServiceProvider).getSession(shortId);
       if (state.shortId == shortId) {
-        state = state.copyWith(session: session, clearError: true);
+        final prevSession = state.session;
+        CastChatNotification? incomingChat;
+        if (prevSession != null && prevSession.shortId == session.shortId) {
+          final newMessages = _findNewChatMessages(
+            prevSession.chatMessages,
+            session.chatMessages,
+          );
+          for (final msg in newMessages) {
+            if (_consumePendingLocalChat(msg)) continue;
+            incomingChat = CastChatNotification(
+              id: ++_incomingChatSeq,
+              message: msg,
+            );
+          }
+        }
+        state = state.copyWith(
+          session: session,
+          clearError: true,
+          latestIncomingChat: incomingChat,
+        );
       }
     } on ApiException catch (e) {
       if (state.shortId == shortId) {
@@ -548,12 +637,64 @@ class CastController extends Notifier<CastUiState> {
   Future<void> sendChat(String text) async {
     final clean = text.trim();
     if (!state.isInRoom || clean.isEmpty) return;
+    _pendingLocalChatTexts.add(clean);
     try {
       await ref.read(castServiceProvider).sendChatMessage(state.shortId!, clean);
       await refreshSession();
     } catch (e) {
+      _pendingLocalChatTexts.remove(clean);
       state = state.copyWith(error: 'Could not send message: $e');
     }
+  }
+
+  static bool _sameChatMessage(CastChatMessage a, CastChatMessage b) {
+    return a.timestampSec == b.timestampSec &&
+        a.author == b.author &&
+        a.text == b.text;
+  }
+
+  static List<CastChatMessage> _findNewChatMessages(
+    List<CastChatMessage> previous,
+    List<CastChatMessage> next,
+  ) {
+    if (next.isEmpty) return const [];
+    if (previous.isEmpty) return next;
+    final maxOverlap = previous.length < next.length
+        ? previous.length
+        : next.length;
+    for (var overlap = maxOverlap; overlap > 0; overlap--) {
+      var matches = true;
+      final prevStart = previous.length - overlap;
+      for (var i = 0; i < overlap; i++) {
+        if (!_sameChatMessage(previous[prevStart + i], next[i])) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) {
+        return next.sublist(overlap);
+      }
+    }
+    return next;
+  }
+
+  bool _consumePendingLocalChat(CastChatMessage msg) {
+    final myName = state.memberName.trim();
+    final authorMatches = myName.isEmpty || msg.author.trim() == myName;
+    if (!authorMatches) return false;
+    final exactIdx = _pendingLocalChatTexts.indexOf(msg.text);
+    if (exactIdx >= 0) {
+      _pendingLocalChatTexts.removeAt(exactIdx);
+      return true;
+    }
+    final prefixIdx = _pendingLocalChatTexts.indexWhere(
+      (sent) => msg.text.isNotEmpty && sent.startsWith(msg.text),
+    );
+    if (prefixIdx >= 0) {
+      _pendingLocalChatTexts.removeAt(prefixIdx);
+      return true;
+    }
+    return false;
   }
 
   Future<CustomSong> saveCastSongLocally(CastSong song) async {
@@ -696,6 +837,7 @@ class CastController extends Notifier<CastUiState> {
     _scrollThrottleTimer?.cancel();
     _scrollThrottleTimer = null;
     _pendingScroll = null;
+    _pendingLocalChatTexts.clear();
     _teardownSocketOnly();
   }
 }

@@ -19,7 +19,7 @@ class EditorTutorialScreen extends StatefulWidget {
 }
 
 class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
-  ChordsDisplayStyle _previewStyle = ChordsDisplayStyle.chordsAbove;
+  ChordsDisplayStyle _previewStyle = ChordsDisplayStyle.chordsInline;
 
   static const String _goodExample = kExampleSongSnippet;
 

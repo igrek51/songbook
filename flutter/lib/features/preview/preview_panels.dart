@@ -696,6 +696,83 @@ class AutoscrollDockedPanel extends StatelessWidget {
   }
 }
 
+/// Shared Material 3 segmented theme selector used in both Settings > Display
+/// and Quick Settings on Song Preview.
+class ThemeSegmentedSelector extends ConsumerWidget {
+  const ThemeSegmentedSelector({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
+    final themeMode = ref.watch(themeModeProvider);
+    final settings = ref.watch(
+      libraryControllerProvider.select((st) => st.settings),
+    );
+    final labelStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
+      fontWeight: FontWeight.w500,
+    );
+
+    return SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<ThemeMode>(
+        key: const ValueKey<String>('theme_segmented_button'),
+        showSelectedIcon: false,
+        style: SegmentedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          visualDensity: VisualDensity.compact,
+        ),
+        segments: [
+          ButtonSegment<ThemeMode>(
+            value: ThemeMode.dark,
+            label: Text(
+              s.darkThemeName,
+              textAlign: TextAlign.center,
+              softWrap: true,
+              maxLines: 3,
+              style: labelStyle,
+            ),
+          ),
+          ButtonSegment<ThemeMode>(
+            value: ThemeMode.light,
+            label: Text(
+              s.lightThemeName,
+              textAlign: TextAlign.center,
+              softWrap: true,
+              maxLines: 3,
+              style: labelStyle,
+            ),
+          ),
+          ButtonSegment<ThemeMode>(
+            value: ThemeMode.system,
+            label: Text(
+              s.systemLabel,
+              textAlign: TextAlign.center,
+              softWrap: true,
+              maxLines: 2,
+              style: labelStyle,
+            ),
+          ),
+        ],
+        selected: {themeMode},
+        onSelectionChanged: (sel) {
+          final nextMode = sel.first;
+          final pref = switch (nextMode) {
+            ThemeMode.dark => ColorSchemePreference.dark,
+            ThemeMode.light => ColorSchemePreference.bright,
+            ThemeMode.system => ColorSchemePreference.system,
+          };
+          ref.read(themeModeProvider.notifier).setThemeMode(nextMode);
+          unawaited(
+            ref
+                .read(libraryControllerProvider.notifier)
+                .updateSettings(settings.copyWith(colorScheme: pref)),
+          );
+        },
+      ),
+    );
+  }
+}
+
 /// Modal Quick Settings sheet allowing live preview adjustments without leaving
 /// the song.
 Future<void> showPreviewQuickSettingsSheet(
@@ -861,25 +938,9 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
               update(settings.copyWith(fontFamily: sel.first)),
         ),
         const SizedBox(height: 16),
-        Text(s.appearanceSection, style: theme.textTheme.labelLarge),
+        Text(s.themeLabel, style: theme.textTheme.labelLarge),
         const SizedBox(height: 8),
-        SegmentedButton<ThemeMode>(
-          segments: [
-            ButtonSegment(value: ThemeMode.dark, label: Text(s.darkLabel)),
-            ButtonSegment(value: ThemeMode.light, label: Text(s.lightLabel)),
-            ButtonSegment(value: ThemeMode.system, label: Text(s.systemLabel)),
-          ],
-          selected: {themeMode},
-          onSelectionChanged: (sel) {
-            final nextMode = sel.first;
-            final pref = switch (nextMode) {
-              ThemeMode.dark => ColorSchemePreference.dark,
-              ThemeMode.light => ColorSchemePreference.bright,
-              ThemeMode.system => ColorSchemePreference.system,
-            };
-            update(settings.copyWith(colorScheme: pref));
-          },
-        ),
+        const ThemeSegmentedSelector(),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(s.pureBlackLabel),

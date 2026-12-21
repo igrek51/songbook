@@ -312,6 +312,12 @@ class WebPlatformBridge implements PlatformBridge {
 
   @override
   Future<bool> playStrumTone(String strokeType) async => false;
+
+  @override
+  Future<bool> isInAppReviewSupported() async => false;
+
+  @override
+  Future<bool> requestInAppReview() async => false;
 }
 
 PlatformBridge createPlatformBridge() => WebPlatformBridge();

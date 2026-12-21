@@ -79,12 +79,26 @@ class LyricsCanvasController extends ChangeNotifier
   int _totalLines = 0;
   double _contentMaxWidthPx = 0;
   double _eyeFocusLines = 0;
+  int? _slideWindowLines;
 
   double get scrollY => _scrollY;
   double get scrollX => _scrollX;
   Size get viewportSize => _viewportSize;
   double get fontSize => _fontSize;
   double get eyeFocusLines => _eyeFocusLines;
+  int? get slideWindowLines => _slideWindowLines;
+
+  /// Vertical offset where line 0 starts. In presenter Slide modes
+  /// (`1 / 2 / 4 / 8` lines), line 0 starts at the vertical center of the
+  /// viewport so the focus window stays centered with overscroll above/below.
+  double get contentTopPaddingPx {
+    final n = _slideWindowLines;
+    if (n != null && n > 0 && _viewportSize.height > 0 && _lineHeightPx > 0) {
+      final windowHeight = n * _lineHeightPx;
+      return math.max(2.0, (_viewportSize.height - windowHeight) / 2.0);
+    }
+    return 2.0;
+  }
 
   @override
   double get scrollPx => _scrollY;
@@ -99,6 +113,11 @@ class LyricsCanvasController extends ChangeNotifier
   double get totalLines => _totalLines.toDouble();
 
   double get maxScrollY {
+    final n = _slideWindowLines;
+    if (n != null && n > 0) {
+      if (_totalLines <= 1) return 0.0;
+      return math.max(0.0, (_totalLines - 1) * _lineHeightPx);
+    }
     final contentHeight = _totalLines * _lineHeightPx + _lineHeightPx * 2.5;
     return math.max(0.0, contentHeight - _viewportSize.height);
   }
@@ -139,6 +158,7 @@ class LyricsCanvasController extends ChangeNotifier
     required double lineHeightPx,
     required int totalLines,
     required double contentMaxWidthPx,
+    int? slideWindowLines,
     bool clampScroll = true,
   }) {
     _viewportSize = viewportSize;
@@ -146,6 +166,7 @@ class LyricsCanvasController extends ChangeNotifier
     _lineHeightPx = lineHeightPx;
     _totalLines = totalLines;
     _contentMaxWidthPx = contentMaxWidthPx;
+    _slideWindowLines = slideWindowLines;
     if (clampScroll) {
       _scrollY = _scrollY.clamp(0.0, maxScrollY);
       _scrollX = _scrollX.clamp(0.0, maxScrollX);
@@ -442,7 +463,6 @@ class LyricsCanvasWidget extends StatefulWidget {
 class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
     with TickerProviderStateMixin {
   static const double _horizontalPadding = 2.0;
-  static const double _topPadding = 2.0;
   static const double _minFlingVelocity = 45.0;
   static const Duration _postPinchCooldown = Duration(milliseconds: 180);
   static final SpringDescription _bounceSpring =
@@ -668,7 +688,8 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
     final lineHeight = widget.controller.lineHeightPx;
     if (lineHeight <= 0) return null;
 
-    final docY = localPosition.dy + widget.controller.scrollY - _topPadding;
+    final topPadding = widget.controller.contentTopPaddingPx;
+    final docY = localPosition.dy + widget.controller.scrollY - topPadding;
     final lineIdx = (docY / lineHeight).floor();
     if (lineIdx < 0 || lineIdx >= arranged.lines.length) return null;
 
@@ -687,7 +708,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
           tapDocX - startX,
         );
         if (tokenHit == null) return null;
-        final rectTop = _topPadding + lineIdx * lineHeight;
+        final rectTop = topPadding + lineIdx * lineHeight;
         final rectLeft = _horizontalPadding + startX + tokenHit.spanStartPx;
         final rectRight = _horizontalPadding + startX + tokenHit.spanEndPx;
         return (
@@ -819,6 +840,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
           lineHeightPx: lineHeight,
           totalLines: arranged.lines.length,
           contentMaxWidthPx: contentMaxWidthPx,
+          slideWindowLines: widget.slideWindowLines,
           clampScroll: !_isInteractingOrAnimating,
         );
 
@@ -996,7 +1018,7 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
                     fontSize: widget.fontSize,
                     lineHeight: lineHeight,
                     horizontalPadding: _horizontalPadding,
-                    topPadding: _topPadding,
+                    topPadding: widget.controller.contentTopPaddingPx,
                     bgColor: bgColor,
                     textColor: textColor,
                     chordColor: chordColor,
@@ -1061,10 +1083,10 @@ class _LyricsCustomPainter extends CustomPainter {
     final scrollY = controller.scrollY;
     final scrollX = controller.scrollX;
 
-    // 0. Presenter Slides focus window highlight (1 / 2 / 4 / 8 lines)
+    // 0. Presenter Slides focus window highlight (1 / 2 / 4 / 8 lines),
+    // always vertically centered in the content viewport.
     if (slideWindowLines != null && slideWindowLines! > 0) {
-      final startIdx = math.max(0, (scrollY / lineHeight).round());
-      final boxTop = topPadding + startIdx * lineHeight - scrollY - 2;
+      final boxTop = topPadding - 2;
       final boxHeight = slideWindowLines! * lineHeight + 4;
       final slideRect = Rect.fromLTWH(4, boxTop, size.width - 8, boxHeight);
       canvas.drawRRect(
@@ -1253,6 +1275,7 @@ class _LyricsCustomPainter extends CustomPainter {
       oldDelegate.fontFamily != fontFamily ||
       oldDelegate.fontSize != fontSize ||
       oldDelegate.lineHeight != lineHeight ||
+      oldDelegate.topPadding != topPadding ||
       oldDelegate.bgColor != bgColor ||
       oldDelegate.textColor != textColor ||
       oldDelegate.chordColor != chordColor ||

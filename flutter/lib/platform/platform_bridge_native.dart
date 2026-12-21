@@ -288,6 +288,20 @@ class NativePlatformBridge implements PlatformBridge {
     }
     return false;
   }
+
+  @override
+  Future<bool> isInAppReviewSupported() async {
+    if (!_useAndroidChannel) return false;
+    final ok = await _invokeSafely<bool>('isInAppReviewSupported');
+    return ok ?? false;
+  }
+
+  @override
+  Future<bool> requestInAppReview() async {
+    if (!_useAndroidChannel) return false;
+    final ok = await _invokeSafely<bool>('requestInAppReview');
+    return ok ?? false;
+  }
 }
 
 PlatformBridge createPlatformBridge() => NativePlatformBridge();

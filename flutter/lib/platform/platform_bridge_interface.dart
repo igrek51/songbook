@@ -104,6 +104,13 @@ abstract interface class PlatformBridge {
   /// Plays a short native synthesized strumming stroke tone (`down`, `up`, `mute`).
   /// Returns `false` if unavailable on the current platform.
   Future<bool> playStrumTone(String strokeType);
+
+  /// Returns `true` only on Android builds that ship Google Play In-App Review.
+  Future<bool> isInAppReviewSupported();
+
+  /// Requests the official system Google Play In-App Review bottom sheet.
+  /// Returns `false` on non-Android or FOSS builds.
+  Future<bool> requestInAppReview();
 }
 
 /// No-op implementation useful in unit/widget tests or unsupported platforms.
@@ -177,4 +184,10 @@ class NoopPlatformBridge implements PlatformBridge {
 
   @override
   Future<bool> playStrumTone(String strokeType) async => false;
+
+  @override
+  Future<bool> isInAppReviewSupported() async => false;
+
+  @override
+  Future<bool> requestInAppReview() async => false;
 }

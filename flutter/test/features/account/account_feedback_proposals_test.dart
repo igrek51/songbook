@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -10,6 +11,7 @@ import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
 import 'package:songbook/core/api/api_providers.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
+import 'package:songbook/core/chords/chords.dart';
 import 'package:songbook/core/models/models.dart';
 import 'package:songbook/core/storage/catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
@@ -17,6 +19,7 @@ import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/account/account_models.dart';
+import 'package:songbook/features/account/account_screens.dart';
 import 'package:songbook/features/account/account_service.dart';
 import 'package:songbook/platform/client_info.dart';
 import 'package:songbook/platform/secure_kv.dart';
@@ -624,6 +627,303 @@ void main() {
         // Sent request is now visible in My Requests tab.
         expect(find.text('Local Draft Song'), findsOneWidget);
         expect(find.textContaining('Garage Band'), findsOneWidget);
+      },
+    );
+  });
+
+  group('Proposal validation (format, chords, identical improvement, duplicate hash)', () {
+    test('hasValidChords, computeProposalHash, and isProposalIdenticalToOriginal', () {
+      const transformer = ChordsEditorTransformer(
+        chordsNotation: ChordsNotation.english,
+      );
+      expect(transformer.hasValidChords('Just plain lyrics\nNo chords here'), isFalse);
+      expect(transformer.hasValidChords('Empty [] brackets only'), isFalse);
+      expect(transformer.hasValidChords('[G]Wish you were [C]here'), isTrue);
+
+      final orig = Song(
+        id: 'orig-1',
+        title: 'Wonderwall',
+        artists: const [Artist(id: 'a1', name: 'Oasis')],
+        versions: [
+          SongVersion(
+            id: 'v1',
+            songId: 'orig-1',
+            versionNumber: 1,
+            isDefault: true,
+            content: '[Em7]Today is gonna be the day',
+          ),
+        ],
+      );
+      expect(
+        isProposalIdenticalToOriginal(
+          original: orig,
+          proposedTitle: 'Wonderwall',
+          proposedArtist: 'Oasis',
+          proposedContent: '[Em7]Today is gonna be the day',
+        ),
+        isTrue,
+      );
+      expect(
+        isProposalIdenticalToOriginal(
+          original: orig,
+          proposedTitle: 'Wonderwall',
+          proposedArtist: 'Oasis',
+          proposedContent: '[Em7]Today is gonna be the [G]day',
+        ),
+        isFalse,
+      );
+
+      final h1 = computeProposalHash(
+        title: '  Blackbird  ',
+        artist: 'The Beatles',
+        content: '[G]Blackbird singing\r\n',
+      );
+      final h2 = computeProposalHash(
+        title: 'Blackbird',
+        artist: 'The Beatles',
+        content: '[G]Blackbird singing',
+      );
+      final h3 = computeProposalHash(
+        title: 'Blackbird',
+        artist: 'The Beatles',
+        content: '[G]Blackbird singing [C]in the dead of night',
+      );
+      expect(h1, h2);
+      expect(h1, isNot(h3));
+    });
+
+    testWidgets(
+      'blocks unformatted songs, chordless songs, unchanged improvements, and duplicate proposals by hash',
+      (tester) async {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        final kv = InMemorySecureKvStore();
+
+        await catalogStore.upsertSongs([
+          Song(
+            id: 'orig-ww',
+            title: 'Wonderwall',
+            artists: const [Artist(id: 'a1', name: 'Oasis')],
+            versions: [
+              SongVersion(
+                id: 'v1',
+                songId: 'orig-ww',
+                versionNumber: 1,
+                isDefault: true,
+                content: '[Em7]Today is gonna be the day',
+              ),
+            ],
+          ),
+        ]);
+
+        final submittedPayloads = <Map<String, Object?>>[];
+        final serverProposals = <Map<String, Object?>>[
+          {
+            'id': 'p-existing',
+            'title': 'Already Sent Song',
+            'artist': 'Known Artist',
+            'content': '[G]Already submitted [C]once',
+            'status': 'proposed',
+          },
+        ];
+
+        final dio = Dio(
+          BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+        );
+        dio.httpClientAdapter = _MockJsonAdapter((opts) async {
+          if (opts.path == '/accounts/me/proposals') {
+            return (200, {'proposals': serverProposals, 'has_more': false});
+          }
+          if (opts.path == '/proposals' && opts.method == 'POST') {
+            final data = (opts.data as Map).cast<String, Object?>();
+            submittedPayloads.add(data);
+            final created = {
+              'id': 'p-${submittedPayloads.length}',
+              'title': data['title'],
+              'artist': data['artist'],
+              'content': data['content'],
+              'status': 'proposed',
+              'original_song_id': data['original_song_id'],
+            };
+            serverProposals.add(created);
+            return (201, created);
+          }
+          return (200, const <String, Object?>{});
+        });
+
+        final router = createAppRouter(initialLocation: AppRoutes.top);
+        addTearDown(router.dispose);
+        BuildContext? hostContext;
+        WidgetRef? hostRef;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(kv),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              songbookDioProvider.overrideWithValue(dio),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: Consumer(
+              builder: (context, ref, _) {
+                hostRef = ref;
+                return const SongbookApp();
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        hostContext = tester.element(find.byType(Scaffold).first);
+
+        Future<void> openFor(CustomSong song) async {
+          unawaited(showProposeSongDialog(hostContext!, hostRef!, song));
+          await tester.pumpAndSettle();
+        }
+
+        // 1. Unformatted song (unclosed bracket) -> blocked with editor & guide buttons.
+        await openFor(
+          CustomSong(
+            id: 'c-bad',
+            title: 'Broken Song',
+            artist: 'Band',
+            content: '[G]Unclosed bracket [Am here',
+          ),
+        );
+        expect(
+          find.byKey(const ValueKey<String>('proposal_blocking_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Fix formatting before submitting'),
+          findsOneWidget,
+        );
+        expect(find.text('Open Chord Format Guide'), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const ValueKey<String>('proposal_submit_btn')),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        // 2. Song without any chords -> blocked and offers Chord Format Guide.
+        await openFor(
+          CustomSong(
+            id: 'c-nochords',
+            title: 'Lyrics Only',
+            artist: 'Poet',
+            content: 'Just plain lyrics without any chords',
+          ),
+        );
+        expect(
+          find.textContaining('does not contain any chords yet'),
+          findsOneWidget,
+        );
+        expect(find.text('Open Chord Format Guide'), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const ValueKey<String>('proposal_submit_btn')),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        // 3. Improvement identical to original catalog song -> blocked with reason.
+        await openFor(
+          CustomSong(
+            id: 'c-same',
+            title: 'Wonderwall',
+            artist: 'Oasis',
+            content: '[Em7]Today is gonna be the day',
+            originalSongId: 'orig-ww',
+          ),
+        );
+        expect(
+          find.textContaining('No changes detected compared to the original'),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const ValueKey<String>('proposal_submit_btn')),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        // 4. Duplicate proposal already on user's proposals list -> blocked by hash.
+        await openFor(
+          CustomSong(
+            id: 'c-dup',
+            title: 'Already Sent Song',
+            artist: 'Known Artist',
+            content: '[G]Already submitted [C]once',
+          ),
+        );
+        expect(
+          find.textContaining('already submitted this exact proposal'),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const ValueKey<String>('proposal_submit_btn')),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        // 5. Valid formatted song with chords & new hash -> submits once, then blocks duplicate retry.
+        final validSong = CustomSong(
+          id: 'c-ok',
+          title: 'Brand New Tune',
+          artist: 'Indie Band',
+          content: '[G]Fresh chords [D]ready to [Em]play',
+        );
+        await openFor(validSong);
+        expect(
+          find.byKey(const ValueKey<String>('proposal_blocking_banner')),
+          findsNothing,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('proposal_submit_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(submittedPayloads, hasLength(1));
+
+        // Re-opening for the exact same song immediately blocks as duplicate!
+        await openFor(validSong);
+        expect(
+          find.textContaining('already submitted this exact proposal'),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const ValueKey<String>('proposal_submit_btn')),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
       },
     );
   });

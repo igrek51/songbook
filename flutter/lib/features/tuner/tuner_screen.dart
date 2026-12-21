@@ -12,6 +12,7 @@ import '../../l10n/app_strings.dart';
 import '../../platform/microphone_stream.dart';
 import '../../platform/platform_bridge.dart';
 import '../catalog/library_controller.dart';
+import '../settings/app_rating_sheet.dart';
 
 const int _kTunerWindowSize = 4096;
 const double _kPlotMaxCents = 50.0;
@@ -56,6 +57,7 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
 
   bool _isListening = false;
   bool _isStarting = false;
+  bool _recordedTunerMilestone = false;
   MicrophoneStartStatus? _errorStatus;
   String? _errorDetail;
 
@@ -169,6 +171,14 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
     }
 
     if (reading != null) {
+      if (!_recordedTunerMilestone) {
+        _recordedTunerMilestone = true;
+        unawaited(
+          ref
+              .read(libraryControllerProvider.notifier)
+              .recordRatingMilestone(RatingMilestones.tuner),
+        );
+      }
       _lastPitchTickMs = nowMs;
       _history.add(
         _PitchPlotSample(

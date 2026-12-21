@@ -60,6 +60,8 @@ void main() {
 
   group('User models & AppSettings', () {
     test('AppSettings serializes and restores all fields cleanly', () {
+      expect(AppSettings().chordsDisplayStyle, ChordsDisplayStyle.chordsInline);
+      expect(ChordsDisplayStyle.fromId(null), ChordsDisplayStyle.chordsInline);
       expect(AppSettings().chordDiagramStyle, ChordDiagramStyle.horizontal);
       expect(ChordDiagramStyle.fromId(null), ChordDiagramStyle.horizontal);
 

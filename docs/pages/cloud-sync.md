@@ -11,7 +11,7 @@ Songbook stores your backup directly inside **your own Google Drive** (`Songbook
 1. Open **Settings > Sync & Data > Cloud Backup**.
 2. Tap **Sign in** with Google.
 3. Enable **Automatic backup & sync** to automatically sync changes after you edit songs, playlists, or favorites.
-4. Use **Open Songbook/** right next to **Cloud Backup** anytime to jump straight to your `Songbook/` folder in Google Drive.
+4. Use **Backup folder** right next to **Cloud Backup** anytime to jump straight to your `Songbook/` folder in Google Drive.
 
 ### Safe Two-Way Merge (No Data Loss)
 

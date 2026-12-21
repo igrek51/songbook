@@ -8,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/router.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
-import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
 import '../shares/qr_code_dialog.dart';
 import 'cast_controller.dart';
@@ -21,7 +20,8 @@ import 'cast_service.dart';
 const String kLastCastRoomKvKey = 'songcast_last_room_code';
 
 /// SongCast v2 Hub Screen:
-/// - Disconnected: Two prominent cards ("Start a Cast room" / "Join by 6-digit code")
+/// - Disconnected: Prominent cards ("Restore room" when available,
+///   "Start a SongCast room", and "Join by 6-digit code")
 /// - Connected: Live room dashboard with room link copy, Now Playing card,
 ///   attached shared playlist queue, spectator/presenter controls, and chat.
 class SongCastScreen extends ConsumerStatefulWidget {
@@ -54,6 +54,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
     }
     if (cast.isInRoom && cast.shortId != null && cast.shortId!.isNotEmpty) {
       _previousRoomCode = cast.shortId;
+      _lastAutoOpenedSongKey = _songKeyFor(cast);
       unawaited(_persistLastRoomCode(cast.shortId!));
     } else {
       unawaited(_loadPreviousRoomCode());
@@ -185,6 +186,12 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
     });
   }
 
+  static String? _songKeyFor(CastUiState cast) {
+    final song = cast.session?.song;
+    if (!cast.isInRoom || song == null) return null;
+    return '${cast.shortId}:${song.id}:${song.title}';
+  }
+
   static String _formatDisplayRoomCode(String shortId) {
     final clean = shortId.trim();
     if (clean.length == 6) {
@@ -216,18 +223,30 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
           setState(() => _previousRoomCode = shortId);
         }
       }
-      final song = next.session?.song;
-      if (next.isSpectator && next.autoOpenSong && song != null) {
-        final songKey = '${next.shortId}:${song.id}:${song.title}';
-        if (_lastAutoOpenedSongKey != songKey) {
-          _lastAutoOpenedSongKey = songKey;
+      final nextSongKey = _songKeyFor(next);
+      final prevSongKey = prev == null ? null : _songKeyFor(prev);
+      final justJoinedRoom = prev?.isInRoom != true && next.isInRoom;
+      if (justJoinedRoom) {
+        // Stay on the SongCast Hub when joining or restoring a room; only
+        // auto-open when the presenter selects a new song afterwards.
+        _lastAutoOpenedSongKey = nextSongKey;
+        return;
+      }
+      final songChanged = nextSongKey != prevSongKey;
+      if (next.isSpectator &&
+          next.autoOpenSong &&
+          nextSongKey != null &&
+          songChanged) {
+        if (_lastAutoOpenedSongKey != nextSongKey) {
+          _lastAutoOpenedSongKey = nextSongKey;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted &&
-                (ModalRoute.of(context)?.isCurrent ?? false)) {
+            if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
               unawaited(context.push('${AppRoutes.song}/cast/live'));
             }
           });
         }
+      } else if (nextSongKey == null) {
+        _lastAutoOpenedSongKey = null;
       }
     });
 
@@ -341,8 +360,74 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
             ),
           ),
         const SizedBox(height: 16),
-        // Card 1: Start a Cast room
+        // Card 0 (when available): Restore previous room
+        if (_previousRoomCode != null && _previousRoomCode!.isNotEmpty) ...[
+          Card(
+            key: const ValueKey<String>('cast_restore_room_card'),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.restore, color: colorScheme.primary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          s.t(
+                            'Restore room #$_previousRoomCode',
+                            'Przywróć pokój #$_previousRoomCode',
+                          ),
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.t(
+                      'Reconnect to your recent SongCast session right where you left off.',
+                      'Wróć do ostatniego pokoju SongCast dokładnie tam, gdzie skończyłeś.',
+                    ),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    key: const ValueKey<String>('cast_restore_room_btn'),
+                    onPressed: cast.isBusy
+                        ? null
+                        : () async {
+                            final ok = await ref
+                                .read(castControllerProvider.notifier)
+                                .rejoinPreviousRoom();
+                            if (!ok) {
+                              await _clearLastRoomCode();
+                              if (mounted) {
+                                setState(() => _previousRoomCode = null);
+                              }
+                            }
+                          },
+                    icon: cast.isBusy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.restore),
+                    label: Text(s.t('Restore room', 'Przywróć pokój')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        // Card 1: Start a SongCast room
         Card(
+          key: const ValueKey<String>('cast_start_room_card'),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -354,7 +439,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        s.t('Start a Cast room', 'Utwórz pokój SongCast'),
+                        s.t('Start a SongCast room', 'Utwórz pokój SongCast'),
                         style: theme.textTheme.titleMedium,
                       ),
                     ),
@@ -465,31 +550,6 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
             ),
           ),
         ),
-        if (_previousRoomCode != null && _previousRoomCode!.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: cast.isBusy
-                ? null
-                : () async {
-                    final ok = await ref
-                        .read(castControllerProvider.notifier)
-                        .rejoinPreviousRoom();
-                    if (!ok) {
-                      await _clearLastRoomCode();
-                      if (mounted) {
-                        setState(() => _previousRoomCode = null);
-                      }
-                    }
-                  },
-            icon: const Icon(Icons.restore, size: 18),
-            label: Text(
-              s.t(
-                'Restore room #$_previousRoomCode',
-                'Przywróć pokój #$_previousRoomCode',
-              ),
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -711,35 +771,24 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                   children: [
                     FilledButton.tonalIcon(
                       onPressed: () async {
-                        final shared = await ref
-                            .read(platformBridgeProvider)
-                            .shareText(
-                              text: cast.shareRoomUrl,
-                              subject: s.t(
-                                'Join SongCast #${cast.shortId}',
-                                'Dołącz do SongCast #${cast.shortId}',
-                              ),
-                            );
-                        if (!shared) {
-                          await Clipboard.setData(
-                            ClipboardData(text: cast.shareRoomUrl),
-                          );
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  s.t(
-                                    'Room link copied',
-                                    'Skopiowano link do pokoju',
-                                  ),
+                        await Clipboard.setData(
+                          ClipboardData(text: cast.shareRoomUrl),
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                s.t(
+                                  'Room link copied',
+                                  'Skopiowano link do pokoju',
                                 ),
                               ),
-                            );
-                          }
+                            ),
+                          );
                         }
                       },
-                      icon: const Icon(Icons.share, size: 18),
-                      label: Text(s.t('Share link', 'Udostępnij link')),
+                      icon: const Icon(Icons.copy, size: 18),
+                      label: Text(s.t('Copy link', 'Kopiuj link')),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => unawaited(
@@ -782,9 +831,29 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  s.t('Now Playing', 'Teraz odtwarzane'),
-                  style: theme.textTheme.labelLarge,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.t('Now Playing', 'Teraz odtwarzane'),
+                        style: theme.textTheme.labelLarge,
+                      ),
+                    ),
+                    if (cast.isPresenter && song != null)
+                      TextButton.icon(
+                        key: const ValueKey<String>('cast_clear_song_btn'),
+                        onPressed: () => unawaited(
+                          ref
+                              .read(castControllerProvider.notifier)
+                              .clearPresentedSong(),
+                        ),
+                        icon: const Icon(Icons.clear, size: 18),
+                        label: Text(s.t('Clear', 'Wyczyść')),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 if (song == null)

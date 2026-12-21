@@ -9,6 +9,7 @@ import '../../core/chords/chords.dart';
 import '../../core/models/enums.dart';
 import '../../l10n/app_strings.dart';
 import '../catalog/library_controller.dart';
+import '../settings/app_rating_sheet.dart';
 import 'chord_diagram_painters.dart';
 
 String instrumentLabel(ChordsInstrument instrument, [AppStrings? strings]) {
@@ -30,6 +31,11 @@ Future<void> showSongChordsSheet(
   String? initialChord,
   ChordsInstrument? initialInstrument,
 }) async {
+  unawaited(
+    ref
+        .read(libraryControllerProvider.notifier)
+        .recordRatingMilestone(RatingMilestones.chordDiagrams),
+  );
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -516,6 +522,14 @@ class _ChordDiagramsScreenState extends ConsumerState<ChordDiagramsScreen>
     super.initState();
     _tabController = TabController(length: 2, vsync: this)
       ..addListener(_handleTabChange);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        ref
+            .read(libraryControllerProvider.notifier)
+            .recordRatingMilestone(RatingMilestones.chordDiagrams),
+      );
+    });
   }
 
   void _handleTabChange() {

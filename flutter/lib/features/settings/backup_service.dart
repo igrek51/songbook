@@ -588,6 +588,19 @@ class PortableBackupService {
       tweaks: tweaksByKey.values.toList(growable: false),
       settings: existing.settings.copyWith(
         customSongFolders: activeFolders.toList()..sort(),
+        ratingPromptShown:
+            existing.settings.ratingPromptShown ||
+            incoming.settings.ratingPromptShown,
+        ratingSongsOpenedCount:
+            existing.settings.ratingSongsOpenedCount >=
+                incoming.settings.ratingSongsOpenedCount
+            ? existing.settings.ratingSongsOpenedCount
+            : incoming.settings.ratingSongsOpenedCount,
+        ratingMilestones:
+            ({
+              ...existing.settings.ratingMilestones,
+              ...incoming.settings.ratingMilestones,
+            }.toList()..sort()),
       ),
     );
   }

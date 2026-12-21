@@ -17,6 +17,7 @@ import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
+import '../settings/app_rating_sheet.dart';
 import '../settings/backup_service.dart';
 import 'catalog_search_engine.dart';
 
@@ -316,7 +317,9 @@ class LibraryController extends Notifier<LibraryState> {
 
   Future<void> _runInitialBackgroundSyncs() async {
     unawaited(ref.read(unreadFeedbackCountProvider.notifier).refresh());
-    await syncCatalog(silent: true);
+    if (state.settings.refreshCatalogOnStartup) {
+      await syncCatalog(silent: true);
+    }
     await syncDriveIfAutoEnabled();
   }
 
@@ -500,6 +503,31 @@ class LibraryController extends Notifier<LibraryState> {
     await ref.read(userDataStoreProvider).recordSongOpen(refItem, nowMs);
     final updated = await ref.read(userDataStoreProvider).getHistory();
     state = state.copyWith(history: updated);
+    if (!state.settings.ratingPromptShown &&
+        state.settings.ratingSongsOpenedCount < kRatingMinSongsOpened) {
+      await updateSettings(
+        state.settings.copyWith(
+          ratingSongsOpenedCount: state.settings.ratingSongsOpenedCount + 1,
+        ),
+      );
+    }
+  }
+
+  Future<void> recordRatingMilestone(String milestoneId) async {
+    final clean = milestoneId.trim();
+    if (clean.isEmpty) return;
+    if (state.settings.ratingPromptShown) return;
+    if (state.settings.ratingMilestones.contains(clean)) return;
+    await updateSettings(
+      state.settings.copyWith(
+        ratingMilestones: [...state.settings.ratingMilestones, clean],
+      ),
+    );
+  }
+
+  Future<void> markRatingPromptShown() async {
+    if (state.settings.ratingPromptShown) return;
+    await updateSettings(state.settings.copyWith(ratingPromptShown: true));
   }
 
   Future<void> recordArtistOpen(String artistName) async {
@@ -548,6 +576,7 @@ class LibraryController extends Notifier<LibraryState> {
     await _recordPlaylistUpdated(playlist.id);
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
+    unawaited(recordRatingMilestone(RatingMilestones.playlistOrCast));
     _scheduleAutoFolderBackup();
     return playlist;
   }
@@ -719,6 +748,7 @@ class LibraryController extends Notifier<LibraryState> {
     );
 
     await userStore.upsertCustomSong(toSave);
+    unawaited(recordRatingMilestone(RatingMilestones.customSong));
 
     // Ensure folder is tracked in settings if non-empty.
     final folder = toSave.folder?.trim();
@@ -942,6 +972,47 @@ class LibraryController extends Notifier<LibraryState> {
       count++;
     }
     return count;
+  }
+
+  ({SongListItem item, String? playlistId, int? playlistIndex})?
+  pickRandomSongWithContext({SongRef? exclude, String? playlistId}) {
+    if (state.settings.randomFromOpenedPlaylist &&
+        playlistId != null &&
+        playlistId.isNotEmpty) {
+      final playlist = state.playlists
+          .where((p) => p.id == playlistId)
+          .firstOrNull;
+      if (playlist != null) {
+        final entries = <({SongListItem item, int index})>[];
+        for (var i = 0; i < playlist.songs.length; i++) {
+          final resolved = state.resolveRef(playlist.songs[i]);
+          if (resolved != null) {
+            entries.add((item: resolved, index: i));
+          }
+        }
+        if (entries.length > 1) {
+          var candidates = entries;
+          if (exclude != null) {
+            final different = entries
+                .where((e) => e.item.ref.storageKey != exclude.storageKey)
+                .toList(growable: false);
+            if (different.isNotEmpty) {
+              candidates = different;
+            }
+          }
+          final chosen = candidates[_random.nextInt(candidates.length)];
+          return (
+            item: chosen.item,
+            playlistId: playlist.id,
+            playlistIndex: chosen.index,
+          );
+        }
+      }
+    }
+
+    final picked = pickRandomSong(exclude: exclude);
+    if (picked == null) return null;
+    return (item: picked, playlistId: null, playlistIndex: null);
   }
 
   SongListItem? pickRandomSong({SongRef? exclude}) {

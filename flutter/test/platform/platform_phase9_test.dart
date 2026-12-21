@@ -109,6 +109,12 @@ class _FakePlatformBridge implements PlatformBridge {
   @override
   Future<bool> playStrumTone(String strokeType) async => true;
 
+  @override
+  Future<bool> isInAppReviewSupported() async => false;
+
+  @override
+  Future<bool> requestInAppReview() async => false;
+
   Future<void> close() => controller.close();
 }
 

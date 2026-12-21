@@ -1,5 +1,6 @@
 import '../../models/enums.dart';
 import '../detect/key_detector.dart';
+import '../model/lyrics_model.dart';
 import '../parser/chord_parser.dart';
 import '../parser/lyrics_extractor.dart';
 import '../render/chords_notation_converter.dart';
@@ -450,6 +451,40 @@ class ChordsEditorTransformer {
       selectionStart: end,
       selectionEnd: end + copied.length,
     );
+  }
+
+  /// Returns `true` if [text] contains at least one recognized chord inside
+  /// square brackets (ignoring `{section:tab}` blocks).
+  bool hasValidChords(String text) {
+    final parser = ChordParser(chordsNotation);
+    final nonTabLines = <String>[];
+    var inTab = false;
+    for (final line in text.split('\n')) {
+      if (_tabStartRegex.hasMatch(line)) {
+        inTab = true;
+        continue;
+      }
+      if (_tabEndRegex.hasMatch(line)) {
+        inTab = false;
+        continue;
+      }
+      if (!inTab) nonTabLines.add(line);
+    }
+    final filtered = nonTabLines.join('\n');
+
+    for (final match in _multilineBracketRegex.allMatches(filtered)) {
+      final group = match.group(1)!;
+      if (group.trim().isEmpty) continue;
+      final unknowns = <String>{};
+      final fragments = parser.parseChordFragments(group, unknowns);
+      for (final frag in fragments) {
+        if (frag.type == ChordFragmentType.singleChord ||
+            frag.type == ChordFragmentType.compoundChord) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /// Validate brackets, chord symbols, and canonical formatting.

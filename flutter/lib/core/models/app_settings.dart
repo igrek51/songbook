@@ -10,7 +10,7 @@ class AppSettings {
     this.colorScheme = ColorSchemePreference.dark,
     this.pureBlackDarkTheme = false,
     this.chordsInstrument = ChordsInstrument.guitar,
-    this.chordsDisplayStyle = ChordsDisplayStyle.chordsAbove,
+    this.chordsDisplayStyle = ChordsDisplayStyle.chordsInline,
     this.chordDiagramStyle = ChordDiagramStyle.horizontal,
     this.fontFamily = FontFamilyPreference.sans,
     this.editorFontFamily = FontFamilyPreference.monospace,
@@ -27,6 +27,7 @@ class AppSettings {
     this.castScrollControl = CastScrollControl.shareScroll,
     this.homeScreen = HomeScreenPreference.topSongs,
     this.randomPlaylistSongs = false,
+    this.randomFromOpenedPlaylist = true,
     this.restoreTransposition = true,
     this.playChordOnTap = true,
     this.openChordDiagramOnTap = true,
@@ -35,17 +36,22 @@ class AppSettings {
     this.horizontalScroll = false,
     this.forceSharpNotes = false,
     this.songLyricsSearch = true,
+    this.refreshCatalogOnStartup = true,
     this.syncBackupAutomatically = false,
     this.autoBackupToLocalFolder = false,
     this.saveCustomSongsBackups = true,
     this.keepCustomSongsInSync = false,
     this.lastDriveBackupTimestamp = 0,
     this.localBackupFolderUri,
+    this.ratingPromptShown = false,
+    this.ratingSongsOpenedCount = 0,
+    List<String> ratingMilestones = const [],
     List<String> excludedLanguages = const [],
     List<String> customSongFolders = const [],
     List<PreviewTopBarAction> previewTopBarActions =
         PreviewTopBarAction.defaultActions,
-  }) : excludedLanguages = List<String>.unmodifiable(excludedLanguages),
+  }) : ratingMilestones = List<String>.unmodifiable(ratingMilestones),
+       excludedLanguages = List<String>.unmodifiable(excludedLanguages),
        customSongFolders = List<String>.unmodifiable(customSongFolders),
        previewTopBarActions = List<PreviewTopBarAction>.unmodifiable(
          previewTopBarActions,
@@ -73,6 +79,7 @@ class AppSettings {
   final CastScrollControl castScrollControl;
   final HomeScreenPreference homeScreen;
   final bool randomPlaylistSongs;
+  final bool randomFromOpenedPlaylist;
   final bool restoreTransposition;
   final bool playChordOnTap;
   final bool openChordDiagramOnTap;
@@ -81,12 +88,16 @@ class AppSettings {
   final bool horizontalScroll;
   final bool forceSharpNotes;
   final bool songLyricsSearch;
+  final bool refreshCatalogOnStartup;
   final bool syncBackupAutomatically;
   final bool autoBackupToLocalFolder;
   final bool saveCustomSongsBackups;
   final bool keepCustomSongsInSync;
   final int lastDriveBackupTimestamp;
   final String? localBackupFolderUri;
+  final bool ratingPromptShown;
+  final int ratingSongsOpenedCount;
+  final List<String> ratingMilestones;
   final List<String> excludedLanguages;
   final List<String> customSongFolders;
   final List<PreviewTopBarAction> previewTopBarActions;
@@ -114,6 +125,7 @@ class AppSettings {
     CastScrollControl? castScrollControl,
     HomeScreenPreference? homeScreen,
     bool? randomPlaylistSongs,
+    bool? randomFromOpenedPlaylist,
     bool? restoreTransposition,
     bool? playChordOnTap,
     bool? openChordDiagramOnTap,
@@ -122,6 +134,7 @@ class AppSettings {
     bool? horizontalScroll,
     bool? forceSharpNotes,
     bool? songLyricsSearch,
+    bool? refreshCatalogOnStartup,
     bool? syncBackupAutomatically,
     bool? autoBackupToLocalFolder,
     bool? saveCustomSongsBackups,
@@ -129,6 +142,9 @@ class AppSettings {
     int? lastDriveBackupTimestamp,
     String? localBackupFolderUri,
     bool clearLocalBackupFolderUri = false,
+    bool? ratingPromptShown,
+    int? ratingSongsOpenedCount,
+    List<String>? ratingMilestones,
     List<String>? excludedLanguages,
     List<String>? customSongFolders,
     List<PreviewTopBarAction>? previewTopBarActions,
@@ -161,6 +177,8 @@ class AppSettings {
       castScrollControl: castScrollControl ?? this.castScrollControl,
       homeScreen: homeScreen ?? this.homeScreen,
       randomPlaylistSongs: randomPlaylistSongs ?? this.randomPlaylistSongs,
+      randomFromOpenedPlaylist:
+          randomFromOpenedPlaylist ?? this.randomFromOpenedPlaylist,
       restoreTransposition: restoreTransposition ?? this.restoreTransposition,
       playChordOnTap: playChordOnTap ?? this.playChordOnTap,
       openChordDiagramOnTap:
@@ -170,6 +188,8 @@ class AppSettings {
       horizontalScroll: horizontalScroll ?? this.horizontalScroll,
       forceSharpNotes: forceSharpNotes ?? this.forceSharpNotes,
       songLyricsSearch: songLyricsSearch ?? this.songLyricsSearch,
+      refreshCatalogOnStartup:
+          refreshCatalogOnStartup ?? this.refreshCatalogOnStartup,
       syncBackupAutomatically:
           syncBackupAutomatically ?? this.syncBackupAutomatically,
       autoBackupToLocalFolder:
@@ -183,6 +203,10 @@ class AppSettings {
       localBackupFolderUri: clearLocalBackupFolderUri
           ? null
           : (localBackupFolderUri ?? this.localBackupFolderUri),
+      ratingPromptShown: ratingPromptShown ?? this.ratingPromptShown,
+      ratingSongsOpenedCount:
+          ratingSongsOpenedCount ?? this.ratingSongsOpenedCount,
+      ratingMilestones: ratingMilestones ?? this.ratingMilestones,
       excludedLanguages: excludedLanguages ?? this.excludedLanguages,
       customSongFolders: customSongFolders ?? this.customSongFolders,
       previewTopBarActions: previewTopBarActions ?? this.previewTopBarActions,
@@ -193,6 +217,7 @@ class AppSettings {
     final rawExcluded = json['excluded_languages'];
     final rawFolders = json['custom_song_folders'];
     final rawActions = json['preview_top_bar_actions'];
+    final rawRatingMilestones = json['rating_milestones'];
 
     final parsedActions = rawActions is List
         ? rawActions
@@ -253,6 +278,8 @@ class AppSettings {
       randomPlaylistSongs:
           ((json['random_playlist_songs'] as bool?) ?? false) ||
           ((json['random_favourite_songs_only'] as bool?) ?? false),
+      randomFromOpenedPlaylist:
+          (json['random_from_opened_playlist'] as bool?) ?? true,
       restoreTransposition: (json['restore_transposition'] as bool?) ?? true,
       playChordOnTap: (json['play_chord_on_tap'] as bool?) ?? true,
       openChordDiagramOnTap:
@@ -262,6 +289,8 @@ class AppSettings {
       horizontalScroll: (json['horizontal_scroll'] as bool?) ?? false,
       forceSharpNotes: (json['force_sharp_notes'] as bool?) ?? false,
       songLyricsSearch: (json['song_lyrics_search'] as bool?) ?? true,
+      refreshCatalogOnStartup:
+          (json['refresh_catalog_on_startup'] as bool?) ?? true,
       syncBackupAutomatically:
           (json['sync_backup_automatically'] as bool?) ?? false,
       autoBackupToLocalFolder:
@@ -276,6 +305,12 @@ class AppSettings {
       lastDriveBackupTimestamp:
           (json['last_drive_backup_timestamp'] as num?)?.toInt() ?? 0,
       localBackupFolderUri: json['local_backup_folder_uri'] as String?,
+      ratingPromptShown: (json['rating_prompt_shown'] as bool?) ?? false,
+      ratingSongsOpenedCount:
+          (json['rating_songs_opened_count'] as num?)?.toInt() ?? 0,
+      ratingMilestones: rawRatingMilestones is List
+          ? rawRatingMilestones.map((e) => e.toString()).toList(growable: false)
+          : const [],
       excludedLanguages: rawExcluded is List
           ? rawExcluded.map((e) => e.toString()).toList(growable: false)
           : const [],
@@ -309,6 +344,7 @@ class AppSettings {
     'cast_scroll_control_id': castScrollControl.id,
     'home_screen_id': homeScreen.id,
     'random_playlist_songs': randomPlaylistSongs,
+    'random_from_opened_playlist': randomFromOpenedPlaylist,
     'restore_transposition': restoreTransposition,
     'play_chord_on_tap': playChordOnTap,
     'open_chord_diagram_on_tap': openChordDiagramOnTap,
@@ -317,12 +353,16 @@ class AppSettings {
     'horizontal_scroll': horizontalScroll,
     'force_sharp_notes': forceSharpNotes,
     'song_lyrics_search': songLyricsSearch,
+    'refresh_catalog_on_startup': refreshCatalogOnStartup,
     'sync_backup_automatically': syncBackupAutomatically,
     'auto_backup_to_local_folder': autoBackupToLocalFolder,
     'save_custom_songs_backups': saveCustomSongsBackups,
     'keep_custom_songs_in_sync': keepCustomSongsInSync,
     'last_drive_backup_timestamp': lastDriveBackupTimestamp,
     'local_backup_folder_uri': localBackupFolderUri,
+    'rating_prompt_shown': ratingPromptShown,
+    'rating_songs_opened_count': ratingSongsOpenedCount,
+    'rating_milestones': ratingMilestones,
     'excluded_languages': excludedLanguages,
     'custom_song_folders': customSongFolders,
     'preview_top_bar_actions': [
@@ -357,6 +397,7 @@ class AppSettings {
           castScrollControl == other.castScrollControl &&
           homeScreen == other.homeScreen &&
           randomPlaylistSongs == other.randomPlaylistSongs &&
+          randomFromOpenedPlaylist == other.randomFromOpenedPlaylist &&
           restoreTransposition == other.restoreTransposition &&
           playChordOnTap == other.playChordOnTap &&
           openChordDiagramOnTap == other.openChordDiagramOnTap &&
@@ -365,12 +406,16 @@ class AppSettings {
           horizontalScroll == other.horizontalScroll &&
           forceSharpNotes == other.forceSharpNotes &&
           songLyricsSearch == other.songLyricsSearch &&
+          refreshCatalogOnStartup == other.refreshCatalogOnStartup &&
           syncBackupAutomatically == other.syncBackupAutomatically &&
           autoBackupToLocalFolder == other.autoBackupToLocalFolder &&
           saveCustomSongsBackups == other.saveCustomSongsBackups &&
           keepCustomSongsInSync == other.keepCustomSongsInSync &&
           lastDriveBackupTimestamp == other.lastDriveBackupTimestamp &&
           localBackupFolderUri == other.localBackupFolderUri &&
+          ratingPromptShown == other.ratingPromptShown &&
+          ratingSongsOpenedCount == other.ratingSongsOpenedCount &&
+          listEquals(ratingMilestones, other.ratingMilestones) &&
           listEquals(excludedLanguages, other.excludedLanguages) &&
           listEquals(customSongFolders, other.customSongFolders) &&
           listEquals(previewTopBarActions, other.previewTopBarActions);
@@ -399,6 +444,7 @@ class AppSettings {
     castScrollControl,
     homeScreen,
     randomPlaylistSongs,
+    randomFromOpenedPlaylist,
     restoreTransposition,
     playChordOnTap,
     openChordDiagramOnTap,
@@ -407,11 +453,14 @@ class AppSettings {
     horizontalScroll,
     forceSharpNotes,
     songLyricsSearch,
+    refreshCatalogOnStartup,
     syncBackupAutomatically,
     autoBackupToLocalFolder,
     saveCustomSongsBackups,
     keepCustomSongsInSync,
     lastDriveBackupTimestamp,
     localBackupFolderUri,
+    ratingPromptShown,
+    ratingSongsOpenedCount,
   ]);
 }

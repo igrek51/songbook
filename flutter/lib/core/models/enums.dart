@@ -80,7 +80,7 @@ enum ChordsDisplayStyle {
     for (final value in values) {
       if (value.id == id) return value;
     }
-    return ChordsDisplayStyle.chordsAbove;
+    return ChordsDisplayStyle.chordsInline;
   }
 }
 

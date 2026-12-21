@@ -26,6 +26,7 @@ import '../editor/drive_songs_sheet.dart';
 import '../preview/chord_diagrams_screen.dart';
 import '../preview/preview_panels.dart';
 import '../secret/secret_commands_dialog.dart';
+import 'app_rating_sheet.dart';
 import 'backup_service.dart';
 
 enum _SettingsCategory {
@@ -274,6 +275,15 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.catalog,
   ),
   _SearchableSettingEntry(
+    keyId: 'refresh_catalog_startup',
+    title: 'Refresh catalog on startup',
+    titlePl: 'Odświeżaj katalog przy starcie',
+    subtitle: 'Automatically check for catalog updates when opening Songbook',
+    subtitlePl: 'Automatycznie sprawdzaj aktualizacje katalogu po uruchomieniu',
+    keywords: 'refresh catalog startup sync auto update launch katalog start odświeżaj synchronizacja',
+    category: _SettingsCategory.catalog,
+  ),
+  _SearchableSettingEntry(
     keyId: 'account_nickname',
     title: 'Account nickname & device ID',
     titlePl: 'Nick konta i ID urządzenia',
@@ -311,6 +321,15 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     subtitlePl: 'Zapisuj automatyczne kopie zapasowe w wybranym folderze na urządzeniu',
     keywords: 'local folder saf syncthing auto backup directory folder lokalny kopia automatyczna',
     category: _SettingsCategory.backup,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'rate_app',
+    title: 'Rate the app',
+    titlePl: 'Oceń aplikację',
+    subtitle: 'Support Songbook with a 5-star review on Google Play',
+    subtitlePl: 'Wesprzyj Songbooka 5-gwiazdkową oceną w Google Play',
+    keywords: 'rate review stars google play 5 star support oceń opinia gwiazdki',
+    category: _SettingsCategory.about,
   ),
   _SearchableSettingEntry(
     keyId: 'user_manual',
@@ -479,20 +498,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
     }
     final trimmed = _query.trim().toLowerCase();
+    final inAppReviewSupported =
+        ref.watch(inAppReviewSupportedProvider).value ?? false;
     final matches = trimmed.isEmpty
         ? const <_SearchableSettingEntry>[]
         : _searchableEntries
               .where(
                 (e) =>
-                    e.title.toLowerCase().contains(trimmed) ||
-                    e.titlePl.toLowerCase().contains(trimmed) ||
-                    e.subtitle.toLowerCase().contains(trimmed) ||
-                    e.subtitlePl.toLowerCase().contains(trimmed) ||
-                    e.keywords.contains(trimmed) ||
-                    e.category.title.toLowerCase().contains(trimmed) ||
-                    s.categoryTitle(e.category.name).toLowerCase().contains(
-                      trimmed,
-                    ),
+                    (e.keyId != 'rate_app' || inAppReviewSupported) &&
+                    (e.title.toLowerCase().contains(trimmed) ||
+                        e.titlePl.toLowerCase().contains(trimmed) ||
+                        e.subtitle.toLowerCase().contains(trimmed) ||
+                        e.subtitlePl.toLowerCase().contains(trimmed) ||
+                        e.keywords.contains(trimmed) ||
+                        e.category.title.toLowerCase().contains(trimmed) ||
+                        s.categoryTitle(e.category.name).toLowerCase().contains(
+                          trimmed,
+                        )),
               )
               .toList(growable: false);
 
@@ -900,52 +922,10 @@ class _DisplaySettingsBody extends ConsumerWidget {
                 subtitle: Text(s.themeSubtitle),
                 dense: true,
               ),
-              for (final option in [
-                (
-                  mode: ThemeMode.dark,
-                  icon: Icons.dark_mode_outlined,
-                  label: s.darkThemeName,
-                  pref: ColorSchemePreference.dark,
-                ),
-                (
-                  mode: ThemeMode.light,
-                  icon: Icons.light_mode_outlined,
-                  label: s.lightThemeName,
-                  pref: ColorSchemePreference.bright,
-                ),
-                (
-                  mode: ThemeMode.system,
-                  icon: Icons.brightness_auto_outlined,
-                  label: s.systemLabel,
-                  pref: ColorSchemePreference.system,
-                ),
-              ])
-                ListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.only(left: 56, right: 16),
-                  leading: Icon(
-                    themeMode == option.mode
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
-                    color: themeMode == option.mode
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
-                    size: 20,
-                  ),
-                  title: Text(option.label),
-                  trailing: Icon(
-                    option.icon,
-                    size: 18,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  selected: themeMode == option.mode,
-                  onTap: () {
-                    ref
-                        .read(themeModeProvider.notifier)
-                        .setThemeMode(option.mode);
-                    save(settings.copyWith(colorScheme: option.pref));
-                  },
-                ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: ThemeSegmentedSelector(),
+              ),
             ],
           ),
         ),
@@ -1394,13 +1374,14 @@ class _AutoscrollSettingsBody extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: [
+        _SectionLabel(s.t('Autoscroll', 'Autoprzewijanie')),
         wrap(
           'autoscroll_speed',
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Row(
                   children: [
                     Expanded(
@@ -1611,6 +1592,28 @@ class _CatalogSettingsBody extends ConsumerWidget {
         ),
         const Divider(),
         _SectionLabel(s.t('Catalog Sync', 'Synchronizacja katalogu')),
+        wrap(
+          'refresh_catalog_startup',
+          SwitchListTile(
+            key: const ValueKey<String>(
+              'settings_refresh_catalog_startup_switch',
+            ),
+            title: Text(
+              s.t(
+                'Refresh catalog on startup',
+                'Odświeżaj katalog przy starcie',
+              ),
+            ),
+            subtitle: Text(
+              s.t(
+                'Automatically check for catalog updates when opening Songbook',
+                'Automatycznie sprawdzaj aktualizacje katalogu po uruchomieniu aplikacji',
+              ),
+            ),
+            value: settings.refreshCatalogOnStartup,
+            onChanged: (v) => save(settings.copyWith(refreshCatalogOnStartup: v)),
+          ),
+        ),
         ListTile(
           leading: const Icon(Icons.sync),
           title: Text(s.t('Sync song catalog now', 'Synchronizuj katalog teraz')),
@@ -1654,6 +1657,26 @@ class _CatalogSettingsBody extends ConsumerWidget {
         ),
         const Divider(),
         _SectionLabel(s.t('Random Song', 'Losowa piosenka')),
+        SwitchListTile(
+          key: const ValueKey<String>(
+            'settings_random_from_opened_playlist_switch',
+          ),
+          title: Text(
+            s.t(
+              'Pick from current playlist when open',
+              'Losuj z otwartej playlisty',
+            ),
+          ),
+          subtitle: Text(
+            s.t(
+              'When viewing a song from a playlist, Random Song picks another song from that playlist',
+              'Gdy otwarta jest piosenka z playlisty, Losowa piosenka wybierze inną z tej playlisty',
+            ),
+          ),
+          value: settings.randomFromOpenedPlaylist,
+          onChanged: (v) =>
+              save(settings.copyWith(randomFromOpenedPlaylist: v)),
+        ),
         SwitchListTile(
           title: Text(
             s.t(
@@ -2705,7 +2728,7 @@ class _BackupAccountSettingsBodyState
                           ),
                           icon: const Icon(Icons.open_in_new, size: 16),
                           label: Text(
-                            s.t('Open Songbook/', 'Otwórz Songbook/'),
+                            s.t('Backup folder', 'Folder kopii'),
                           ),
                         ),
                     ],
@@ -3036,6 +3059,8 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final isAdmin = ref.watch(adminAuthProvider.select((s) => s.isSignedIn));
+    final inAppReviewSupported =
+        ref.watch(inAppReviewSupportedProvider).value ?? false;
 
     Widget wrap(String id, Widget child) => _HighlightableSetting(
       id: id,
@@ -3047,6 +3072,23 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: [
+        if (inAppReviewSupported)
+          wrap(
+            'rate_app',
+            ListTile(
+              key: const ValueKey<String>('settings_about_rate_app_tile'),
+              leading: const Icon(Icons.star_outline),
+              title: Text(s.t('Rate the app', 'Oceń aplikację')),
+              subtitle: Text(
+                s.t(
+                  'Rate Songbook on Google Play',
+                  'Oceń Songbooka w Google Play',
+                ),
+              ),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () => unawaited(openGooglePlayStoreRating(ref)),
+            ),
+          ),
         wrap(
           'user_manual',
           ListTile(

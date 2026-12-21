@@ -10,6 +10,7 @@ import '../../app/router.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/client_info.dart';
 import '../catalog/library_controller.dart';
@@ -441,6 +442,12 @@ class _MyProposalsScreenState extends ConsumerState<MyProposalsScreen>
     });
     try {
       final page = await ref.read(accountServiceProvider).listMyProposals();
+      unawaited(
+        saveCachedProposalHashes(
+          ref.read(secureKvStoreProvider),
+          page.proposals.map((p) => p.contentHash),
+        ),
+      );
       if (!mounted) return;
       setState(() {
         _proposals = page.proposals;
@@ -1962,6 +1969,13 @@ class _ProposeSongDialog extends ConsumerStatefulWidget {
   ConsumerState<_ProposeSongDialog> createState() => _ProposeSongDialogState();
 }
 
+enum _ProposalBlockReason {
+  formatError,
+  noChords,
+  identicalToOriginal,
+  duplicateProposal,
+}
+
 class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _artistCtrl;
@@ -1970,14 +1984,19 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
 
   bool _submitting = false;
   String? _error;
-  String? _formatWarning;
+  String? _formatError;
+  bool _hasChords = true;
+  Set<String> _knownProposalHashes = const {};
+  Future<void>? _proposalsLoadFuture;
 
   @override
   void initState() {
     super.initState();
     final s = widget.song;
-    _titleCtrl = TextEditingController(text: s.title);
-    _artistCtrl = TextEditingController(text: s.artist ?? '');
+    _titleCtrl = TextEditingController(text: s.title)
+      ..addListener(_onFieldChanged);
+    _artistCtrl = TextEditingController(text: s.artist ?? '')
+      ..addListener(_onFieldChanged);
     _languageCtrl = TextEditingController(
       text: (s.language != null && s.language!.trim().isNotEmpty)
           ? s.language!.trim().toLowerCase()
@@ -1991,16 +2010,115 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
       forceSharpNotes: settings.forceSharpNotes,
       trimWhitespaces: settings.trimWhitespaces,
     );
-    _formatWarning = transformer.quietValidate(s.content);
+    _formatError = transformer.quietValidate(s.content);
+    _hasChords = transformer.hasValidChords(s.content);
+    _proposalsLoadFuture = _loadKnownProposalHashes();
+  }
+
+  void _onFieldChanged() {
+    if (mounted) {
+      setState(() => _error = null);
+    }
+  }
+
+  Future<void> _loadKnownProposalHashes() async {
+    final kv = ref.read(secureKvStoreProvider);
+    final cached = await readCachedProposalHashes(kv);
+    if (mounted && cached.isNotEmpty) {
+      setState(() => _knownProposalHashes = cached);
+    }
+    try {
+      final page = await ref
+          .read(accountServiceProvider)
+          .listMyProposals(limit: 100);
+      final merged = await saveCachedProposalHashes(
+        kv,
+        page.proposals.map((p) => p.contentHash),
+      );
+      if (mounted) {
+        setState(() => _knownProposalHashes = merged);
+      }
+    } catch (_) {
+      // Offline or unavailable: rely on locally cached hashes.
+    }
   }
 
   @override
   void dispose() {
-    _titleCtrl.dispose();
-    _artistCtrl.dispose();
+    _titleCtrl
+      ..removeListener(_onFieldChanged)
+      ..dispose();
+    _artistCtrl
+      ..removeListener(_onFieldChanged)
+      ..dispose();
     _languageCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
+  }
+
+  Song? _findOriginalSong(LibraryState library) {
+    final origId = widget.song.originalSongId;
+    if (origId == null || origId.isEmpty) return null;
+    return library.publicSongs.where((song) => song.id == origId).firstOrNull;
+  }
+
+  String _currentProposalHash() {
+    return computeProposalHash(
+      title: _titleCtrl.text,
+      artist: _artistCtrl.text,
+      content: widget.song.content,
+      originalSongId: widget.song.originalSongId,
+    );
+  }
+
+  ({_ProposalBlockReason reason, String message})? _evaluateBlockingIssue(
+    AppStrings s,
+    Song? original,
+  ) {
+    if (_formatError != null) {
+      return (
+        reason: _ProposalBlockReason.formatError,
+        message: s.t(
+          'Fix formatting before submitting: $_formatError Open the song in the editor and run Reformat & Validate first.',
+          'Popraw formatowanie przed wysłaniem: $_formatError Otwórz piosenkę w edytorze i użyj najpierw Formatuj i sprawdź.',
+        ),
+      );
+    }
+    if (!_hasChords) {
+      return (
+        reason: _ProposalBlockReason.noChords,
+        message: s.t(
+          'This song does not contain any chords yet. Add inline chords (e.g. [C], [Am], [G]) before submitting a proposal.',
+          'Ta piosenka nie zawiera jeszcze żadnych chwytów. Dodaj chwyty w tekście (np. [C], [Am], [G]) przed wysłaniem propozycji.',
+        ),
+      );
+    }
+    if (original != null &&
+        isProposalIdenticalToOriginal(
+          original: original,
+          proposedTitle: _titleCtrl.text,
+          proposedArtist: _artistCtrl.text,
+          proposedContent: widget.song.content,
+          proposedMetadata: widget.song.metadata,
+        )) {
+      return (
+        reason: _ProposalBlockReason.identicalToOriginal,
+        message: s.t(
+          'No changes detected compared to the original catalog song. Edit the chords, lyrics, or details before proposing an improvement.',
+          'Brak zmian w porównaniu z oryginalną piosenką z katalogu. Popraw chwyty, tekst lub szczegóły przed wysłaniem poprawki.',
+        ),
+      );
+    }
+    if (_knownProposalHashes.contains(_currentProposalHash())) {
+      return (
+        reason: _ProposalBlockReason.duplicateProposal,
+        message: s.t(
+          'You have already submitted this exact proposal. Check My Proposals to see its status.',
+          'Taka sama propozycja została już wcześniej wysłana. Sprawdź jej status w Moich propozycjach.',
+        ),
+      );
+    }
+    return null;
   }
 
   Future<void> _submit() async {
@@ -2021,6 +2139,18 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
       );
       return;
     }
+    // Wait for initial proposals check if still loading so duplicates cannot slip through.
+    final pendingLoad = _proposalsLoadFuture;
+    if (pendingLoad != null) {
+      await pendingLoad;
+      if (!mounted) return;
+    }
+    final original = _findOriginalSong(ref.read(libraryControllerProvider));
+    final blocking = _evaluateBlockingIssue(s, original);
+    if (blocking != null) {
+      setState(() => _error = blocking.message);
+      return;
+    }
     setState(() {
       _submitting = true;
       _error = null;
@@ -2035,6 +2165,7 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
       if (note.isNotEmpty) {
         metadata['submitter_note'] = note;
       }
+      final candidateHash = _currentProposalHash();
       final proposal = await ref
           .read(accountServiceProvider)
           .submitProposal(
@@ -2048,6 +2179,10 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
             originalSongId: widget.song.originalSongId,
             appVersion: kAppVersion,
           );
+      await addCachedProposalHashes(
+        ref.read(secureKvStoreProvider),
+        [candidateHash, proposal.contentHash],
+      );
       if (!mounted) return;
       Navigator.of(context).pop(proposal);
     } catch (e) {
@@ -2064,11 +2199,8 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
     final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final library = ref.watch(libraryControllerProvider);
-    final original = widget.song.originalSongId == null
-        ? null
-        : library.publicSongs
-              .where((song) => song.id == widget.song.originalSongId)
-              .firstOrNull;
+    final original = _findOriginalSong(library);
+    final blocking = _evaluateBlockingIssue(s, original);
 
     return AlertDialog(
       title: Text(
@@ -2083,47 +2215,100 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_formatWarning != null) ...[
+              if (blocking != null) ...[
                 Container(
+                  key: const ValueKey<String>('proposal_blocking_banner'),
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: colorScheme.errorContainer.withValues(alpha: 0.45),
+                    color: colorScheme.errorContainer.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: colorScheme.error.withValues(alpha: 0.45),
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
-                            Icons.warning_amber_rounded,
+                            Icons.error_outline,
                             size: 18,
                             color: colorScheme.error,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              _formatWarning!,
+                              blocking.message,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ),
                         ],
                       ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                            unawaited(context.push(AppRoutes.editorTutorial));
-                          },
-                          child: Text(
-                            s.t(
-                              'Open Chord Format Guide',
-                              'Otwórz poradnik formatowania',
-                            ),
+                      if (blocking.reason == _ProposalBlockReason.formatError ||
+                          blocking.reason == _ProposalBlockReason.noChords ||
+                          blocking.reason ==
+                              _ProposalBlockReason.duplicateProposal)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 8,
+                            children: [
+                              if ((blocking.reason ==
+                                          _ProposalBlockReason.formatError ||
+                                      blocking.reason ==
+                                          _ProposalBlockReason.noChords) &&
+                                  widget.song.id.isNotEmpty)
+                                TextButton(
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    unawaited(
+                                      context.push(
+                                        '${AppRoutes.editor}/${widget.song.id}',
+                                      ),
+                                    );
+                                  },
+                                  child: Text(
+                                    s.t('Open in Editor', 'Otwórz w edytorze'),
+                                  ),
+                                ),
+                              if (blocking.reason ==
+                                      _ProposalBlockReason.formatError ||
+                                  blocking.reason ==
+                                      _ProposalBlockReason.noChords)
+                                TextButton(
+                                  key: const ValueKey<String>(
+                                    'proposal_open_guide_btn',
+                                  ),
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    unawaited(
+                                      context.push(AppRoutes.editorTutorial),
+                                    );
+                                  },
+                                  child: Text(
+                                    s.t(
+                                      'Open Chord Format Guide',
+                                      'Otwórz poradnik formatowania',
+                                    ),
+                                  ),
+                                ),
+                              if (blocking.reason ==
+                                  _ProposalBlockReason.duplicateProposal)
+                                TextButton(
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    unawaited(context.push(AppRoutes.proposals));
+                                  },
+                                  child: Text(
+                                    s.t('My Proposals', 'Moje propozycje'),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -2196,7 +2381,7 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
                   isDense: true,
                 ),
               ),
-              if (_error != null) ...[
+              if (_error != null && _error != blocking?.message) ...[
                 const SizedBox(height: 8),
                 Text(
                   _error!,
@@ -2213,7 +2398,8 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
           child: Text(s.cancelLabel),
         ),
         FilledButton.icon(
-          onPressed: _submitting ? null : _submit,
+          key: const ValueKey<String>('proposal_submit_btn'),
+          onPressed: (_submitting || blocking != null) ? null : _submit,
           icon: _submitting
               ? const SizedBox(
                   width: 16,

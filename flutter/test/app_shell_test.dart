@@ -160,12 +160,24 @@ void main() {
       findsOneWidget,
     );
     expect(
+      find.descendant(of: rail, matching: find.byTooltip('SongCast')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rail, matching: find.byTooltip('Chord Diagrams')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rail, matching: find.byTooltip('Chromatic Tuner')),
+      findsOneWidget,
+    );
+    expect(
       find.descendant(of: rail, matching: find.byTooltip('Settings')),
       findsOneWidget,
     );
     expect(
       find.descendant(of: rail, matching: find.byTooltip('Feedback')),
-      findsOneWidget,
+      findsNothing,
     );
   });
 
@@ -194,6 +206,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('Theme'), findsOneWidget);
+    final themeSegmented = tester.widget<SegmentedButton<ThemeMode>>(
+      find.byKey(const ValueKey<String>('theme_segmented_button')),
+    );
+    expect(themeSegmented.selected, {ThemeMode.dark});
     expect(find.text('Dark Side of the Moon (Dark)'), findsOneWidget);
     expect(find.text('Whiter Shade of Pale (Light)'), findsOneWidget);
 

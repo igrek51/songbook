@@ -21,6 +21,7 @@ import 'package:songbook/core/storage/migration/legacy_backup_codec.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/core/storage/user_data_store.dart';
 import 'package:songbook/features/preview/preview_panels.dart';
+import 'package:songbook/features/settings/app_rating_sheet.dart';
 import 'package:songbook/features/settings/backup_service.dart';
 import 'package:songbook/features/settings/settings_screen.dart';
 import 'package:songbook/platform/platform_bridge.dart';
@@ -343,11 +344,51 @@ void main() {
         isTrue,
       );
 
-      // Go back and drill into Catalog to verify merged random song toggle.
+      // Go back and drill into Catalog to verify startup catalog refresh & merged random song toggles.
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Catalog'));
       await tester.pumpAndSettle();
+
+      final startupRefreshFinder = find.byKey(
+        const ValueKey<String>('settings_refresh_catalog_startup_switch'),
+      );
+      expect(startupRefreshFinder, findsOneWidget);
+      expect(
+        tester.widget<SwitchListTile>(startupRefreshFinder).value,
+        isTrue,
+      );
+      await tester.tap(startupRefreshFinder);
+      await tester.pumpAndSettle();
+      expect((await userStore.getSettings()).refreshCatalogOnStartup, isFalse);
+      expect(
+        AppSettings.fromJson(const {'refresh_catalog_on_startup': false})
+            .refreshCatalogOnStartup,
+        isFalse,
+      );
+      expect(AppSettings().refreshCatalogOnStartup, isTrue);
+
+      await tester.scrollUntilVisible(
+        find.byKey(
+          const ValueKey<String>('settings_random_from_opened_playlist_switch'),
+        ),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      final randomOpenedPlFinder = find.byKey(
+        const ValueKey<String>('settings_random_from_opened_playlist_switch'),
+      );
+      expect(randomOpenedPlFinder, findsOneWidget);
+      expect(
+        tester.widget<SwitchListTile>(randomOpenedPlFinder).value,
+        isTrue,
+      );
+      await tester.tap(randomOpenedPlFinder);
+      await tester.pumpAndSettle();
+      expect((await userStore.getSettings()).randomFromOpenedPlaylist, isFalse);
+      expect(AppSettings().randomFromOpenedPlaylist, isTrue);
+
       await tester.scrollUntilVisible(
         find.text('Pick from playlists and favorites only'),
         200,
@@ -695,9 +736,293 @@ void main() {
           fakeBridge.openedUrls,
           contains('https://github.com/igrek51/songbook'),
         );
+
+        // Non-Android / FOSS bridge hides "Rate the app" completely.
+        expect(
+          find.byKey(const ValueKey<String>('settings_about_rate_app_tile')),
+          findsNothing,
+        );
+      },
+    );
+
+    test('in-app review eligibility requires Android play support, 5+ songs, 3+ distinct milestones, and one-time guard', () {
+      expect(
+        isEligibleForAutoInAppReview(
+          AppSettings(
+            ratingSongsOpenedCount: 4,
+            ratingMilestones: const [
+              RatingMilestones.customSong,
+              RatingMilestones.tuner,
+              RatingMilestones.chordDiagrams,
+            ],
+          ),
+          isSupported: true,
+        ),
+        isFalse,
+      );
+      expect(
+        isEligibleForAutoInAppReview(
+          AppSettings(
+            ratingSongsOpenedCount: 5,
+            ratingMilestones: const [
+              RatingMilestones.customSong,
+              RatingMilestones.tuner,
+              RatingMilestones.tuner,
+            ],
+          ),
+          isSupported: true,
+        ),
+        isFalse,
+      );
+      expect(
+        isEligibleForAutoInAppReview(
+          AppSettings(
+            ratingSongsOpenedCount: 5,
+            ratingMilestones: const [
+              RatingMilestones.customSong,
+              RatingMilestones.tuner,
+              RatingMilestones.chordDiagrams,
+            ],
+          ),
+          isSupported: false,
+        ),
+        isFalse,
+      );
+      expect(
+        isEligibleForAutoInAppReview(
+          AppSettings(
+            ratingSongsOpenedCount: 5,
+            ratingMilestones: const [
+              RatingMilestones.customSong,
+              RatingMilestones.tuner,
+              RatingMilestones.chordDiagrams,
+            ],
+          ),
+          isSupported: true,
+        ),
+        isTrue,
+      );
+      expect(
+        isEligibleForAutoInAppReview(
+          AppSettings(
+            ratingPromptShown: true,
+            ratingSongsOpenedCount: 5,
+            ratingMilestones: const [
+              RatingMilestones.customSong,
+              RatingMilestones.tuner,
+              RatingMilestones.chordDiagrams,
+            ],
+          ),
+          isSupported: true,
+        ),
+        isFalse,
+      );
+
+      // Cloud Backup merge preserves ratingPromptShown and unions milestones.
+      final merged = PortableBackupService.mergeSnapshots(
+        UserDataSnapshot(
+          settings: AppSettings(
+            ratingPromptShown: false,
+            ratingSongsOpenedCount: 3,
+            ratingMilestones: const [RatingMilestones.customSong],
+          ),
+        ),
+        UserDataSnapshot(
+          settings: AppSettings(
+            ratingPromptShown: true,
+            ratingSongsOpenedCount: 5,
+            ratingMilestones: const [
+              RatingMilestones.tuner,
+              RatingMilestones.chordDiagrams,
+            ],
+          ),
+        ),
+      );
+      expect(merged.settings.ratingPromptShown, isTrue);
+      expect(merged.settings.ratingSongsOpenedCount, 5);
+      expect(
+        merged.settings.ratingMilestones,
+        unorderedEquals(const [
+          RatingMilestones.customSong,
+          RatingMilestones.tuner,
+          RatingMilestones.chordDiagrams,
+        ]),
+      );
+    });
+
+    testWidgets(
+      'Android play build shows Rate the app in About and auto-requests system Google Play review once after 5+ songs and 3+ milestones',
+      (tester) async {
+        tester.view.physicalSize = const Size(1100, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        await userStore.saveSettings(
+          AppSettings(
+            ratingSongsOpenedCount: 5,
+            ratingMilestones: const [
+              RatingMilestones.customSong,
+              RatingMilestones.tuner,
+              RatingMilestones.chordDiagrams,
+            ],
+          ),
+        );
+
+        final fakeBridge = _FakePlayReviewBridge();
+        final router = createAppRouter(initialLocation: AppRoutes.top);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+              platformBridgeProvider.overrideWithValue(fakeBridge),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+
+        expect(fakeBridge.inAppReviewCalls, 1);
+        expect((await userStore.getSettings()).ratingPromptShown, isTrue);
+
+        // Navigate to Settings > About -> Rate the app opens Google Play Store directly.
+        router.go(AppRoutes.settings);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('About'));
+        await tester.pumpAndSettle();
+        final rateTile = find.byKey(
+          const ValueKey<String>('settings_about_rate_app_tile'),
+        );
+        expect(rateTile, findsOneWidget);
+        await tester.tap(rateTile);
+        await tester.pumpAndSettle();
+        expect(fakeBridge.inAppReviewCalls, 1);
+        expect(fakeBridge.openedUrls, contains(kGooglePlayMarketUrl));
+      },
+    );
+
+    testWidgets(
+      'Google Drive OAuth callback from non-Settings route shows success snackbar and opens Settings > Sync & Data',
+      (tester) async {
+        tester.view.physicalSize = const Size(420, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        final kv = InMemorySecureKvStore();
+        final eventStream = StreamController<PlatformEvent>.broadcast();
+        addTearDown(eventStream.close);
+
+        final mockDio = Dio();
+        mockDio.httpClientAdapter = _MockDriveAdapter((opts) async {
+          if (opts.path.contains('oauth2.googleapis.com/token') ||
+              opts.path.contains('/drive/oauth/exchange')) {
+            return (
+              200,
+              {
+                'access_token': 'web-access-tok',
+                'refresh_token': 'web-refresh-tok',
+                'expires_in': 3600,
+              },
+              'application/json',
+            );
+          }
+          if (opts.path.contains('/drive/v3/files')) {
+            return (200, {'files': <Object?>[]}, 'application/json');
+          }
+          return (404, {'error': 'not found'}, 'application/json');
+        });
+        final driveClient = DriveBackupClient(
+          kv: kv,
+          dio: mockDio,
+          clientId: 'test-client-id.apps.googleusercontent.com',
+        );
+        addTearDown(driveClient.dispose);
+
+        final fakeBridge = _FakeDriveDeepLinkBridge(eventStream.stream);
+        final router = createAppRouter(initialLocation: AppRoutes.top);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(kv),
+              driveBackupClientProvider.overrideWithValue(driveClient),
+              platformBridgeProvider.overrideWithValue(fakeBridge),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final authUri = await driveClient.beginAuthorization(
+          redirectUri: 'https://songbook.igrek.dev/app/',
+        );
+        final state = authUri.queryParameters['state']!;
+        eventStream.add(
+          PlatformEvent(
+            type: PlatformEventType.deepLink,
+            payload: 'https://songbook.igrek.dev/app/?code=web-code-1&state=$state',
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(await driveClient.isSignedIn(), isTrue);
+        expect(find.text('Sync & Data'), findsOneWidget);
+        expect(find.text('Automatic backup & sync'), findsOneWidget);
+        expect(find.text('Connected to Google Drive.'), findsOneWidget);
       },
     );
   });
+}
+
+class _FakePlayReviewBridge extends NoopPlatformBridge {
+  int inAppReviewCalls = 0;
+  final List<String> openedUrls = <String>[];
+
+  @override
+  Future<bool> isInAppReviewSupported() async => true;
+
+  @override
+  Future<bool> requestInAppReview() async {
+    inAppReviewCalls++;
+    return true;
+  }
+
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    openedUrls.add(url);
+    return true;
+  }
 }
 
 class _FakeDriveDeepLinkBridge extends NoopPlatformBridge {

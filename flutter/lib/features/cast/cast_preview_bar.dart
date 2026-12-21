@@ -42,10 +42,16 @@ class CastDockedPanel extends ConsumerStatefulWidget {
     super.key,
     required this.onClose,
     this.onOpenHub,
+    this.canToggleSpectatorSlideView = false,
+    this.spectatorShowingSlides = false,
+    this.onToggleSpectatorSlideView,
   });
 
   final VoidCallback onClose;
   final VoidCallback? onOpenHub;
+  final bool canToggleSpectatorSlideView;
+  final bool spectatorShowingSlides;
+  final VoidCallback? onToggleSpectatorSlideView;
 
   @override
   ConsumerState<CastDockedPanel> createState() => _CastDockedPanelState();
@@ -334,6 +340,25 @@ class _CastDockedPanelState extends ConsumerState<CastDockedPanel> {
                           .read(castControllerProvider.notifier)
                           .setSpectatorToggles(followTransposition: v),
                     ),
+                    if (widget.canToggleSpectatorSlideView &&
+                        widget.onToggleSpectatorSlideView != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey<String>(
+                          'cast_spectator_slide_toggle_btn',
+                        ),
+                        onPressed: widget.onToggleSpectatorSlideView,
+                        icon: Icon(
+                          widget.spectatorShowingSlides
+                              ? Icons.article_outlined
+                              : Icons.slideshow_outlined,
+                          size: 16,
+                        ),
+                        label: Text(
+                          widget.spectatorShowingSlides
+                              ? s.t('Full lyrics', 'Pełny tekst')
+                              : s.t('Slide view', 'Widok slajdów'),
+                        ),
+                      ),
                     if (currentSong != null)
                       OutlinedButton.icon(
                         onPressed: (isCurrentSongSaving || isCurrentSongSaved)

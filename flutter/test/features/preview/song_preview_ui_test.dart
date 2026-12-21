@@ -15,6 +15,9 @@ import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/features/cast/cast_controller.dart';
+import 'package:songbook/features/cast/cast_models.dart';
+import 'package:songbook/features/cast/cast_service.dart';
 import 'package:songbook/features/preview/autoscroll_controller.dart';
 import 'package:songbook/features/preview/chord_diagram_painters.dart';
 import 'package:songbook/features/preview/lyrics_canvas.dart';
@@ -349,7 +352,7 @@ void main() {
       Navigator.of(tester.element(find.byType(BottomSheet))).pop();
       await tester.pumpAndSettle();
 
-      // Open Quick Settings modal sheet and change display style to Inline
+      // Open Quick Settings modal sheet: defaults to Inline, and changing to Chords above persists
       await tester.tap(find.byTooltip('Quick settings'));
       await tester.pumpAndSettle();
       expect(find.text('Quick Settings'), findsOneWidget);
@@ -362,9 +365,6 @@ void main() {
             .rawContent,
         kExampleSongSnippet,
       );
-
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Inline'));
-      await tester.pumpAndSettle();
       expect(
         tester
             .widget<ChordsDisplayStylePreview>(
@@ -373,9 +373,20 @@ void main() {
             .displayStyle,
         ChordsDisplayStyle.chordsInline,
       );
+
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Chords above'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChordsDisplayStylePreview>(
+              find.byType(ChordsDisplayStylePreview),
+            )
+            .displayStyle,
+        ChordsDisplayStyle.chordsAbove,
+      );
       expect(
         (await userStore.getSettings()).chordsDisplayStyle,
-        ChordsDisplayStyle.chordsInline,
+        ChordsDisplayStyle.chordsAbove,
       );
     },
   );
@@ -1632,4 +1643,152 @@ void main() {
       expect(tester.getTopLeft(find.byType(LyricsCanvasWidget)).dy, closeTo(0, 0.5));
     },
   );
+
+  testWidgets(
+    'Random Song picks another song from the opened playlist (when >1 songs) from both toolbar and drawer, and respects toggle',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-wish?playlist=pl-rand&index=0',
+        seedUserData: (s) async {
+          await s.upsertPlaylist(
+            Playlist(
+              id: 'pl-rand',
+              name: 'Acoustic Duo',
+              songs: const [
+                SongRef(songId: 'uuid-wish', isCustom: false),
+                SongRef(songId: 'uuid-tall', isCustom: false),
+              ],
+            ),
+          );
+          await s.saveSettings(
+            AppSettings(
+              randomFromOpenedPlaylist: true,
+              previewTopBarActions: const [PreviewTopBarAction.randomSong],
+            ),
+          );
+        },
+      );
+
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(find.textContaining('Acoustic Duo'), findsOneWidget);
+
+      // 1. Trigger Random song from Song Preview toolbar -> must pick the OTHER song in this playlist
+      //    and keep the playlist context open.
+      await tester.tap(find.byTooltip('Random song'));
+      await tester.pumpAndSettle();
+      expect(find.text('Long Ballad'), findsOneWidget);
+      expect(find.textContaining('Acoustic Duo'), findsOneWidget);
+
+      // 2. Trigger Random from the side drawer while in Song Preview with playlist context ->
+      //    must pick the other song in THIS playlist again!
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Random'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(find.textContaining('Acoustic Duo'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SongCast button on Song Preview highlights with active yellow glow for both Presenter and Spectator sessions',
+    (tester) async {
+      for (final isPresenter in const [true, false]) {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        await userStore.saveSettings(
+          AppSettings(
+            previewTopBarActions: const [PreviewTopBarAction.cast],
+          ),
+        );
+        await catalogStore.upsertSongs([
+          Song(
+            id: 'uuid-wish',
+            title: 'Wish You Were Here',
+            artists: const [Artist(id: 'art-pf', name: 'Pink Floyd')],
+            defaultVersionId: 'ver-1',
+            versions: [
+              SongVersion(
+                id: 'ver-1',
+                songId: 'uuid-wish',
+                versionNumber: 1,
+                isDefault: true,
+                content: '[Em]So, so you think you can [G]tell',
+              ),
+            ],
+          ),
+        ]);
+
+        final router = createAppRouter(initialLocation: '/song/public/uuid-wish');
+        addTearDown(router.dispose);
+        final castState = CastUiState(
+          status: CastConnectionStatus.connected,
+          shortId: '123456',
+          publicMemberId: 'me-1',
+          memberName: 'Tester',
+          session: CastSession(
+            shortId: '123456',
+            createTimestampSec: 1700000000,
+            updateTimestampSec: 1700000000,
+            ttlSec: 3600,
+            members: [
+              CastMember(
+                publicMemberId: 'me-1',
+                name: 'Tester',
+                type: isPresenter ? 'owner' : 'guest',
+              ),
+              if (!isPresenter)
+                const CastMember(
+                  publicMemberId: 'host-1',
+                  name: 'Host',
+                  type: 'owner',
+                ),
+            ],
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              castControllerProvider.overrideWith(
+                () => _StubCastController(castState),
+              ),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final castBtn = tester.widget<IconButton>(
+          find.byKey(const ValueKey<String>('preview_cast_action_btn')),
+        );
+        expect(castBtn.isSelected, isTrue);
+        expect(
+          castBtn.style?.foregroundColor?.resolve(const <WidgetState>{}),
+          const Color(0xFFFFD54F),
+        );
+        expect(find.byIcon(Icons.cast_connected), findsOneWidget);
+      }
+    },
+  );
+}
+
+class _StubCastController extends CastController {
+  _StubCastController(this._initial);
+
+  final CastUiState _initial;
+
+  @override
+  CastUiState build() => _initial;
 }
