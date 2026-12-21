@@ -25,20 +25,32 @@ int slideLineCountForMode(CastScrollControl mode) {
   };
 }
 
-@immutable
-class CastChatNotification {
-  const CastChatNotification({required this.id, required this.message});
-
-  final int id;
-  final CastChatMessage message;
+enum CastRoomEventKind {
+  rejoined,
+  chatMessage,
+  memberJoined,
+  memberLeft,
+  songPresented,
+  presenterPromoted,
 }
 
 @immutable
-class CastRejoinNotification {
-  const CastRejoinNotification({required this.id, required this.memberName});
+class CastRoomEvent {
+  const CastRoomEvent({
+    required this.id,
+    required this.kind,
+    this.memberName = '',
+    this.text = '',
+    this.songTitle = '',
+    this.isSelf = false,
+  });
 
   final int id;
+  final CastRoomEventKind kind;
   final String memberName;
+  final String text;
+  final String songTitle;
+  final bool isSelf;
 }
 
 @immutable
@@ -54,10 +66,10 @@ class CastUiState {
     this.autoOpenSong = true,
     this.followScroll = true,
     this.followTransposition = true,
+    this.showChords = true,
     this.scrollMode = CastScrollControl.shareScroll,
     this.reconnectAttempts = 0,
-    this.latestIncomingChat,
-    this.latestRejoin,
+    this.latestEvent,
   });
 
   final CastConnectionStatus status;
@@ -70,10 +82,10 @@ class CastUiState {
   final bool autoOpenSong;
   final bool followScroll;
   final bool followTransposition;
+  final bool showChords;
   final CastScrollControl scrollMode;
   final int reconnectAttempts;
-  final CastChatNotification? latestIncomingChat;
-  final CastRejoinNotification? latestRejoin;
+  final CastRoomEvent? latestEvent;
 
   bool get isInRoom => shortId != null && shortId!.isNotEmpty;
   bool get isPresenter =>
@@ -99,12 +111,11 @@ class CastUiState {
     bool? autoOpenSong,
     bool? followScroll,
     bool? followTransposition,
+    bool? showChords,
     CastScrollControl? scrollMode,
     int? reconnectAttempts,
-    CastChatNotification? latestIncomingChat,
-    bool clearIncomingChat = false,
-    CastRejoinNotification? latestRejoin,
-    bool clearRejoin = false,
+    CastRoomEvent? latestEvent,
+    bool clearLatestEvent = false,
   }) {
     return CastUiState(
       status: status ?? this.status,
@@ -119,14 +130,12 @@ class CastUiState {
       autoOpenSong: autoOpenSong ?? this.autoOpenSong,
       followScroll: followScroll ?? this.followScroll,
       followTransposition: followTransposition ?? this.followTransposition,
+      showChords: showChords ?? this.showChords,
       scrollMode: scrollMode ?? this.scrollMode,
       reconnectAttempts: reconnectAttempts ?? this.reconnectAttempts,
-      latestIncomingChat: clearIncomingChat || clearRoom
+      latestEvent: clearLatestEvent || clearRoom
           ? null
-          : (latestIncomingChat ?? this.latestIncomingChat),
-      latestRejoin: clearRejoin || clearRoom
-          ? null
-          : (latestRejoin ?? this.latestRejoin),
+          : (latestEvent ?? this.latestEvent),
     );
   }
 }
@@ -159,8 +168,7 @@ class CastController extends Notifier<CastUiState> {
   bool _disposed = false;
   int _joinGeneration = 0;
   final List<String> _pendingLocalChatTexts = <String>[];
-  int _incomingChatSeq = 0;
-  int _rejoinSeq = 0;
+  int _eventSeq = 0;
 
   @override
   CastUiState build() {
@@ -204,11 +212,13 @@ class CastController extends Notifier<CastUiState> {
     bool? autoOpenSong,
     bool? followScroll,
     bool? followTransposition,
+    bool? showChords,
   }) {
     state = state.copyWith(
       autoOpenSong: autoOpenSong,
       followScroll: followScroll,
       followTransposition: followTransposition,
+      showChords: showChords,
     );
   }
 
@@ -241,9 +251,9 @@ class CastController extends Notifier<CastUiState> {
         memberName: joined.memberName,
         session: session,
         reconnectAttempts: 0,
-        clearIncomingChat: true,
-        latestRejoin: CastRejoinNotification(
-          id: ++_rejoinSeq,
+        latestEvent: CastRoomEvent(
+          id: ++_eventSeq,
+          kind: CastRoomEventKind.rejoined,
           memberName: joined.memberName,
         ),
       );
@@ -300,14 +310,14 @@ class CastController extends Notifier<CastUiState> {
         memberName: joined.memberName,
         session: session,
         reconnectAttempts: 0,
-        clearIncomingChat: true,
-        latestRejoin: joined.rejoined
-            ? CastRejoinNotification(
-                id: ++_rejoinSeq,
+        latestEvent: joined.rejoined
+            ? CastRoomEvent(
+                id: ++_eventSeq,
+                kind: CastRoomEventKind.rejoined,
                 memberName: joined.memberName,
               )
             : null,
-        clearRejoin: !joined.rejoined,
+        clearLatestEvent: !joined.rejoined,
       );
       _connectWebSocket(joined.shortId);
       unawaited(
@@ -350,14 +360,14 @@ class CastController extends Notifier<CastUiState> {
         memberName: joined.memberName,
         session: session,
         reconnectAttempts: 0,
-        clearIncomingChat: true,
-        latestRejoin: joined.rejoined
-            ? CastRejoinNotification(
-                id: ++_rejoinSeq,
+        latestEvent: joined.rejoined
+            ? CastRoomEvent(
+                id: ++_eventSeq,
+                kind: CastRoomEventKind.rejoined,
                 memberName: joined.memberName,
               )
             : null,
-        clearRejoin: !joined.rejoined,
+        clearLatestEvent: !joined.rejoined,
       );
       _connectWebSocket(joined.shortId);
       unawaited(
@@ -403,24 +413,14 @@ class CastController extends Notifier<CastUiState> {
       final session = await ref.read(castServiceProvider).getSession(shortId);
       if (state.shortId == shortId) {
         final prevSession = state.session;
-        CastChatNotification? incomingChat;
+        CastRoomEvent? roomEvent;
         if (prevSession != null && prevSession.shortId == session.shortId) {
-          final newMessages = _findNewChatMessages(
-            prevSession.chatMessages,
-            session.chatMessages,
-          );
-          for (final msg in newMessages) {
-            if (_consumePendingLocalChat(msg)) continue;
-            incomingChat = CastChatNotification(
-              id: ++_incomingChatSeq,
-              message: msg,
-            );
-          }
+          roomEvent = _detectRoomEvent(prevSession, session);
         }
         state = state.copyWith(
           session: session,
           clearError: true,
-          latestIncomingChat: incomingChat,
+          latestEvent: roomEvent,
         );
       }
     } on ApiException catch (e) {
@@ -632,6 +632,113 @@ class CastController extends Notifier<CastUiState> {
     } catch (e) {
       state = state.copyWith(error: 'Could not go to previous track: $e');
     }
+  }
+
+  Future<void> clearPlaylist() async {
+    if (!state.isPresenter || state.shortId == null) return;
+    try {
+      await ref.read(castServiceProvider).clearPlaylist(state.shortId!);
+      await refreshSession();
+    } catch (e) {
+      state = state.copyWith(error: 'Could not clear playlist: $e');
+    }
+  }
+
+  CastRoomEvent? _detectRoomEvent(CastSession prev, CastSession next) {
+    final myId = state.publicMemberId;
+
+    // 1. Incoming chat message from another member (highest priority)
+    CastRoomEvent? chatEvent;
+    final newMessages = _findNewChatMessages(
+      prev.chatMessages,
+      next.chatMessages,
+    );
+    for (final msg in newMessages) {
+      if (_consumePendingLocalChat(msg)) continue;
+      chatEvent = CastRoomEvent(
+        id: ++_eventSeq,
+        kind: CastRoomEventKind.chatMessage,
+        memberName: msg.author,
+        text: msg.text,
+      );
+    }
+    if (chatEvent != null) return chatEvent;
+
+    // 2. Presenter selected a new song (notify other members)
+    final prevSong = prev.song;
+    final nextSong = next.song;
+    final songChanged =
+        nextSong != null &&
+        (prevSong == null ||
+            prevSong.id != nextSong.id ||
+            prevSong.title != nextSong.title);
+    if (songChanged && nextSong.chosenBy != myId) {
+      var presenterName = '';
+      for (final m in next.members) {
+        if (m.publicMemberId == nextSong.chosenBy) {
+          presenterName = m.name;
+          break;
+        }
+      }
+      if (presenterName.isEmpty) {
+        for (final m in next.members) {
+          if (m.isOwner) {
+            presenterName = m.name;
+            break;
+          }
+        }
+      }
+      return CastRoomEvent(
+        id: ++_eventSeq,
+        kind: CastRoomEventKind.songPresented,
+        memberName: presenterName,
+        songTitle: nextSong.title,
+      );
+    }
+
+    // 3. Another member joined the room
+    final prevMemberIds = {for (final m in prev.members) m.publicMemberId};
+    for (final m in next.members) {
+      if (m.publicMemberId != myId &&
+          !prevMemberIds.contains(m.publicMemberId)) {
+        return CastRoomEvent(
+          id: ++_eventSeq,
+          kind: CastRoomEventKind.memberJoined,
+          memberName: m.name,
+        );
+      }
+    }
+
+    // 4. Another member left the room
+    final nextMemberIds = {for (final m in next.members) m.publicMemberId};
+    for (final m in prev.members) {
+      if (m.publicMemberId != myId &&
+          !nextMemberIds.contains(m.publicMemberId)) {
+        return CastRoomEvent(
+          id: ++_eventSeq,
+          kind: CastRoomEventKind.memberLeft,
+          memberName: m.name,
+        );
+      }
+    }
+
+    // 5. Member promoted to Presenter (supports multiple co-presenters)
+    final prevOwnerIds = {
+      for (final m in prev.members)
+        if (m.isOwner) m.publicMemberId,
+    };
+    for (final m in next.members) {
+      if (m.isOwner && !prevOwnerIds.contains(m.publicMemberId)) {
+        return CastRoomEvent(
+          id: ++_eventSeq,
+          kind: CastRoomEventKind.presenterPromoted,
+          memberName: m.name,
+          isSelf: m.publicMemberId == myId,
+        );
+      }
+    }
+
+    return null;
   }
 
   Future<void> sendChat(String text) async {

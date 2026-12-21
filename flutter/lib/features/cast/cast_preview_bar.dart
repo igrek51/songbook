@@ -42,16 +42,20 @@ class CastDockedPanel extends ConsumerStatefulWidget {
     super.key,
     required this.onClose,
     this.onOpenHub,
+    this.isViewingLiveCastSong = true,
     this.canToggleSpectatorSlideView = false,
     this.spectatorShowingSlides = false,
     this.onToggleSpectatorSlideView,
+    this.onSyncToLiveSong,
   });
 
   final VoidCallback onClose;
   final VoidCallback? onOpenHub;
+  final bool isViewingLiveCastSong;
   final bool canToggleSpectatorSlideView;
   final bool spectatorShowingSlides;
   final VoidCallback? onToggleSpectatorSlideView;
+  final VoidCallback? onSyncToLiveSong;
 
   @override
   ConsumerState<CastDockedPanel> createState() => _CastDockedPanelState();
@@ -147,8 +151,6 @@ class _CastDockedPanelState extends ConsumerState<CastDockedPanel> {
       CastConnectionStatus.reconnecting => Colors.amber,
       CastConnectionStatus.disconnected => colorScheme.error,
     };
-    final playlist = cast.session?.playlist;
-    final hasNavigablePlaylist = playlist != null && playlist.songs.length > 1;
     final currentSong = cast.session?.song;
     final currentSongKey = currentSong != null
         ? _castSongKey(currentSong)
@@ -176,8 +178,8 @@ class _CastDockedPanelState extends ConsumerState<CastDockedPanel> {
                   Expanded(
                     child: Tooltip(
                       message: s.t(
-                        'Open SongCast room hub',
-                        'Otwórz panel pokoju SongCast',
+                        'Open SongCast Lobby',
+                        'Otwórz Lobby SongCast',
                       ),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(8),
@@ -206,32 +208,19 @@ class _CastDockedPanelState extends ConsumerState<CastDockedPanel> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              if (widget.onOpenHub != null) ...[
-                                const SizedBox(width: 4),
-                                Icon(
-                                  Icons.chevron_right,
-                                  size: 18,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ],
                             ],
                           ),
                         ),
                       ),
                     ),
                   ),
-                  TextButton.icon(
-                    onPressed: () => unawaited(showCastQueueSheet(context, ref)),
-                    icon: const Icon(Icons.queue_music, size: 18),
-                    label: Text(
-                      playlist != null
-                          ? s.t(
-                              'Queue (${playlist.songs.length})',
-                              'Kolejka (${playlist.songs.length})',
-                            )
-                          : s.t('Queue', 'Kolejka'),
+                  if (widget.onOpenHub != null)
+                    TextButton.icon(
+                      key: const ValueKey<String>('cast_panel_lobby_btn'),
+                      onPressed: widget.onOpenHub,
+                      icon: const Icon(Icons.meeting_room_outlined, size: 18),
+                      label: Text(s.t('Lobby', 'Lobby')),
                     ),
-                  ),
                   IconButton(
                     tooltip: s.t(
                       'Close SongCast panel',
@@ -247,46 +236,6 @@ class _CastDockedPanelState extends ConsumerState<CastDockedPanel> {
               if (cast.isPresenter)
                 Row(
                   children: [
-                    if (hasNavigablePlaylist) ...[
-                      IconButton.filledTonal(
-                        tooltip: s.t('Previous track', 'Poprzedni utwór'),
-                        icon: const Icon(Icons.skip_previous),
-                        onPressed: playlist.hasPrevious
-                            ? () async {
-                                await ref
-                                    .read(castControllerProvider.notifier)
-                                    .previousTrack();
-                                if (context.mounted &&
-                                    GoRouterState.of(context).uri.path !=
-                                        '${AppRoutes.song}/cast/live') {
-                                  context.pushReplacement(
-                                    '${AppRoutes.song}/cast/live',
-                                  );
-                                }
-                              }
-                            : null,
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton.filledTonal(
-                        tooltip: s.t('Next track', 'Następny utwór'),
-                        icon: const Icon(Icons.skip_next),
-                        onPressed: playlist.hasNext
-                            ? () async {
-                                await ref
-                                    .read(castControllerProvider.notifier)
-                                    .nextTrack();
-                                if (context.mounted &&
-                                    GoRouterState.of(context).uri.path !=
-                                        '${AppRoutes.song}/cast/live') {
-                                  context.pushReplacement(
-                                    '${AppRoutes.song}/cast/live',
-                                  );
-                                }
-                              }
-                            : null,
-                      ),
-                      const SizedBox(width: 10),
-                    ],
                     Expanded(
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
@@ -324,6 +273,21 @@ class _CastDockedPanelState extends ConsumerState<CastDockedPanel> {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    if (currentSong != null && !widget.isViewingLiveCastSong)
+                      FilledButton.tonalIcon(
+                        key: const ValueKey<String>(
+                          'cast_spectator_sync_song_btn',
+                        ),
+                        onPressed:
+                            widget.onSyncToLiveSong ??
+                            () => unawaited(
+                              context.push('${AppRoutes.song}/cast/live'),
+                            ),
+                        icon: const Icon(Icons.sync, size: 16),
+                        label: Text(
+                          s.t('Sync to live song', 'Wróć do udostępnionej'),
+                        ),
+                      ),
                     FilterChip(
                       label: Text(s.t('Follow scroll', 'Śledź przewijanie')),
                       selected: cast.followScroll,
@@ -339,6 +303,16 @@ class _CastDockedPanelState extends ConsumerState<CastDockedPanel> {
                       onSelected: (v) => ref
                           .read(castControllerProvider.notifier)
                           .setSpectatorToggles(followTransposition: v),
+                    ),
+                    FilterChip(
+                      key: const ValueKey<String>(
+                        'cast_spectator_show_chords_chip',
+                      ),
+                      label: Text(s.t('Show chords', 'Pokaż chwyty')),
+                      selected: cast.showChords,
+                      onSelected: (v) => ref
+                          .read(castControllerProvider.notifier)
+                          .setSpectatorToggles(showChords: v),
                     ),
                     if (widget.canToggleSpectatorSlideView &&
                         widget.onToggleSpectatorSlideView != null)

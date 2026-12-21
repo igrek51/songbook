@@ -9,6 +9,8 @@ import '../../app/router.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import '../account/account_service.dart';
+import '../catalog/catalog_search_engine.dart';
+import '../catalog/library_controller.dart';
 import '../shares/qr_code_dialog.dart';
 import 'cast_controller.dart';
 import 'cast_models.dart';
@@ -184,6 +186,34 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
         _chatScrollController.jumpTo(target);
       }
     });
+  }
+
+  SongListItem? _resolveLastOpenedSong(LibraryState library) {
+    for (final entry in library.history) {
+      final resolved = library.resolveRef(entry.songRef);
+      if (resolved != null) return resolved;
+    }
+    return null;
+  }
+
+  Future<void> _openAndShareSong(SongListItem item) async {
+    var transposition = 0;
+    try {
+      final settings = ref.read(libraryControllerProvider).settings;
+      if (settings.restoreTransposition) {
+        final tweak = await ref.read(userDataStoreProvider).getTweak(item.ref);
+        if (tweak?.transposition != null) {
+          transposition = tweak!.transposition;
+        }
+      }
+    } catch (_) {}
+    await ref
+        .read(castControllerProvider.notifier)
+        .presentSongItem(item, transposition: transposition);
+    if (!mounted) return;
+    if (ref.read(castControllerProvider).session?.song != null) {
+      unawaited(context.push('${AppRoutes.song}/cast/live'));
+    }
   }
 
   static String? _songKeyFor(CastUiState cast) {
@@ -560,12 +590,12 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(
-          s.t('Promote to Presenter?', 'Przekazać rolę Prezentera?'),
+          s.t('Promote to Presenter?', 'Awansować na Prezentera?'),
         ),
         content: Text(
           s.t(
-            'Hand over Presenter control to "${member.name}"? You will become a Spectator.',
-            'Przekazać rolę Prezentera użytkownikowi "${member.name}"? Staniesz się Widzem.',
+            'Promote "${member.name}" to Presenter? They will also be able to control songs and scrolling, while you remain a Presenter.',
+            'Awansować użytkownika "${member.name}" na Prezentera? Będzie mógł również sterować piosenkami i przewijaniem, a Ty pozostaniesz Prezenterem.',
           ),
         ),
         actions: [
@@ -575,7 +605,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(s.t('Promote', 'Przekaż')),
+            child: Text(s.t('Promote', 'Awansuj')),
           ),
         ],
       ),
@@ -604,7 +634,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
         deleteIcon: const Icon(Icons.upgrade, size: 16),
         deleteButtonTooltipMessage: s.t(
           'Promote to Presenter',
-          'Przekaż rolę Prezentera',
+          'Awansuj na Prezentera',
         ),
         onDeleted: () => unawaited(_confirmPromoteMember(member)),
         visualDensity: VisualDensity.compact,
@@ -856,7 +886,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (song == null)
+                if (song == null) ...[
                   Text(
                     cast.isPresenter
                         ? s.t(
@@ -870,8 +900,71 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
-                  )
-                else
+                  ),
+                  if (cast.isPresenter)
+                    Builder(
+                      builder: (context) {
+                        final lastOpenedSong = _resolveLastOpenedSong(
+                          ref.watch(libraryControllerProvider),
+                        );
+                        if (lastOpenedSong == null) {
+                          return const SizedBox.shrink();
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 12),
+                            const Divider(height: 1),
+                            const SizedBox(height: 10),
+                            Text(
+                              s.t('Recently opened', 'Ostatnio otwarta'),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            ListTile(
+                              key: const ValueKey<String>(
+                                'cast_last_opened_song_tile',
+                              ),
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(
+                                Icons.history,
+                                color: colorScheme.primary,
+                              ),
+                              title: Text(
+                                lastOpenedSong.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: lastOpenedSong.artistDisplay.isNotEmpty
+                                  ? Text(
+                                      lastOpenedSong.artistDisplay,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    )
+                                  : null,
+                              trailing: FilledButton.icon(
+                                key: const ValueKey<String>(
+                                  'cast_share_last_song_btn',
+                                ),
+                                onPressed: () => unawaited(
+                                  _openAndShareSong(lastOpenedSong),
+                                ),
+                                icon: const Icon(
+                                  Icons.cast_connected,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  s.t('Open & share', 'Otwórz i udostępnij'),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                ] else
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.music_note, color: colorScheme.primary),
@@ -911,6 +1004,20 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                         style: theme.textTheme.titleSmall,
                       ),
                     ),
+                    if (cast.isPresenter && playlist != null)
+                      TextButton.icon(
+                        key: const ValueKey<String>('cast_clear_playlist_btn'),
+                        onPressed: () => unawaited(
+                          ref
+                              .read(castControllerProvider.notifier)
+                              .clearPlaylist(),
+                        ),
+                        icon: const Icon(Icons.clear, size: 18),
+                        label: Text(s.t('Clear', 'Wyczyść')),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
                     TextButton.icon(
                       onPressed: () =>
                           unawaited(showCastQueueSheet(context, ref)),

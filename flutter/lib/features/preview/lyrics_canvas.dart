@@ -100,6 +100,23 @@ class LyricsCanvasController extends ChangeNotifier
     return 2.0;
   }
 
+  /// Fixed (unsnapped) Y position of the horizontal catch indicator inside the
+  /// first line of the presenter's centered slide focus zone.
+  double get slideFocusIndicatorY => contentTopPaddingPx + _lineHeightPx * 0.5;
+
+  /// First line index currently caught by [slideFocusIndicatorY].
+  int focusedSlideStartLineIndex(int totalLines) {
+    if (totalLines <= 1 || _lineHeightPx <= 0) return 0;
+    return (_scrollY / _lineHeightPx).round().clamp(0, totalLines - 1);
+  }
+
+  /// Top Y screen coordinate of the snapped slide focus box hugging the caught
+  /// lines' actual rendered coordinates.
+  double snappedSlideBoxTop(int totalLines) {
+    final startIdx = focusedSlideStartLineIndex(totalLines);
+    return contentTopPaddingPx + startIdx * _lineHeightPx - _scrollY;
+  }
+
   @override
   double get scrollPx => _scrollY;
 
@@ -1083,22 +1100,35 @@ class _LyricsCustomPainter extends CustomPainter {
     final scrollY = controller.scrollY;
     final scrollX = controller.scrollX;
 
-    // 0. Presenter Slides focus window highlight (1 / 2 / 4 / 8 lines),
-    // always vertically centered in the content viewport.
+    // 0. Presenter Slides focus window (1 / 2 / 4 / 8 lines), rendered below
+    // text: an unsnapped horizontal catch line inside the first line of the
+    // centered zone, plus a snapped focus box hugging the caught lines.
     if (slideWindowLines != null && slideWindowLines! > 0) {
-      final boxTop = topPadding - 2;
+      const slideFillColor = Color(0x1E3A82C5);
+      const slideBorderColor = Color(0x883A82C5);
+
+      final indicatorY = controller.slideFocusIndicatorY;
+      canvas.drawLine(
+        Offset(0, indicatorY),
+        Offset(size.width, indicatorY),
+        Paint()
+          ..color = slideBorderColor
+          ..strokeWidth = 1.0,
+      );
+
+      final boxTop = controller.snappedSlideBoxTop(arranged.lines.length) - 2;
       final boxHeight = slideWindowLines! * lineHeight + 4;
       final slideRect = Rect.fromLTWH(4, boxTop, size.width - 8, boxHeight);
       canvas.drawRRect(
         RRect.fromRectAndRadius(slideRect, const Radius.circular(8)),
-        Paint()..color = const Color(0x1E3A82C5),
+        Paint()..color = slideFillColor,
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(slideRect, const Radius.circular(8)),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5
-          ..color = const Color(0x883A82C5),
+          ..color = slideBorderColor,
       );
     }
 

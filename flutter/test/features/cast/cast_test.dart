@@ -11,8 +11,8 @@ import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
 import 'package:songbook/core/api/api_providers.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
-import 'package:songbook/core/chords/model/lyrics_model.dart';
-import 'package:songbook/core/models/enums.dart';
+import 'package:songbook/core/chords/chords.dart';
+import 'package:songbook/core/models/models.dart';
 import 'package:songbook/core/storage/catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
@@ -351,15 +351,20 @@ void main() {
     expect(find.textContaining('Room #554433'), findsOneWidget);
     expect(find.text('Cast Acoustic Jam'), findsOneWidget);
 
-    // Open Now Playing in SongPreviewScreen -> shows docked Cast panel!
+    // Open Now Playing in SongPreviewScreen -> shows BOTH CastDockedPanel (with Lobby button)
+    // and the integrated bottom Playlist Nav Bar simultaneously.
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('SongCast #554433'), findsOneWidget);
-    expect(find.text('Queue (1)'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('cast_panel_lobby_btn')), findsOneWidget);
+    expect(find.text('Lobby'), findsOneWidget);
+    expect(find.textContaining('Queue ('), findsNothing);
+    expect(find.byKey(const ValueKey<String>('cast_playlist_nav_bar')), findsOneWidget);
+    expect(find.text('Jam Queue · 1 / 1'), findsOneWidget);
 
-    // Open shared Queue sheet from docked bar.
-    await tester.tap(find.text('Queue (1)'));
+    // Open shared Queue sheet from the integrated Playlist Nav Bar.
+    await tester.tap(find.text('Jam Queue · 1 / 1'));
     await tester.pumpAndSettle();
     expect(find.text('Jam Queue'), findsOneWidget);
   });
@@ -465,7 +470,11 @@ void main() {
           'ttl': 3600,
           'members': [
             {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
-            {'public_member_id': 'guest-1', 'name': 'Alice', 'type': 'guest'},
+            {
+              'public_member_id': 'guest-1',
+              'name': 'Alice',
+              'type': promoteCalls > 0 ? 'owner' : 'guest',
+            },
           ],
           'song': null,
           'playlist': null,
@@ -537,20 +546,29 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
 
-    // Promote confirmation dialog: Cancel does NOT promote.
+    // Promote confirmation dialog: Cancel does NOT promote, and copy explains multiple presenters.
     await tester.tap(find.byIcon(Icons.upgrade));
     await tester.pumpAndSettle();
     expect(find.text('Promote to Presenter?'), findsOneWidget);
+    expect(find.textContaining('remain a Presenter'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(promoteCalls, 0);
 
-    // Confirming Promote DOES promote.
+    // Confirming Promote DOES promote Alice while keeping Host as Presenter too.
     await tester.tap(find.byIcon(Icons.upgrade));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Promote'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(promoteCalls, 1);
+    expect(find.text('Room #809102 · Presenter'), findsOneWidget);
+    expect(find.text('Host (you) · Presenter'), findsOneWidget);
+    expect(find.text('Alice · Presenter'), findsOneWidget);
+    expect(find.text('Alice is now a Presenter'), findsOneWidget);
+    // Dismiss snackbar before scrolling chat.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
 
     // Scroll to chat card and verify chronological order (oldest above newest, all 7 present).
     await tester.scrollUntilVisible(
@@ -1295,11 +1313,34 @@ void main() {
         ),
         isTrue,
       );
+
+      // With showChords=false, chord tokens and chord-only lines are hidden.
+      final hiddenChordSpans = buildSpectatorSlideSpans(
+        slideText: '[Bb (A)]\n$serialized',
+        notation: ChordsNotation.english,
+        normalStyle: normalStyle,
+        chordStyle: chordStyle,
+        showChords: false,
+      ).whereType<TextSpan>().toList();
+      final hiddenText = hiddenChordSpans.map((s) => s.text ?? '').join();
+      expect(hiddenText, 'Na szlak moich blizn poprowadź palec,');
+      expect(hiddenChordSpans.every((s) => s.style != chordStyle), isTrue);
+
+      // Empty slide text produces empty spans.
+      expect(
+        buildSpectatorSlideSpans(
+          slideText: '',
+          notation: ChordsNotation.english,
+          normalStyle: normalStyle,
+          chordStyle: chordStyle,
+        ),
+        isEmpty,
+      );
     },
   );
 
   test(
-    'LyricsCanvasController centers presenter slide focus window vertically and allows overscroll across all lines',
+    'LyricsCanvasController centers presenter slide focus window vertically, snaps box to lines, and keeps indicator fixed',
     () {
       final ctrl = LyricsCanvasController();
       addTearDown(ctrl.dispose);
@@ -1327,6 +1368,22 @@ void main() {
       );
       expect(ctrl.contentTopPaddingPx, 272.0);
       expect(ctrl.maxScrollY, 4 * 28.0);
+      // Unsnapped horizontal catch indicator sits midway through line 0 of centered zone.
+      expect(ctrl.slideFocusIndicatorY, 272.0 + 14.0);
+      expect(ctrl.focusedSlideStartLineIndex(5), 0);
+      expect(ctrl.snappedSlideBoxTop(5), 272.0);
+
+      // Scroll 10px (< half lineHeight=14): still snaps to line 0 (actual y=262), indicator stays fixed at 286.
+      ctrl.scrollByPixels(dy: 10);
+      expect(ctrl.slideFocusIndicatorY, 286.0);
+      expect(ctrl.focusedSlideStartLineIndex(5), 0);
+      expect(ctrl.snappedSlideBoxTop(5), 262.0);
+
+      // Scroll 5px more (total 15px > half lineHeight=14): snaps cleanly to line 1 (actual y=285), indicator stays fixed at 286.
+      ctrl.scrollByPixels(dy: 5);
+      expect(ctrl.slideFocusIndicatorY, 286.0);
+      expect(ctrl.focusedSlideStartLineIndex(5), 1);
+      expect(ctrl.snappedSlideBoxTop(5), 285.0);
     },
   );
 
@@ -1343,6 +1400,10 @@ void main() {
       final catalogStore = DriftCatalogStore(db);
       final wsController = StreamController<Object?>.broadcast();
       addTearDown(wsController.close);
+
+      var scrollModeId = 3; // slides2
+      var visibleText =
+          '[Bb (A)]\nNa szlak moich blizn poprowadź palec, [Dm Gm Bb A]';
 
       final dio = Dio(
         BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
@@ -1385,9 +1446,8 @@ void main() {
             'scroll': {
               'view_start': 0.0,
               'view_end': 2.0,
-              'visible_text':
-                  '[Bb (A)]\nNa szlak moich blizn poprowadź palec, [Dm Gm Bb A]',
-              'mode': 3, // slides2
+              'visible_text': visibleText,
+              'mode': scrollModeId,
             },
             'chat_messages': <Object?>[],
             'song_transposition': 0,
@@ -1449,10 +1509,32 @@ void main() {
       );
       expect(find.text('Full lyrics'), findsOneWidget);
 
-      // Tap Full lyrics -> switches to full LyricsCanvasWidget and button flips to Slide view.
+      // Show chords chip is checked by default in CastDockedPanel, and chords are visible.
+      final showChordsChip = find.byKey(
+        const ValueKey<String>('cast_spectator_show_chords_chip'),
+      );
+      expect(showChordsChip, findsOneWidget);
+      expect(tester.widget<FilterChip>(showChordsChip).selected, isTrue);
+      expect(find.textContaining('Dm Gm Bb A', findRichText: true), findsOneWidget);
+
+      // Uncheck Show chords -> hides chords in Slide View while keeping lyrics.
+      await tester.tap(showChordsChip);
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilterChip>(showChordsChip).selected, isFalse);
+      expect(find.textContaining('Dm Gm Bb A', findRichText: true), findsNothing);
+      expect(
+        find.textContaining('Na szlak moich blizn', findRichText: true),
+        findsOneWidget,
+      );
+
+      // Tap Full lyrics -> switches to full LyricsCanvasWidget in lyricsOnly style, and button flips to Slide view.
       await tester.tap(toggleBtn);
       await tester.pumpAndSettle();
       expect(find.byType(LyricsCanvasWidget), findsOneWidget);
+      expect(
+        tester.widget<LyricsCanvasWidget>(find.byType(LyricsCanvasWidget)).displayStyle,
+        ChordsDisplayStyle.lyricsOnly,
+      );
       expect(find.text('Slide view'), findsOneWidget);
       expect(find.byType(ActionChip), findsNothing);
 
@@ -1461,6 +1543,783 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(LyricsCanvasWidget), findsNothing);
       expect(find.text('Full lyrics'), findsOneWidget);
+
+      // Presenter switches to 1-line mode on an EMPTY line -> stays in Slide View
+      // displaying empty slide (must NOT fall back to full LyricsCanvasWidget).
+      scrollModeId = 2; // slides1
+      visibleText = '';
+      await tester.runAsync(() async {
+        wsController.add(
+          jsonEncode({
+            'type': 'ScrollChangedEvent',
+            'data': const <String, Object?>{},
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LyricsCanvasWidget), findsNothing);
+      expect(find.text('Full lyrics'), findsOneWidget);
+      expect(
+        find.textContaining('Na szlak moich blizn', findRichText: true),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'Presenter with empty Now Playing is offered to open & share the last opened song',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final userStore = DriftUserDataStore(db);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      await catalogStore.replaceFullCatalog(
+        songs: [
+          Song(
+            id: 'uuid-last',
+            title: 'Wish You Were Here',
+            artists: const [Artist(id: 'art-pf', name: 'Pink Floyd')],
+            defaultVersionId: 'ver-1',
+            versions: [
+              SongVersion(
+                id: 'ver-1',
+                songId: 'uuid-last',
+                versionNumber: 1,
+                isDefault: true,
+                language: 'en',
+                content: '[Em]So, so you think you can [G]tell',
+                metadata: const {'chords_notation': 3},
+              ),
+            ],
+          ),
+        ],
+        artists: const [Artist(id: 'art-pf', name: 'Pink Floyd')],
+        syncState: const CatalogSyncState(catalogVersion: 1, lastRevision: 1),
+      );
+      await userStore.recordSongOpen(
+        const SongRef(songId: 'uuid-last', isCustom: false),
+        1700000000000,
+      );
+
+      Map<String, Object?>? sharedSong;
+      var selectSongCalls = 0;
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast') {
+          return (200, {
+            'short_id': '919293',
+            'public_member_id': 'owner-1',
+            'member_name': 'Host',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/919293/song' && opts.method == 'POST') {
+          selectSongCalls++;
+          final body = opts.data as Map<String, Object?>;
+          sharedSong = {
+            'id': body['id'],
+            'chosen_by': 'owner-1',
+            'title': body['title'],
+            'artist': body['artist'],
+            'content': body['content'],
+            'chords_notation_id': body['chords_notation_id'],
+          };
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path == '/cast/919293') {
+          return (200, {
+            'short_id': '919293',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000020,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+            ],
+            'song': sharedSong,
+            'playlist': null,
+            'scroll': null,
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/919293/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Start presenting with empty Now Playing -> offers last opened song.
+      await tester.tap(find.text('Start presenting'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('cast_last_opened_song_tile')),
+        findsOneWidget,
+      );
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(find.text('Pink Floyd'), findsOneWidget);
+
+      final shareBtn = find.byKey(
+        const ValueKey<String>('cast_share_last_song_btn'),
+      );
+      expect(shareBtn, findsOneWidget);
+
+      await tester.tap(shareBtn);
+      await tester.pumpAndSettle();
+
+      expect(selectSongCalls, 1);
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        '${AppRoutes.song}/cast/live',
+      );
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(find.byType(CastDockedPanel), findsOneWidget);
+    },
+  );
+
+  test(
+    'Mid-word chord (`dzieci mu[Gm7]szą spać`) preserves word intact when serialized and rendered without chords',
+    () {
+      final pipelineResult = const LyricsPipeline().process(
+        content: 'dzieci mu[Gm7]szą spać',
+        sourceNotation: ChordsNotation.english,
+        targetNotation: ChordsNotation.english,
+        displayStyle: ChordsDisplayStyle.chordsInline,
+        screenWRelative: 80,
+        measurer: const MonospaceTextMeasurer(),
+      );
+      expect(pipelineResult.arranged.lines, hasLength(1));
+
+      final serialized = formatArrangedLineForCastSlide(
+        pipelineResult.arranged.lines.single,
+      );
+      expect(serialized, 'dzieci mu[Gm7]szą spać');
+
+      const normalStyle = TextStyle(color: Colors.white);
+      const chordStyle = TextStyle(
+        color: Colors.red,
+        fontWeight: FontWeight.bold,
+      );
+
+      final withoutChords = buildSpectatorSlideSpans(
+        slideText: serialized,
+        notation: ChordsNotation.english,
+        normalStyle: normalStyle,
+        chordStyle: chordStyle,
+        showChords: false,
+      ).whereType<TextSpan>().map((s) => s.text ?? '').join();
+      expect(withoutChords, 'dzieci muszą spać');
+    },
+  );
+
+  testWidgets(
+    'SongCast shows auto-dismissing snackbars for member join, leave, new song presented, and chat',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      final members = <Map<String, Object?>>[
+        {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+        {'public_member_id': 'guest-me', 'name': 'Me', 'type': 'guest'},
+      ];
+      Map<String, Object?>? currentSong;
+      final chatMessages = <Map<String, Object?>>[];
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast/707070/join') {
+          return (200, {
+            'short_id': '707070',
+            'public_member_id': 'guest-me',
+            'member_name': 'Me',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/707070') {
+          return (200, {
+            'short_id': '707070',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000020,
+            'ttl': 3600,
+            'members': List<Map<String, Object?>>.from(members),
+            'song': currentSong,
+            'playlist': null,
+            'scroll': null,
+            'chat_messages': List<Map<String, Object?>>.from(chatMessages),
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/707070/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.top);
+      addTearDown(router.dispose);
+
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              capturedRef = ref;
+              return const SongbookApp();
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(
+        () => capturedRef
+            .read(castControllerProvider.notifier)
+            .joinRoom('707070', memberName: 'Me'),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> triggerWs(String eventType) async {
+        await tester.runAsync(() async {
+          wsController.add(
+            jsonEncode({'type': eventType, 'data': const <String, Object?>{}}),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      // 1. Another member joins -> snackbar appears and auto-dismisses.
+      members.add({
+        'public_member_id': 'guest-2',
+        'name': 'Happy Panda',
+        'type': 'guest',
+      });
+      await triggerWs('CastMembersUpdatedEvent');
+      expect(find.text('Happy Panda joined the room'), findsOneWidget);
+      expect(tester.widget<SnackBar>(find.byType(SnackBar)).persist, isFalse);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Happy Panda joined the room'), findsNothing);
+
+      // 2. Member leaves -> snackbar appears and auto-dismisses.
+      members.removeWhere((m) => m['public_member_id'] == 'guest-2');
+      await triggerWs('CastMembersUpdatedEvent');
+      expect(find.text('Happy Panda left the room'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Happy Panda left the room'), findsNothing);
+
+      // 3. Presenter presents a new song -> snackbar with OPEN action, persist=false so it auto-dismisses!
+      currentSong = {
+        'id': 's-wonder',
+        'chosen_by': 'owner-1',
+        'title': 'Wonderwall',
+        'artist': 'Oasis',
+        'content': '[Em7]Today is gonna be the day',
+        'chords_notation_id': 3,
+      };
+      await triggerWs('SongSelectedEvent');
+      expect(find.text('Host presents: Wonderwall'), findsOneWidget);
+      expect(find.text('OPEN'), findsOneWidget);
+      expect(tester.widget<SnackBar>(find.byType(SnackBar)).persist, isFalse);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Host presents: Wonderwall'), findsNothing);
+
+      // 4. Chat message -> snackbar with OPEN action, persist=false so it auto-dismisses!
+      chatMessages.add({
+        'timestamp': 1700000099,
+        'author': 'Host',
+        'text': 'Ready to jam?',
+      });
+      await triggerWs('ChatMessageReceivedEvent');
+      expect(find.text('Host: Ready to jam?'), findsOneWidget);
+      expect(tester.widget<SnackBar>(find.byType(SnackBar)).persist, isFalse);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Host: Ready to jam?'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Presenter can clear playlist while keeping Now Playing song, and Spectator can sync back to live song from other songs and shell banner',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      await catalogStore.replaceFullCatalog(
+        songs: [
+          Song(
+            id: 'uuid-other',
+            title: 'Other Local Song',
+            artists: const [Artist(id: 'art-1', name: 'Local Artist')],
+            defaultVersionId: 'ver-other',
+            versions: [
+              SongVersion(
+                id: 'ver-other',
+                songId: 'uuid-other',
+                versionNumber: 1,
+                isDefault: true,
+                language: 'en',
+                content: '[C]Browsing on my own',
+                metadata: const {'chords_notation': 3},
+              ),
+            ],
+          ),
+        ],
+        artists: const [Artist(id: 'art-1', name: 'Local Artist')],
+        syncState: const CatalogSyncState(catalogVersion: 1, lastRevision: 1),
+      );
+
+      var role = 'owner';
+      var hasPlaylist = true;
+      var clearPlaylistCalls = 0;
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast') {
+          return (200, {
+            'short_id': '818283',
+            'public_member_id': 'me-1',
+            'member_name': 'Player',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/818283/playlist' && opts.method == 'DELETE') {
+          clearPlaylistCalls++;
+          hasPlaylist = false;
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path == '/cast/818283') {
+          return (200, {
+            'short_id': '818283',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000020,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'me-1', 'name': 'Player', 'type': role},
+            ],
+            'song': {
+              'id': 's-live',
+              'chosen_by': 'host-1',
+              'title': 'Campfire Live',
+              'artist': 'Jam Band',
+              'content': '[G]Singing around the fire',
+              'chords_notation_id': 3,
+            },
+            'playlist': hasPlaylist
+                ? {
+                    'name': 'Evening Set',
+                    'current_index': 0,
+                    'songs': [
+                      {
+                        'id': 's-live',
+                        'title': 'Campfire Live',
+                        'artist': 'Jam Band',
+                        'content': '[G]Singing around the fire',
+                        'chords_notation_id': 3,
+                      },
+                      {
+                        'id': 's-next',
+                        'title': 'Encore Song',
+                        'artist': 'Jam Band',
+                        'content': '[C]Encore',
+                        'chords_notation_id': 3,
+                      },
+                    ],
+                  }
+                : null,
+            'scroll': null,
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/818283/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(router.dispose);
+
+      late WidgetRef capturedRef;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              capturedRef = ref;
+              return const SongbookApp();
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Start presenting with active song + active playlist.
+      await tester.tap(find.text('Start presenting'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Campfire Live'), findsOneWidget);
+      expect(find.text('Playlist Queue · Evening Set'), findsOneWidget);
+      final clearPlBtn = find.byKey(
+        const ValueKey<String>('cast_clear_playlist_btn'),
+      );
+      expect(clearPlBtn, findsOneWidget);
+
+      // Presenter clears playlist -> playlist cleared, Now Playing song remains intact!
+      await tester.tap(clearPlBtn);
+      await tester.pumpAndSettle();
+      expect(clearPlaylistCalls, 1);
+      expect(find.text('Campfire Live'), findsOneWidget);
+      expect(find.text('Playlist Queue · Evening Set'), findsNothing);
+      expect(clearPlBtn, findsNothing);
+
+      // Switch to Spectator role and navigate to another song -> Sync-back chip appears!
+      role = 'guest';
+      await tester.runAsync(
+        () => capturedRef.read(castControllerProvider.notifier).refreshSession(),
+      );
+      await tester.pumpAndSettle();
+
+      unawaited(router.push('/song/public/uuid-other'));
+      await tester.pumpAndSettle();
+      expect(find.text('Other Local Song'), findsOneWidget);
+
+      final syncChip = find.byKey(const ValueKey<String>('cast_sync_back_chip'));
+      expect(syncChip, findsOneWidget);
+      expect(find.text('Sync: Campfire Live'), findsOneWidget);
+
+      // Tapping Sync chip jumps straight back to the shared live song.
+      await tester.tap(syncChip);
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        '${AppRoutes.song}/cast/live',
+      );
+      expect(find.text('Campfire Live'), findsOneWidget);
+
+      // Navigating to Top shows Sync button on the AppShell live SongCast banner.
+      router.go(AppRoutes.top);
+      await tester.pumpAndSettle();
+      final shellSyncBtn = find.byKey(
+        const ValueKey<String>('shell_cast_sync_btn'),
+      );
+      expect(shellSyncBtn, findsOneWidget);
+
+      await tester.tap(shellSyncBtn);
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        '${AppRoutes.song}/cast/live',
+      );
+    },
+  );
+
+  test(
+    'computeSpectatorSlideTransition moves forward slides up from below and backward slides down from above',
+    () {
+      // Forward (+1): incoming emerges from below (+40 -> 0) and fades in;
+      // outgoing moves up (0 -> -40) and fades out.
+      final fwdInStart = computeSpectatorSlideTransition(
+        direction: 1,
+        isIncoming: true,
+        progress: 0.0,
+        travelPx: 40.0,
+      );
+      expect(fwdInStart.dy, 40.0);
+      expect(fwdInStart.opacity, 0.0);
+
+      final fwdInEnd = computeSpectatorSlideTransition(
+        direction: 1,
+        isIncoming: true,
+        progress: 1.0,
+        travelPx: 40.0,
+      );
+      expect(fwdInEnd.dy, 0.0);
+      expect(fwdInEnd.opacity, 1.0);
+
+      final fwdOutMid = computeSpectatorSlideTransition(
+        direction: 1,
+        isIncoming: false,
+        progress: 0.5,
+        travelPx: 40.0,
+      );
+      expect(fwdOutMid.dy, -20.0);
+      expect(fwdOutMid.opacity, 0.5);
+
+      // Backward (-1): incoming emerges from above (-40 -> 0) and fades in;
+      // outgoing moves down (0 -> +40) and fades out.
+      final backInStart = computeSpectatorSlideTransition(
+        direction: -1,
+        isIncoming: true,
+        progress: 0.0,
+        travelPx: 40.0,
+      );
+      expect(backInStart.dy, -40.0);
+      expect(backInStart.opacity, 0.0);
+
+      final backOutMid = computeSpectatorSlideTransition(
+        direction: -1,
+        isIncoming: false,
+        progress: 0.5,
+        travelPx: 40.0,
+      );
+      expect(backOutMid.dy, 20.0);
+      expect(backOutMid.opacity, 0.5);
+
+      // Neutral (0): pure cross-fade with zero vertical offset.
+      final neutral = computeSpectatorSlideTransition(
+        direction: 0,
+        isIncoming: true,
+        progress: 0.25,
+        travelPx: 40.0,
+      );
+      expect(neutral.dy, 0.0);
+      expect(neutral.opacity, 0.25);
+    },
+  );
+
+  testWidgets(
+    'Spectator Slide View animates forward (emerge from below) and backward (emerge from above) on presenter scroll',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      var viewStart = 0.0;
+      var visibleText = 'First line text';
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast/515253/join') {
+          return (200, {
+            'short_id': '515253',
+            'public_member_id': 'guest-1',
+            'member_name': 'Spectator',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/515253') {
+          return (200, {
+            'short_id': '515253',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000020,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+              {
+                'public_member_id': 'guest-1',
+                'name': 'Spectator',
+                'type': 'guest',
+              },
+            ],
+            'song': {
+              'id': 's-anim',
+              'chosen_by': 'owner-1',
+              'title': 'Animated Song',
+              'artist': 'Band',
+              'content': 'First line text\nSecond line text\nThird line text',
+              'chords_notation_id': 3,
+            },
+            'playlist': null,
+            'scroll': {
+              'view_start': viewStart,
+              'view_end': viewStart + 1.0,
+              'visible_text': visibleText,
+              'mode': 2, // slides1
+            },
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/515253/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Room code'),
+        '515253',
+      );
+      await tester.tap(find.text('Join'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('First line text', findRichText: true), findsOneWidget);
+
+      // Presenter advances forward to line 1 -> mid-animation, incoming Second line is BELOW outgoing First line.
+      viewStart = 1.0;
+      visibleText = 'Second line text';
+      await tester.runAsync(() async {
+        wsController.add(
+          jsonEncode({
+            'type': 'SongScrolledEvent',
+            'data': const <String, Object?>{},
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+
+      final firstCenterFwd = tester
+          .getCenter(find.text('First line text', findRichText: true))
+          .dy;
+      final secondCenterFwd = tester
+          .getCenter(find.text('Second line text', findRichText: true))
+          .dy;
+      expect(secondCenterFwd, greaterThan(firstCenterFwd));
+
+      await tester.pumpAndSettle();
+      expect(find.text('Second line text', findRichText: true), findsOneWidget);
+
+      // Presenter moves backward to line 0 -> mid-animation, incoming First line is ABOVE outgoing Second line.
+      viewStart = 0.0;
+      visibleText = 'First line text';
+      await tester.runAsync(() async {
+        wsController.add(
+          jsonEncode({
+            'type': 'SongScrolledEvent',
+            'data': const <String, Object?>{},
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+
+      final firstCenterBack = tester
+          .getCenter(find.text('First line text', findRichText: true))
+          .dy;
+      final secondCenterBack = tester
+          .getCenter(find.text('Second line text', findRichText: true))
+          .dy;
+      expect(firstCenterBack, lessThan(secondCenterBack));
+
+      await tester.pumpAndSettle();
+      expect(find.text('First line text', findRichText: true), findsOneWidget);
     },
   );
 }

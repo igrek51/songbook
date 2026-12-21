@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/logging/app_log_buffer.dart';
 import '../features/cast/cast_controller.dart';
-import '../features/cast/cast_models.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/settings/backup_service.dart';
 import '../l10n/app_strings.dart';
@@ -114,49 +113,92 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
     return config.last.matchedLocation;
   }
 
-  void _showCastRejoinSnackBar(String rawMemberName) {
+  void _showCastRoomEventSnackBar(CastRoomEvent event) {
     if (!mounted) return;
     final messenger = _scaffoldMessengerKey.currentState;
     if (messenger == null) return;
-    final name = rawMemberName.trim();
     final s = _currentStrings();
-    final text = name.isNotEmpty
-        ? s.t('Welcome back, $name!', 'Witaj z powrotem, $name!')
-        : s.t('Welcome back!', 'Witaj z powrotem!');
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
-  }
+    final name = event.memberName.trim();
 
-  void _showCastChatSnackBar(CastChatMessage message) {
-    if (!mounted) return;
-    final messenger = _scaffoldMessengerKey.currentState;
-    if (messenger == null) return;
-    final text = message.text.trim();
-    if (text.isEmpty) return;
-    final author = message.author.trim();
-    final formatted = author.isNotEmpty ? '$author: $text' : text;
-    final s = _currentStrings();
+    String message;
+    SnackBarAction? action;
+    Duration duration = const Duration(milliseconds: 3500);
+
+    switch (event.kind) {
+      case CastRoomEventKind.rejoined:
+        message = name.isNotEmpty
+            ? s.t('Welcome back, $name!', 'Witaj z powrotem, $name!')
+            : s.t('Welcome back!', 'Witaj z powrotem!');
+      case CastRoomEventKind.chatMessage:
+        final text = event.text.trim();
+        if (text.isEmpty) return;
+        message = name.isNotEmpty ? '$name: $text' : text;
+        duration = const Duration(seconds: 4);
+        action = SnackBarAction(
+          label: s.t('OPEN', 'OTWÓRZ'),
+          onPressed: () {
+            final router = ref.read(appRouterProvider);
+            final currentPath = _currentRoutePath();
+            if (currentPath != AppRoutes.cast &&
+                !currentPath.startsWith('${AppRoutes.cast}/')) {
+              unawaited(router.push(AppRoutes.cast));
+            }
+          },
+        );
+      case CastRoomEventKind.memberJoined:
+        if (name.isEmpty) return;
+        message = s.t(
+          '$name joined the room',
+          '$name dołączył(a) do pokoju',
+        );
+      case CastRoomEventKind.memberLeft:
+        if (name.isEmpty) return;
+        message = s.t(
+          '$name left the room',
+          '$name opuścił(a) pokój',
+        );
+      case CastRoomEventKind.songPresented:
+        final title = event.songTitle.trim();
+        if (title.isEmpty) return;
+        message = name.isNotEmpty
+            ? s.t('$name presents: $title', '$name prezentuje: $title')
+            : s.t('Now playing: $title', 'Teraz odtwarzane: $title');
+        duration = const Duration(seconds: 4);
+        final currentPath = _currentRoutePath();
+        if (currentPath != '${AppRoutes.song}/cast/live') {
+          action = SnackBarAction(
+            label: s.t('OPEN', 'OTWÓRZ'),
+            onPressed: () {
+              final router = ref.read(appRouterProvider);
+              if (_currentRoutePath() != '${AppRoutes.song}/cast/live') {
+                unawaited(router.push('${AppRoutes.song}/cast/live'));
+              }
+            },
+          );
+        }
+      case CastRoomEventKind.presenterPromoted:
+        message = event.isSelf
+            ? s.t('You are now a Presenter', 'Jesteś teraz Prezenterem')
+            : (name.isNotEmpty
+                  ? s.t(
+                      '$name is now a Presenter',
+                      '$name jest teraz Prezenterem',
+                    )
+                  : s.t('New Presenter added', 'Dodano nowego Prezentera'));
+    }
+
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          duration: duration,
+          persist: false,
           content: Text(
-            formatted,
+            message,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
           ),
-          action: SnackBarAction(
-            label: s.t('OPEN', 'OTWÓRZ'),
-            onPressed: () {
-              final router = ref.read(appRouterProvider);
-              final currentPath = _currentRoutePath();
-              if (currentPath != AppRoutes.cast &&
-                  !currentPath.startsWith('${AppRoutes.cast}/')) {
-                unawaited(router.push(AppRoutes.cast));
-              }
-            },
-          ),
+          action: action,
         ),
       );
   }
@@ -245,18 +287,11 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
   @override
   Widget build(BuildContext context) {
     _ensureDeepLinkListener();
-    ref.listen<CastChatNotification?>(
-      castControllerProvider.select((s) => s.latestIncomingChat),
+    ref.listen<CastRoomEvent?>(
+      castControllerProvider.select((s) => s.latestEvent),
       (prev, next) {
         if (next == null || next.id == prev?.id) return;
-        _showCastChatSnackBar(next.message);
-      },
-    );
-    ref.listen<CastRejoinNotification?>(
-      castControllerProvider.select((s) => s.latestRejoin),
-      (prev, next) {
-        if (next == null || next.id == prev?.id) return;
-        _showCastRejoinSnackBar(next.memberName);
+        _showCastRoomEventSnackBar(next);
       },
     );
     final router = ref.watch(appRouterProvider);

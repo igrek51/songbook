@@ -425,6 +425,8 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     final unreadFeedback = ref.watch(unreadFeedbackCountProvider);
     final colorScheme = Theme.of(context).colorScheme;
 
+    final liveCastSong = cast.session?.song;
+    final showSpectatorSyncInBanner = cast.isSpectator && liveCastSong != null;
     final liveCastBanner = cast.isInRoom
         ? Material(
             color: colorScheme.primaryContainer,
@@ -445,7 +447,9 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'SongCast #${cast.shortId} · ${cast.isPresenter ? s.liveCastPresenting : s.liveCastSpectating}',
+                        showSpectatorSyncInBanner
+                            ? 'SongCast #${cast.shortId} · ${liveCastSong.title}'
+                            : 'SongCast #${cast.shortId} · ${cast.isPresenter ? s.liveCastPresenting : s.liveCastSpectating}',
                         style: Theme.of(context).textTheme.labelMedium
                             ?.copyWith(
                               color: colorScheme.onPrimaryContainer,
@@ -455,8 +459,27 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (showSpectatorSyncInBanner)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: TextButton.icon(
+                          key: const ValueKey<String>('shell_cast_sync_btn'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            foregroundColor: colorScheme.onPrimaryContainer,
+                          ),
+                          onPressed: () => unawaited(
+                            context.push('${AppRoutes.song}/cast/live'),
+                          ),
+                          icon: const Icon(Icons.sync, size: 15),
+                          label: Text(s.t('Sync', 'Wróć')),
+                        ),
+                      ),
                     Text(
-                      s.openLabel,
+                      s.t('Lobby', 'Lobby'),
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: colorScheme.onPrimaryContainer,
                       ),

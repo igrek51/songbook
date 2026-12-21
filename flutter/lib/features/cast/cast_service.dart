@@ -269,6 +269,13 @@ class CastService {
     return CastPlaylist.fromJson(data);
   }
 
+  Future<void> clearPlaylist(String shortId) async {
+    final encRoom = Uri.encodeComponent(shortId);
+    await runApiRequest(() async {
+      await dio.delete<Object?>('/cast/$encRoom/playlist');
+    });
+  }
+
   Future<CastPlaylist> selectPlaylistItem(
     String shortId, {
     int? index,

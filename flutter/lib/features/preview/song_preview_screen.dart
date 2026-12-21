@@ -321,6 +321,19 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     );
   }
 
+  Future<void> _stepCastPlaylistTrack(int delta) async {
+    final notifier = ref.read(castControllerProvider.notifier);
+    if (delta < 0) {
+      await notifier.previousTrack();
+    } else {
+      await notifier.nextTrack();
+    }
+    if (!mounted) return;
+    if (!widget.isCastLive) {
+      context.pushReplacement('${AppRoutes.song}/cast/live');
+    }
+  }
+
   void _setFullscreen(bool enabled) {
     if (_isFullscreen == enabled) return;
     setState(() {
@@ -723,7 +736,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       endLines = startLines + slideCount;
       final arranged = _lastPipelineResult?.arranged;
       if (arranged != null && arranged.lines.isNotEmpty) {
-        final startIdx = startLines.round().clamp(0, arranged.lines.length - 1);
+        final startIdx = _canvasController.focusedSlideStartLineIndex(
+          arranged.lines.length,
+        );
         final endIdx = (startIdx + slideCount).clamp(0, arranged.lines.length);
         final slice = <String>[];
         for (var i = startIdx; i < endIdx; i++) {
@@ -1481,21 +1496,47 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         ? library.resolveRef(activePlaylist.songs[activePlaylistIdx + 1])?.title
         : null;
 
+    final castPlaylist = cast.isInRoom ? cast.session?.playlist : null;
+    final useCastPlaylistBar =
+        castPlaylist != null &&
+        castPlaylist.songs.isNotEmpty &&
+        (widget.isCastLive ||
+            (activePlaylist == null &&
+                cast.isPresenter &&
+                cast.session?.song?.id == item.ref.songId));
+    final useLocalPlaylistBar =
+        !useCastPlaylistBar &&
+        activePlaylist != null &&
+        activePlaylist.songs.length > 1 &&
+        activePlaylistIdx >= 0;
+    final showBottomPlaylistBar =
+        !_isFullscreen && (useCastPlaylistBar || useLocalPlaylistBar);
+    final castNextSongTitle =
+        (castPlaylist != null &&
+            castPlaylist.currentIndex >= 0 &&
+            castPlaylist.currentIndex + 1 < castPlaylist.songs.length)
+        ? castPlaylist.songs[castPlaylist.currentIndex + 1].title
+        : null;
+
     final presenterSlideLines = cast.isPresenter
         ? slideLineCountForMode(cast.scrollMode)
         : 0;
     final remoteScroll = cast.session?.scroll;
-    final spectatorSlideText =
-        (widget.isCastLive &&
-                cast.isSpectator &&
-                cast.followScroll &&
-                remoteScroll != null &&
-                slideLineCountForMode(remoteScroll.mode) > 0 &&
-                (remoteScroll.visibleText?.trim().isNotEmpty ?? false))
-            ? remoteScroll.visibleText!.trim()
-            : null;
+    final isSpectatorSlideMode =
+        widget.isCastLive &&
+        cast.isSpectator &&
+        cast.followScroll &&
+        remoteScroll != null &&
+        slideLineCountForMode(remoteScroll.mode) > 0;
+    final spectatorSlideText = isSpectatorSlideMode
+        ? (remoteScroll.visibleText ?? '').trim()
+        : null;
     final showSpectatorSlides =
-        spectatorSlideText != null && !_spectatorShowFullLyrics;
+        isSpectatorSlideMode && !_spectatorShowFullLyrics;
+    final effectiveDisplayStyle =
+        (widget.isCastLive && cast.isSpectator && !cast.showChords)
+        ? ChordsDisplayStyle.lyricsOnly
+        : settings.chordsDisplayStyle;
 
     void openSongInfo() {
       unawaited(
@@ -1933,10 +1974,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                 )
                               : null,
                           child: _SpectatorSlideView(
-                            slideText: spectatorSlideText,
+                            slideText: spectatorSlideText ?? '',
+                            viewStart: remoteScroll.viewStart,
+                            songKey: cast.session?.song?.id ?? '',
                             fontFamily: settings.fontFamily.fontFamily,
                             baseFontSize: _liveFontSize ?? settings.fontSize,
                             notation: settings.chordsNotation,
+                            showChords: cast.showChords,
                           ),
                         )
                       else
@@ -1946,7 +1990,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                           separateTabs: version?.tabs,
                           sourceNotation: sourceNotation,
                           targetNotation: settings.chordsNotation,
-                          displayStyle: settings.chordsDisplayStyle,
+                          displayStyle: effectiveDisplayStyle,
                           fontFamily: settings.fontFamily,
                           fontSize: _liveFontSize ?? settings.fontSize,
                           transposition: _transposition,
@@ -2037,6 +2081,34 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                               _broadcastPresenterScroll();
                             }
                           },
+                        ),
+                      if (!widget.isCastLive &&
+                          cast.isSpectator &&
+                          cast.session?.song != null)
+                        Positioned(
+                          right: 12,
+                          bottom: _hudMessage != null ? 56 : 14,
+                          child: ActionChip(
+                            key: const ValueKey<String>('cast_sync_back_chip'),
+                            avatar: const Icon(
+                              Icons.cast_connected,
+                              size: 16,
+                            ),
+                            label: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 220),
+                              child: Text(
+                                s.t(
+                                  'Sync: ${cast.session!.song!.title}',
+                                  'Wróć: ${cast.session!.song!.title}',
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            onPressed: () => unawaited(
+                              context.push('${AppRoutes.song}/cast/live'),
+                            ),
+                          ),
                         ),
                       if (!showSpectatorSlides &&
                           widget.isCastLive &&
@@ -2191,89 +2263,117 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     ],
                   ),
                 ),
-                if (_activePanel == _DockedPanel.transpose)
-                  TransposeDockedPanel(
-                    transposition: _transposition,
-                    detectedKeyLabel: _detectedKeyLabel,
-                    isOfficialKey: _isOfficialKey,
-                    capo: songCapo,
-                    onCapoChanged: widget.isCastLive
-                        ? null
-                        : (c) => _applyCapo(
-                            c,
-                            officialCapo: officialCapo,
-                            showHud: false,
-                          ),
-                    savePerSongEnabled: settings.restoreTransposition,
-                    onToggleSavePerSong: widget.isCastLive
-                        ? null
-                        : (enabled) {
-                            unawaited(
-                              ref
-                                  .read(libraryControllerProvider.notifier)
-                                  .updateSettings(
-                                    settings.copyWith(
-                                      restoreTransposition: enabled,
-                                    ),
-                                  ),
-                            );
-                            if (enabled) {
-                              unawaited(
-                                _persistSongTweak(
-                                  transposition: _transposition,
-                                  capo: _userCapo,
-                                  clearCapo: _userCapo == null,
-                                ),
-                              );
-                            }
-                          },
-                    onTransposeDelta: (d) =>
-                        _applyTransposition(_transposition + d, showHud: false),
-                    onReset: () => _applyTransposition(0, showHud: false),
-                    onClose: () =>
-                        setState(() => _activePanel = _DockedPanel.none),
-                  )
-                else if (_activePanel == _DockedPanel.autoscroll)
-                  AutoscrollDockedPanel(
-                    controller: _autoscrollController,
-                    individualSpeedEnabled: settings.autoscrollIndividualSpeed,
-                    onToggleIndividualSpeed: (enabled) {
-                      unawaited(
-                        ref
-                            .read(libraryControllerProvider.notifier)
-                            .updateSettings(
-                              settings.copyWith(
-                                autoscrollIndividualSpeed: enabled,
+                if (_activePanel != _DockedPanel.none)
+                  MediaQuery.removePadding(
+                    context: context,
+                    removeBottom: showBottomPlaylistBar,
+                    child: switch (_activePanel) {
+                      _DockedPanel.transpose => TransposeDockedPanel(
+                        transposition: _transposition,
+                        detectedKeyLabel: _detectedKeyLabel,
+                        isOfficialKey: _isOfficialKey,
+                        capo: songCapo,
+                        onCapoChanged: widget.isCastLive
+                            ? null
+                            : (c) => _applyCapo(
+                                c,
+                                officialCapo: officialCapo,
+                                showHud: false,
                               ),
-                            ),
-                      );
-                      if (enabled) {
-                        unawaited(
-                          _persistSongTweak(
-                            autoscrollSpeed: _autoscrollController.speed,
-                          ),
-                        );
-                      }
+                        savePerSongEnabled: settings.restoreTransposition,
+                        onToggleSavePerSong: widget.isCastLive
+                            ? null
+                            : (enabled) {
+                                unawaited(
+                                  ref
+                                      .read(libraryControllerProvider.notifier)
+                                      .updateSettings(
+                                        settings.copyWith(
+                                          restoreTransposition: enabled,
+                                        ),
+                                      ),
+                                );
+                                if (enabled) {
+                                  unawaited(
+                                    _persistSongTweak(
+                                      transposition: _transposition,
+                                      capo: _userCapo,
+                                      clearCapo: _userCapo == null,
+                                    ),
+                                  );
+                                }
+                              },
+                        onTransposeDelta: (d) => _applyTransposition(
+                          _transposition + d,
+                          showHud: false,
+                        ),
+                        onReset: () => _applyTransposition(0, showHud: false),
+                        onClose: () =>
+                            setState(() => _activePanel = _DockedPanel.none),
+                      ),
+                      _DockedPanel.autoscroll => AutoscrollDockedPanel(
+                        controller: _autoscrollController,
+                        individualSpeedEnabled:
+                            settings.autoscrollIndividualSpeed,
+                        onToggleIndividualSpeed: (enabled) {
+                          unawaited(
+                            ref
+                                .read(libraryControllerProvider.notifier)
+                                .updateSettings(
+                                  settings.copyWith(
+                                    autoscrollIndividualSpeed: enabled,
+                                  ),
+                                ),
+                          );
+                          if (enabled) {
+                            unawaited(
+                              _persistSongTweak(
+                                autoscrollSpeed: _autoscrollController.speed,
+                              ),
+                            );
+                          }
+                        },
+                        onClose: () =>
+                            setState(() => _activePanel = _DockedPanel.none),
+                      ),
+                      _DockedPanel.cast => CastDockedPanel(
+                        onClose: () =>
+                            setState(() => _activePanel = _DockedPanel.none),
+                        onOpenHub: () =>
+                            unawaited(context.push(AppRoutes.cast)),
+                        isViewingLiveCastSong: widget.isCastLive,
+                        canToggleSpectatorSlideView: isSpectatorSlideMode,
+                        spectatorShowingSlides: showSpectatorSlides,
+                        onToggleSpectatorSlideView: () => setState(
+                          () => _spectatorShowFullLyrics =
+                              !_spectatorShowFullLyrics,
+                        ),
+                        onSyncToLiveSong: () => unawaited(
+                          context.push('${AppRoutes.song}/cast/live'),
+                        ),
+                      ),
+                      _DockedPanel.none => const SizedBox.shrink(),
                     },
-                    onClose: () =>
-                        setState(() => _activePanel = _DockedPanel.none),
+                  ),
+                if (_activePanel != _DockedPanel.none && showBottomPlaylistBar)
+                  const Divider(height: 1),
+                if (useCastPlaylistBar && !_isFullscreen)
+                  _PlaylistNavBar(
+                    key: const ValueKey<String>('cast_playlist_nav_bar'),
+                    playlistName: castPlaylist.name,
+                    currentIndex: castPlaylist.currentIndex,
+                    totalCount: castPlaylist.songs.length,
+                    nextSongTitle: castNextSongTitle,
+                    onOpenSetlist: () =>
+                        unawaited(showCastQueueSheet(context, ref)),
+                    onPrevious: cast.isPresenter && castPlaylist.hasPrevious
+                        ? () => unawaited(_stepCastPlaylistTrack(-1))
+                        : null,
+                    onNext: cast.isPresenter && castPlaylist.hasNext
+                        ? () => unawaited(_stepCastPlaylistTrack(1))
+                        : null,
                   )
-                else if (_activePanel == _DockedPanel.cast)
-                  CastDockedPanel(
-                    onClose: () =>
-                        setState(() => _activePanel = _DockedPanel.none),
-                    onOpenHub: () => unawaited(context.push(AppRoutes.cast)),
-                    canToggleSpectatorSlideView: spectatorSlideText != null,
-                    spectatorShowingSlides: showSpectatorSlides,
-                    onToggleSpectatorSlideView: () => setState(
-                      () =>
-                          _spectatorShowFullLyrics = !_spectatorShowFullLyrics,
-                    ),
-                  )
-                else if (!_isFullscreen &&
-                    activePlaylist != null &&
-                    activePlaylist.songs.length > 1 &&
-                    activePlaylistIdx >= 0)
+                else if (useLocalPlaylistBar && !_isFullscreen)
                   _PlaylistNavBar(
                     playlistName: activePlaylist.name,
                     currentIndex: activePlaylistIdx,
@@ -2429,35 +2529,69 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
 /// Serializes an arranged [LyricsLine] for SongCast Slide View (`visible_text`)
 /// while preserving chord fragments inside `[...]` brackets so mixed lyrics and
-/// chords highlight accurately on spectator devices.
+/// chords highlight accurately on spectator devices, and keeping mid-word chords
+/// attached (e.g. `dzieci mu[Gm7]szą spać`) so hiding chords never splits words.
 String formatArrangedLineForCastSlide(LyricsLine line) {
-  final parts = <String>[];
-  for (final f in line.fragments) {
-    if (f.type == LyricsTextType.lineWrapper) continue;
+  final frags = line.fragments
+      .where(
+        (f) => f.type != LyricsTextType.lineWrapper && f.text.trim().isNotEmpty,
+      )
+      .toList(growable: false);
+  if (frags.isEmpty) return '';
+
+  final buf = StringBuffer();
+  for (var i = 0; i < frags.length; i++) {
+    final f = frags[i];
+    final prev = i > 0 ? frags[i - 1] : null;
+    final next = i + 1 < frags.length ? frags[i + 1] : null;
+
+    final isMidWordChord =
+        f.type == LyricsTextType.chords &&
+        prev != null &&
+        prev.type == LyricsTextType.regularText &&
+        next != null &&
+        next.type == LyricsTextType.regularText &&
+        !next.text.startsWith(' ');
+
+    final prevWasMidWordChord =
+        prev != null &&
+        prev.type == LyricsTextType.chords &&
+        i >= 2 &&
+        frags[i - 2].type == LyricsTextType.regularText &&
+        f.type == LyricsTextType.regularText &&
+        !f.text.startsWith(' ');
+
+    if (buf.isNotEmpty && !isMidWordChord && !prevWasMidWordChord) {
+      buf.write(' ');
+    }
+
     final text = f.text.trim();
-    if (text.isEmpty) continue;
     if (f.type == LyricsTextType.chords) {
       if (text.startsWith('[') && text.endsWith(']')) {
-        parts.add(text);
+        buf.write(text);
       } else {
-        parts.add('[$text]');
+        buf.write('[$text]');
       }
     } else {
-      parts.add(text);
+      buf.write(text);
     }
   }
-  return parts.join(' ');
+  return buf.toString();
 }
 
 /// Builds styled [InlineSpan]s for SongCast spectator Slide View, highlighting
 /// bracketed inline chords (`lyrics [Dm Gm Bb A]`), chord-only lines, and
 /// legacy unbracketed trailing chord sequences (e.g. `lyrics, Dm Gm Bb A`).
+/// When [showChords] is `false`, chord tokens and chord-only lines are omitted.
 List<InlineSpan> buildSpectatorSlideSpans({
   required String slideText,
   required ChordsNotation notation,
   required TextStyle normalStyle,
   required TextStyle chordStyle,
+  bool showChords = true,
 }) {
+  if (slideText.isEmpty) return const [];
+
   final primaryParser = ChordParser(notation);
   final englishParser = notation == ChordsNotation.english
       ? null
@@ -2478,30 +2612,41 @@ List<InlineSpan> buildSpectatorSlideSpans({
   }
 
   final lines = slideText.split('\n');
-  final spans = <InlineSpan>[];
+  final renderedLines = <List<InlineSpan>>[];
 
-  for (var i = 0; i < lines.length; i++) {
-    if (i > 0) spans.add(const TextSpan(text: '\n'));
-    final line = lines[i];
-
+  for (final line in lines) {
     // 1. Inline bracketed chords like `[Am]Hello [G]world` or `lyrics [Dm Gm Bb A]`
     if (bracketChordPattern.hasMatch(line)) {
+      if (!showChords) {
+        final lyricsOnly = line
+            .replaceAll(bracketChordPattern, '')
+            .replaceAll(RegExp(r' {2,}'), ' ')
+            .trim();
+        if (lyricsOnly.isNotEmpty) {
+          renderedLines.add([TextSpan(text: lyricsOnly, style: normalStyle)]);
+        }
+        continue;
+      }
+      final lineSpans = <InlineSpan>[];
       var cursor = 0;
       for (final match in bracketChordPattern.allMatches(line)) {
         if (match.start > cursor) {
-          spans.add(
+          lineSpans.add(
             TextSpan(
               text: line.substring(cursor, match.start),
               style: normalStyle,
             ),
           );
         }
-        spans.add(TextSpan(text: match.group(1)!, style: chordStyle));
+        lineSpans.add(TextSpan(text: match.group(1)!, style: chordStyle));
         cursor = match.end;
       }
       if (cursor < line.length) {
-        spans.add(TextSpan(text: line.substring(cursor), style: normalStyle));
+        lineSpans.add(
+          TextSpan(text: line.substring(cursor), style: normalStyle),
+        );
       }
+      renderedLines.add(lineSpans);
       continue;
     }
 
@@ -2521,7 +2666,9 @@ List<InlineSpan> buildSpectatorSlideSpans({
         }
       }
       if (nonDecorationTokens > 0 && chordTokens == nonDecorationTokens) {
-        spans.add(TextSpan(text: line, style: chordStyle));
+        if (showChords) {
+          renderedLines.add([TextSpan(text: line, style: chordStyle)]);
+        }
         continue;
       }
 
@@ -2556,34 +2703,111 @@ List<InlineSpan> buildSpectatorSlideSpans({
           trailChordCount >= 2 &&
           trailHasMultiCharChord) {
         final splitOffset = tokenMatches[trailStartIdx].start;
-        spans.add(
-          TextSpan(text: line.substring(0, splitOffset), style: normalStyle),
-        );
-        spans.add(
-          TextSpan(text: line.substring(splitOffset), style: chordStyle),
-        );
+        if (!showChords) {
+          final lyricsPrefix = line.substring(0, splitOffset).trimRight();
+          if (lyricsPrefix.isNotEmpty) {
+            renderedLines.add([
+              TextSpan(text: lyricsPrefix, style: normalStyle),
+            ]);
+          }
+        } else {
+          renderedLines.add([
+            TextSpan(text: line.substring(0, splitOffset), style: normalStyle),
+            TextSpan(text: line.substring(splitOffset), style: chordStyle),
+          ]);
+        }
         continue;
       }
     }
 
     // 4. Plain lyric line
-    spans.add(TextSpan(text: line, style: normalStyle));
+    renderedLines.add([TextSpan(text: line, style: normalStyle)]);
+  }
+
+  final spans = <InlineSpan>[];
+  for (var i = 0; i < renderedLines.length; i++) {
+    if (i > 0) spans.add(const TextSpan(text: '\n'));
+    spans.addAll(renderedLines[i]);
   }
   return spans;
 }
 
-class _SpectatorSlideView extends StatelessWidget {
+/// Computes the vertical translation (`dy` in logical px) and `opacity` for a
+/// SongCast spectator slide transition.
+///
+/// - `direction > 0` (forward / scrolling down to next lines):
+///   - incoming lines emerge from below (`+travelPx -> 0`) and fade in
+///   - outgoing lines glide up (`0 -> -travelPx`) and fade out
+/// - `direction < 0` (backward / scrolling up to previous lines):
+///   - incoming lines emerge from above (`-travelPx -> 0`) and fade in
+///   - outgoing lines glide down (`0 -> +travelPx`) and fade out
+/// - `direction == 0` (neutral, e.g. toggling chords or switching songs):
+///   - pure cross-fade (`dy == 0`)
+({double dy, double opacity}) computeSpectatorSlideTransition({
+  required int direction,
+  required bool isIncoming,
+  required double progress,
+  required double travelPx,
+}) {
+  final p = progress.clamp(0.0, 1.0);
+  if (direction == 0) {
+    return (dy: 0.0, opacity: p);
+  }
+  final sign = direction > 0 ? 1.0 : -1.0;
+  final dy = isIncoming
+      ? sign * (1.0 - p) * travelPx
+      : -sign * (1.0 - p) * travelPx;
+  return (dy: dy, opacity: p);
+}
+
+class _SpectatorSlideView extends StatefulWidget {
   const _SpectatorSlideView({
     required this.slideText,
+    required this.viewStart,
+    required this.songKey,
     required this.fontFamily,
     required this.baseFontSize,
     required this.notation,
+    required this.showChords,
   });
 
   final String slideText;
+  final double viewStart;
+  final String songKey;
   final String fontFamily;
   final double baseFontSize;
   final ChordsNotation notation;
+  final bool showChords;
+
+  @override
+  State<_SpectatorSlideView> createState() => _SpectatorSlideViewState();
+}
+
+class _SpectatorSlideViewState extends State<_SpectatorSlideView> {
+  int _direction = 0;
+  int _transitionSeq = 0;
+
+  @override
+  void didUpdateWidget(covariant _SpectatorSlideView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.songKey != oldWidget.songKey) {
+      _direction = 0;
+      _transitionSeq++;
+    } else if (widget.slideText != oldWidget.slideText) {
+      final delta = widget.viewStart - oldWidget.viewStart;
+      if (delta > 0.05) {
+        _direction = 1;
+      } else if (delta < -0.05) {
+        _direction = -1;
+      } else {
+        _direction = 0;
+      }
+      _transitionSeq++;
+    } else if (widget.showChords != oldWidget.showChords) {
+      _direction = 0;
+      _transitionSeq++;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2593,9 +2817,10 @@ class _SpectatorSlideView extends StatelessWidget {
     final chordColor = isDark
         ? const Color(0xFFFF6B6B)
         : const Color(0xFFD32F2F);
-    final slideSize = (baseFontSize * 1.35).clamp(22.0, 44.0);
+    final slideSize = (widget.baseFontSize * 1.35).clamp(22.0, 44.0);
+    final travelPx = (slideSize * 1.35).clamp(32.0, 60.0);
     final normalStyle = TextStyle(
-      fontFamily: fontFamily,
+      fontFamily: widget.fontFamily,
       fontSize: slideSize,
       height: 1.45,
       fontWeight: FontWeight.w500,
@@ -2606,21 +2831,52 @@ class _SpectatorSlideView extends StatelessWidget {
       color: chordColor,
     );
 
+    final currentKey = ValueKey<String>(
+      '$_transitionSeq|${widget.slideText}|${widget.showChords}',
+    );
+    final activeDirection = _direction;
+
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
         child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 250),
+          duration: const Duration(milliseconds: 300),
+          reverseDuration: const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeOutCubic,
+          transitionBuilder: (child, animation) {
+            final isIncoming = child.key == currentKey;
+            return AnimatedBuilder(
+              animation: animation,
+              child: child,
+              builder: (context, builtChild) {
+                final step = computeSpectatorSlideTransition(
+                  direction: activeDirection,
+                  isIncoming: isIncoming,
+                  progress: animation.value,
+                  travelPx: travelPx,
+                );
+                return Opacity(
+                  opacity: step.opacity,
+                  child: Transform.translate(
+                    offset: Offset(0, step.dy),
+                    child: builtChild,
+                  ),
+                );
+              },
+            );
+          },
           child: Text.rich(
             TextSpan(
               children: buildSpectatorSlideSpans(
-                slideText: slideText,
-                notation: notation,
+                slideText: widget.slideText,
+                notation: widget.notation,
                 normalStyle: normalStyle,
                 chordStyle: chordStyle,
+                showChords: widget.showChords,
               ),
             ),
-            key: ValueKey(slideText),
+            key: currentKey,
             textAlign: TextAlign.center,
           ),
         ),
@@ -2674,6 +2930,7 @@ class _VersionSwitcherBar extends StatelessWidget {
 
 class _PlaylistNavBar extends StatelessWidget {
   const _PlaylistNavBar({
+    super.key,
     required this.playlistName,
     required this.currentIndex,
     required this.totalCount,
