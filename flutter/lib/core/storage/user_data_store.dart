@@ -138,4 +138,10 @@ abstract interface class UserDataStore {
   /// Resolves any migrated legacy numeric public song IDs into API v2 UUIDs
   /// using [legacyIdToUuid]. Returns the number of remapped references.
   Future<int> remapLegacyPublicSongIds(Map<int, String> legacyIdToUuid);
+
+  /// Reads an internal key-value metadata string stored in Drift.
+  Future<String?> getMetadataValue(String key);
+
+  /// Persists (or deletes when [value] is null) an internal metadata string in Drift.
+  Future<void> setMetadataValue(String key, String? value);
 }

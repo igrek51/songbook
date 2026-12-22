@@ -1,15 +1,20 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
 import 'package:songbook/core/models/models.dart';
+import 'package:songbook/core/storage/device_identity_service.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/migration/legacy_backup_codec.dart';
+import 'package:songbook/core/storage/migration/legacy_v1_auto_migrator.dart';
 import 'package:songbook/core/storage/migration/legacy_v1_dir_reader.dart';
 import 'package:songbook/core/storage/migration/legacy_v1_migrator.dart';
+import 'package:songbook/platform/secure_kv.dart';
 
 void main() {
   const fixtureDir = 'test/fixtures/v1';
@@ -323,5 +328,207 @@ void main() {
         expect(storedHistory.length, migrated.report.historyCount);
       },
     );
+  });
+
+  group('Hardened v1 fault tolerance & recovery', () {
+    test('falls back through .write.bak -> .bak -> daily rolling backups and leaves original files untouched', () async {
+      final tmp = await Directory.systemTemp.createTemp('songbook_v1_hardened_');
+      addTearDown(() => tmp.delete(recursive: true));
+
+      final dataDir = Directory('${tmp.path}/files')..createSync(recursive: true);
+      final backupDir = Directory('${tmp.path}/ext/backup/customsongs')
+        ..createSync(recursive: true);
+
+      // 1. Primary customsongs.1.json is 0-byte, .write.bak is truncated, .bak is valid!
+      File('${dataDir.path}/customsongs.1.json').writeAsStringSync('');
+      File('${dataDir.path}/customsongs.1.json.write.bak')
+          .writeAsStringSync('{"songs": [broken');
+      final bakJson = jsonEncode({
+        'songs': [
+          {
+            'id': 'bak-song-1',
+            'title': 'Rescued From Bak',
+            'categoryName': 'Campfire',
+            'content': '[G]Still alive',
+          },
+        ],
+      });
+      File('${dataDir.path}/customsongs.1.json.bak').writeAsStringSync(bakJson);
+
+      // Also place a daily backup snapshot.
+      final dailyJson = jsonEncode({
+        'songs': [
+          {
+            'id': 'daily-song-1',
+            'title': 'Daily Snapshot Song',
+            'categoryName': 'Folk',
+            'content': '[Am]From daily backup',
+          },
+        ],
+      });
+      File('${backupDir.path}/2026-12-20-customsongs.json')
+          .writeAsStringSync(dailyJson);
+
+      final scan = await scanLegacyV1DeviceData(
+        overrideDataDirs: [dataDir.path],
+        overrideBackupDirs: [backupDir.path],
+      );
+      expect(scan.filesByName.containsKey('customsongs.1.json.bak'), isTrue);
+      expect(scan.dailyCustomSongBackups.length, 1);
+      expect(scan.dailyCustomSongBackups.first.dateLabel, '2026-12-20');
+      expect(scan.dailyCustomSongBackups.first.songCount, 1);
+
+      final migratedFromBak = LegacyV1Migrator().migrateFromFiles(
+        scan.filesByName,
+        dailyCustomSongBackups: scan.dailyCustomSongBackups,
+      );
+      expect(migratedFromBak.snapshot.customSongs.length, 1);
+      expect(migratedFromBak.snapshot.customSongs.first.id, 'bak-song-1');
+      expect(
+        migratedFromBak.report.warnings.any((w) => w.contains('.bak backup')),
+        isTrue,
+      );
+
+      // 2. If even .bak is corrupted, fall back automatically to newest valid daily backup!
+      File('${dataDir.path}/customsongs.1.json.bak').writeAsStringSync('corrupt!');
+      final scanDaily = await scanLegacyV1DeviceData(
+        overrideDataDirs: [dataDir.path],
+        overrideBackupDirs: [backupDir.path],
+      );
+      final migratedFromDaily = LegacyV1Migrator().migrateFromFiles(
+        scanDaily.filesByName,
+        dailyCustomSongBackups: scanDaily.dailyCustomSongBackups,
+      );
+      expect(migratedFromDaily.snapshot.customSongs.length, 1);
+      expect(migratedFromDaily.snapshot.customSongs.first.id, 'daily-song-1');
+      expect(
+        migratedFromDaily.report.warnings.any((w) => w.contains('daily v1 backup')),
+        isTrue,
+      );
+
+      // 3. Raw ZIP export bundles every untouched file cleanly.
+      final zipBytes = buildLegacyV1RawZip(scanDaily.rawFilesForExport);
+      final decodedArchive = ZipDecoder().decodeBytes(zipBytes);
+      final archiveNames = decodedArchive.files.map((f) => f.name).toSet();
+      expect(archiveNames, contains('files/customsongs.1.json'));
+      expect(archiveNames, contains('files/customsongs.1.json.bak'));
+      expect(
+        archiveNames,
+        contains('backup/customsongs/2026-12-20-customsongs.json'),
+      );
+      // Original files remain untouched on disk.
+      expect(File('${dataDir.path}/customsongs.1.json').existsSync(), isTrue);
+      expect(
+        File('${backupDir.path}/2026-12-20-customsongs.json').existsSync(),
+        isTrue,
+      );
+    });
+
+    test('isolates malformed song entries and corrupt sibling files without losing valid songs', () {
+      final res = LegacyV1Migrator().migrateFromFiles({
+        'customsongs.1.json': jsonEncode({
+          'songs': [
+            {
+              'id': 12345, // numeric id coerced safely
+              'title': 'Numeric Id Song',
+              'categoryName': 'Artist',
+              'content': '[C]Hello',
+              'versionNumber': '2',
+            },
+            {
+              'id': 'good-2',
+              'title': 'Good Song',
+              'content': '[G]World',
+            },
+            'not-a-map-entry',
+          ],
+        }),
+        'preferences.1.json': '{totally broken json',
+        'history.1.json': '[1,2,3]',
+      });
+
+      expect(res.snapshot.customSongs.length, 2);
+      expect(res.snapshot.customSongs[0].id, '12345');
+      expect(res.snapshot.customSongs[0].versionNumber, 2);
+      expect(res.snapshot.customSongs[1].id, 'good-2');
+      expect(res.report.customSongsSuspiciouslyEmpty, isFalse);
+      expect(res.report.warnings, isNotEmpty);
+    });
+
+    test('LegacyV1AutoMigrator verifies post-write persistence, flags suspicious empty parses as warning, and supports safe re-import', () async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final userStore = DriftUserDataStore(db);
+      final catalogStore = DriftCatalogStore(db);
+      final kv = InMemorySecureKvStore();
+      final identity = DeviceIdentityService(kv);
+
+      // Case A: Non-empty corrupt customsongs.1.json -> status='warning', NOT marked migrated.
+      final corruptMigrator = LegacyV1AutoMigrator(
+        userStore: userStore,
+        catalogStore: catalogStore,
+        deviceIdentity: identity,
+        kvStore: kv,
+        deviceScanner: () async => LegacyV1ScanResult(
+          filesByName: {
+            'customsongs.1.json':
+                '{"songs":[{"id":"x","title":"Lost Song","content":"[C]Broken JSON without closing brace',
+          },
+          rawFilesForExport: {
+            'files/customsongs.1.json':
+                '{"songs":[{"id":"x","title":"Lost Song","content":"[C]Broken JSON without closing brace',
+          },
+        ),
+      );
+      final warnReport = await corruptMigrator.migrateIfNeeded();
+      expect(warnReport, isNotNull);
+      expect(warnReport!.customSongsSuspiciouslyEmpty, isTrue);
+      final warnStatus = await corruptMigrator.getStoredStatus();
+      expect(warnStatus?.state, 'warning');
+      expect(warnStatus?.needsUserAttention, isTrue);
+
+      // Case B: Existing v2 song is preserved when re-importing valid v1 data.
+      await userStore.upsertCustomSong(
+        CustomSong(id: 'v2-new', title: 'New V2 Song', content: '[D]V2'),
+      );
+      final validMigrator = LegacyV1AutoMigrator(
+        userStore: userStore,
+        catalogStore: catalogStore,
+        deviceIdentity: identity,
+        kvStore: kv,
+        deviceScanner: () async => LegacyV1ScanResult(
+          filesByName: {
+            'customsongs.1.json': jsonEncode({
+              'songs': [
+                {
+                  'id': 'v1-old',
+                  'title': 'Old V1 Song',
+                  'content': '[Am]V1',
+                },
+              ],
+            }),
+          },
+          rawFilesForExport: {
+            'files/customsongs.1.json': jsonEncode({
+              'songs': [
+                {
+                  'id': 'v1-old',
+                  'title': 'Old V1 Song',
+                  'content': '[Am]V1',
+                },
+              ],
+            }),
+          },
+        ),
+      );
+      final okReport = await validMigrator.migrateIfNeeded(force: true);
+      expect(okReport?.customSongsCount, 1);
+      final okStatus = await validMigrator.getStoredStatus();
+      expect(okStatus?.state, 'migrated');
+      expect(okStatus?.needsUserAttention, isFalse);
+
+      final allSongs = await userStore.getCustomSongs();
+      expect(allSongs.map((s) => s.id).toSet(), {'v2-new', 'v1-old'});
+    });
   });
 }

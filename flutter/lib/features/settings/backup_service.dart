@@ -1858,6 +1858,39 @@ class DriveBackupClient {
     );
   }
 
+  /// Searches the signed-in user's Google Drive for a legacy Songbook v1
+  /// composite backup (`songbook-backup.bak`). Returns `null` if not signed in
+  /// or no legacy v1 backup exists.
+  Future<DriveFileEntry?> findLegacyV1DriveBackup() async {
+    if (!await isSignedIn()) return null;
+    try {
+      return await _withAuthorizedRetry((token) async {
+        final resp = await _dio.get<Object?>(
+          'https://www.googleapis.com/drive/v3/files',
+          queryParameters: const <String, Object?>{
+            'q': "name = 'songbook-backup.bak' and trashed = false",
+            'spaces': 'drive',
+            'orderBy': 'modifiedTime desc',
+            'pageSize': 1,
+            'fields': 'files(id,name,mimeType,modifiedTime,md5Checksum)',
+          },
+          options: _authOptions(token),
+        );
+        if (resp.data is Map) {
+          final files = (resp.data! as Map)['files'];
+          if (files is List && files.isNotEmpty && files.first is Map) {
+            return DriveFileEntry.fromJson(
+              (files.first as Map).map((k, v) => MapEntry(k.toString(), v)),
+            );
+          }
+        }
+        return null;
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> exchangeAuthorizationCode({
     required String code,
     required String redirectUri,

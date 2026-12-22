@@ -13,6 +13,7 @@ import '../../core/logging/app_log_buffer.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/debounced_saver.dart';
 import '../../core/storage/migration/legacy_v1_auto_migrator.dart';
+import '../../core/storage/migration/legacy_v1_migrator.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
@@ -35,6 +36,7 @@ class LibraryState {
     List<Playlist> playlists = const [],
     List<HistoryEntry> history = const [],
     AppSettings? settings,
+    this.legacyMigrationStatus,
   }) : publicSongs = List<Song>.unmodifiable(publicSongs),
        customSongs = List<CustomSong>.unmodifiable(customSongs),
        favourites = List<SongRef>.unmodifiable(favourites),
@@ -60,6 +62,7 @@ class LibraryState {
   final List<Playlist> playlists;
   final List<HistoryEntry> history;
   final AppSettings settings;
+  final LegacyMigrationStatusRecord? legacyMigrationStatus;
   final List<SongListItem> allItems;
   final Set<String> favouriteKeys;
 
@@ -99,6 +102,8 @@ class LibraryState {
     List<Playlist>? playlists,
     List<HistoryEntry>? history,
     AppSettings? settings,
+    LegacyMigrationStatusRecord? legacyMigrationStatus,
+    bool clearLegacyMigrationStatus = false,
   }) {
     return LibraryState(
       isLoading: isLoading ?? this.isLoading,
@@ -112,6 +117,9 @@ class LibraryState {
       playlists: playlists ?? this.playlists,
       history: history ?? this.history,
       settings: settings ?? this.settings,
+      legacyMigrationStatus: clearLegacyMigrationStatus
+          ? null
+          : (legacyMigrationStatus ?? this.legacyMigrationStatus),
     );
   }
 }
@@ -376,7 +384,13 @@ class LibraryController extends Notifier<LibraryState> {
       } else {
         await _applyFirstRunLocaleDefaults();
       }
+      final migrationStatus = await ref
+          .read(legacyV1AutoMigratorProvider)
+          .getStoredStatus();
       await reloadFromStore();
+      if (migrationStatus != null) {
+        state = state.copyWith(legacyMigrationStatus: migrationStatus);
+      }
       if (!_initialLoadCompleter.isCompleted) {
         _initialLoadCompleter.complete();
       }
@@ -397,6 +411,27 @@ class LibraryController extends Notifier<LibraryState> {
       await syncCatalog(silent: true);
     }
     await syncDriveIfAutoEnabled();
+  }
+
+  /// Re-runs safe non-destructive merge migration from untouched Android v1
+  /// files on device and refreshes library state.
+  Future<LegacyMigrationReport?> reimportFromLegacyV1() async {
+    final migrator = ref.read(legacyV1AutoMigratorProvider);
+    final report = await migrator.migrateIfNeeded(force: true);
+    final status = await migrator.getStoredStatus();
+    await reloadFromStore();
+    state = state.copyWith(legacyMigrationStatus: status);
+    return report;
+  }
+
+  /// Merges a specific Android v1 daily custom-songs backup snapshot into Drift.
+  Future<int> restoreLegacyV1DailyBackup(LegacyDailyBackupInfo backup) async {
+    final migrator = ref.read(legacyV1AutoMigratorProvider);
+    final imported = await migrator.importDailyBackup(backup);
+    final status = await migrator.getStoredStatus();
+    await reloadFromStore();
+    state = state.copyWith(legacyMigrationStatus: status);
+    return imported;
   }
 
   Future<void> _applyFirstRunLocaleDefaults() async {

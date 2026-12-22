@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/logging/app_log_buffer.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/device_identity_service.dart';
+import '../../core/storage/migration/legacy_v1_auto_migrator.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/user_data_store.dart';
 import '../account/account_service.dart';
@@ -52,6 +53,7 @@ class SecretCommander {
 - reset songs : Re-sync the public song catalog
 - reset user : Clear local custom songs, playlists, favourites, and history
 - logs [clear] : Open or clear the in-app session log viewer
+- v1 [status|retry] : Inspect or re-run Android v1 data migration
 - moo : Say hi to the Songbook cow''';
 
   static final RegExp _cowRegex = RegExp(r'^(mo+|mu+)$');
@@ -222,6 +224,54 @@ class SecretCommander {
         }
         return SecretCommandResult(
           message: 'Unknown reset target "$target". Try config, songs, or user.',
+          isError: true,
+        );
+
+      case 'v1':
+        final sub = parts.length >= 2 ? parts[1].toLowerCase() : 'status';
+        final migrator = ref.read(legacyV1AutoMigratorProvider);
+        if (sub == 'retry') {
+          try {
+            final report = await ref
+                .read(libraryControllerProvider.notifier)
+                .reimportFromLegacyV1();
+            if (report == null) {
+              return const SecretCommandResult(
+                message: 'No legacy v1 files found on this device.',
+              );
+            }
+            return SecretCommandResult(
+              message:
+                  'Re-imported from v1: ${report.customSongsCount} custom songs, '
+                  '${report.playlistsCount} playlists, ${report.favouritesCount} favorites'
+                  '${report.warnings.isNotEmpty ? '\nWarnings:\n- ${report.warnings.join('\n- ')}' : ''}',
+            );
+          } catch (e) {
+            return SecretCommandResult(
+              message: 'v1 re-import failed: $e',
+              isError: true,
+            );
+          }
+        }
+        if (sub == 'status') {
+          final status = await migrator.getStoredStatus();
+          final scan = await migrator.inspectDeviceV1Data();
+          final lines = <String>[
+            'v1 migration status: ${status?.state ?? 'none'}',
+            if (status != null)
+              'Last migrated: ${status.customSongsMigrated} songs, '
+                  '${status.playlistsMigrated} playlists, '
+                  '${status.favouritesMigrated} favorites',
+            'Detected v1 files: ${scan.filesByName.keys.join(', ').isEmpty ? '(none)' : scan.filesByName.keys.join(', ')}',
+            'Daily backups: ${scan.dailyCustomSongBackups.length}',
+            if (status?.error != null) 'Error: ${status!.error}',
+            if (status != null && status.warnings.isNotEmpty)
+              'Warnings: ${status.warnings.join('; ')}',
+          ];
+          return SecretCommandResult(message: lines.join('\n'));
+        }
+        return SecretCommandResult(
+          message: 'Unknown v1 subcommand "$sub". Try "v1 status" or "v1 retry".',
           isError: true,
         );
 

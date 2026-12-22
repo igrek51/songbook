@@ -724,6 +724,29 @@ class DriftUserDataStore implements UserDataStore {
     return remappedCount;
   }
 
+  @override
+  Future<String?> getMetadataValue(String key) async {
+    final row = await (_db.select(
+      _db.keyValueStoreTable,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
+    return row?.valueJson;
+  }
+
+  @override
+  Future<void> setMetadataValue(String key, String? value) async {
+    if (value == null) {
+      await (_db.delete(
+        _db.keyValueStoreTable,
+      )..where((t) => t.key.equals(key))).go();
+      return;
+    }
+    await _db
+        .into(_db.keyValueStoreTable)
+        .insertOnConflictUpdate(
+          KeyValueStoreTableCompanion.insert(key: key, valueJson: value),
+        );
+  }
+
   CustomSongsTableCompanion _customSongToCompanion(CustomSong song) {
     return CustomSongsTableCompanion.insert(
       id: song.id,

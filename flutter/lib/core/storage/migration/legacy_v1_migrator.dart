@@ -1,11 +1,70 @@
 import 'dart:convert';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../models/models.dart';
 import '../user_data_store.dart';
 import 'legacy_backup_codec.dart';
+
+/// Metadata + raw JSON content of a single Android v1 rolling daily backup
+/// (`backup/customsongs/YYYY-MM-DD-customsongs.json`).
+@immutable
+class LegacyDailyBackupInfo {
+  const LegacyDailyBackupInfo({
+    required this.filename,
+    required this.dateLabel,
+    required this.content,
+    required this.songCount,
+    required this.sourcePath,
+  });
+
+  final String filename;
+  final String dateLabel;
+  final String content;
+  final int songCount;
+  final String sourcePath;
+}
+
+/// Read-only snapshot of all legacy Android v1 files discovered on device.
+@immutable
+class LegacyV1ScanResult {
+  LegacyV1ScanResult({
+    Map<String, String> filesByName = const {},
+    Map<String, String> rawFilesForExport = const {},
+    List<LegacyDailyBackupInfo> dailyCustomSongBackups = const [],
+    List<String> scannedDirectories = const [],
+  }) : filesByName = Map<String, String>.unmodifiable(filesByName),
+       rawFilesForExport = Map<String, String>.unmodifiable(rawFilesForExport),
+       dailyCustomSongBackups = List<LegacyDailyBackupInfo>.unmodifiable(
+         dailyCustomSongBackups,
+       ),
+       scannedDirectories = List<String>.unmodifiable(scannedDirectories);
+
+  static final LegacyV1ScanResult empty = LegacyV1ScanResult();
+
+  final Map<String, String> filesByName;
+  final Map<String, String> rawFilesForExport;
+  final List<LegacyDailyBackupInfo> dailyCustomSongBackups;
+  final List<String> scannedDirectories;
+
+  bool get hasAnyData =>
+      filesByName.isNotEmpty || dailyCustomSongBackups.isNotEmpty;
+}
+
+/// Packages untouched raw legacy v1 files into a portable ZIP archive so users
+/// can extract or share their exact original files from private app storage.
+Uint8List buildLegacyV1RawZip(Map<String, String> rawFiles) {
+  final archive = Archive();
+  final sortedKeys = rawFiles.keys.toList()..sort();
+  for (final path in sortedKeys) {
+    final bytes = utf8.encode(rawFiles[path]!);
+    archive.addFile(ArchiveFile(path, bytes.length, bytes));
+  }
+  final encoded = ZipEncoder().encode(archive);
+  return Uint8List.fromList(encoded);
+}
 
 @immutable
 class LegacyMigrationReport {
@@ -18,6 +77,7 @@ class LegacyMigrationReport {
     required this.excludedLanguagesCount,
     required this.skippedUnlockedCount,
     required this.migratedDeviceId,
+    this.customSongsSuspiciouslyEmpty = false,
     List<String> warnings = const [],
   }) : warnings = List<String>.unmodifiable(warnings);
 
@@ -29,6 +89,7 @@ class LegacyMigrationReport {
   final int excludedLanguagesCount;
   final int skippedUnlockedCount;
   final bool migratedDeviceId;
+  final bool customSongsSuspiciouslyEmpty;
   final List<String> warnings;
 }
 
@@ -89,8 +150,12 @@ class LegacyV1Migrator {
   }
 
   /// Migrates from a map of legacy filenames (including optional `*.write.bak`
-  /// mirrors used by Android v1 `AbstractJsonDao` for 0-byte crash recovery).
-  LegacyMigrationResult migrateFromFiles(Map<String, String> filesByName) {
+  /// and `*.bak` mirrors used by Android v1 `AbstractJsonDao`, plus optional
+  /// 14-day rolling `backup/customsongs/*-customsongs.json` fallback snapshots).
+  LegacyMigrationResult migrateFromFiles(
+    Map<String, String> filesByName, {
+    List<LegacyDailyBackupInfo> dailyCustomSongBackups = const [],
+  }) {
     final warnings = <String>[];
 
     String? readSlot(String filename) {
@@ -100,62 +165,155 @@ class LegacyV1Migrator {
           jsonDecode(primary);
           return primary;
         } catch (_) {
-          // Primary file was truncated/corrupted mid-write; fall back to .write.bak.
+          // Primary file was truncated/corrupted mid-write; fall back to backups.
         }
       }
       final writeBak = filesByName['$filename.write.bak'];
       if (writeBak != null && writeBak.trim().isNotEmpty) {
-        warnings.add('Recovered $filename from .write.bak mirror');
-        return writeBak;
+        try {
+          jsonDecode(writeBak);
+          warnings.add('Recovered $filename from .write.bak mirror');
+          return writeBak;
+        } catch (_) {}
+      }
+      final bak = filesByName['$filename.bak'];
+      if (bak != null && bak.trim().isNotEmpty) {
+        try {
+          jsonDecode(bak);
+          warnings.add('Recovered $filename from .bak backup');
+          return bak;
+        } catch (_) {}
       }
       return null;
+    }
+
+    T runIsolated<T>(String slotName, T fallback, T Function() fn) {
+      try {
+        return fn();
+      } catch (e) {
+        warnings.add('Skipped $slotName due to unexpected error: $e');
+        return fallback;
+      }
     }
 
     // 1. Custom songs & CrossTrack sync state
     var customSongs = <CustomSong>[];
     var crossTrackSyncState = CrossTrackSyncState();
+    final rawCustomCandidates = [
+      filesByName['customsongs.1.json'],
+      filesByName['customsongs.1.json.write.bak'],
+      filesByName['customsongs.1.json.bak'],
+    ];
+    final hasNonEmptyCustomSource = rawCustomCandidates.any(
+      (raw) => raw != null && raw.trim().length > 50,
+    );
     final customRaw = readSlot('customsongs.1.json');
     if (customRaw != null) {
-      (customSongs, crossTrackSyncState) = _parseCustomSongsFile(
-        customRaw,
-        warnings,
+      final parsed = runIsolated<(List<CustomSong>, CrossTrackSyncState)>(
+        'customsongs.1.json',
+        (const [], CrossTrackSyncState()),
+        () => _parseCustomSongsFile(customRaw, warnings),
       );
+      customSongs = parsed.$1;
+      crossTrackSyncState = parsed.$2;
     }
 
+    // Fallback to newest valid v1 daily backup if primary/mirrors yielded 0 songs.
+    if (customSongs.isEmpty && dailyCustomSongBackups.isNotEmpty) {
+      for (final backup in dailyCustomSongBackups) {
+        final parsed = runIsolated<(List<CustomSong>, CrossTrackSyncState)>(
+          backup.filename,
+          (const [], CrossTrackSyncState()),
+          () => _parseCustomSongsFile(backup.content, warnings),
+        );
+        if (parsed.$1.isNotEmpty) {
+          customSongs = parsed.$1;
+          if (crossTrackSyncState.localIdToRemoteMap.isEmpty) {
+            crossTrackSyncState = parsed.$2;
+          }
+          warnings.add(
+            'Recovered ${customSongs.length} custom song(s) from daily v1 backup ${backup.filename}',
+          );
+          break;
+        }
+      }
+    }
+
+    final customSongsSuspiciouslyEmpty =
+        hasNonEmptyCustomSource &&
+        customSongs.isEmpty &&
+        rawCustomCandidates.any((raw) {
+          if (raw == null) return false;
+          final trimmed = raw.trim();
+          if (trimmed.length <= 50) return false;
+          // Exclude valid empty `{"songs":[]}` files.
+          try {
+            final obj = jsonDecode(trimmed);
+            if (obj is Map && obj['songs'] is List && (obj['songs'] as List).isEmpty) {
+              return false;
+            }
+          } catch (_) {
+            return true;
+          }
+          return true;
+        });
+
     // 2. Favourites
-    final favourites = _parseFavourites(
-      readSlot('favourites.1.json'),
-      warnings,
+    final favourites = runIsolated<List<SongRef>>(
+      'favourites.1.json',
+      const [],
+      () => _parseFavourites(readSlot('favourites.1.json'), warnings),
     );
 
     // 3. Playlists
-    final playlists = _parsePlaylists(readSlot('playlist.1.json'), warnings);
+    final playlists = runIsolated<List<Playlist>>(
+      'playlist.1.json',
+      const [],
+      () => _parsePlaylists(readSlot('playlist.1.json'), warnings),
+    );
 
     // 4. Open history (max 50, newest first)
-    final history = _parseHistory(readSlot('history.1.json'), warnings);
+    final history = runIsolated<List<HistoryEntry>>(
+      'history.1.json',
+      const [],
+      () => _parseHistory(readSlot('history.1.json'), warnings),
+    );
 
     // 5. Transpositions + per-song autoscroll speed tweaks (merged by SongRef)
-    final tweaks = _parseMergedTweaks(
-      readSlot('transpose.1.json'),
-      readSlot('songtweak.1.json'),
-      warnings,
+    final tweaks = runIsolated<List<SongTweak>>(
+      'tweaks',
+      const [],
+      () => _parseMergedTweaks(
+        readSlot('transpose.1.json'),
+        readSlot('songtweak.1.json'),
+        warnings,
+      ),
     );
 
     // 6. Language exclusions
-    final excludedLanguages = _parseExclusions(
-      readSlot('exclusion.2.json'),
-      warnings,
+    final excludedLanguages = runIsolated<List<String>>(
+      'exclusion.2.json',
+      const [],
+      () => _parseExclusions(readSlot('exclusion.2.json'), warnings),
     );
 
     // 7. Preferences + fallback deviceId
-    final (settings, prefDeviceId) = _parsePreferences(
-      readSlot('preferences.1.json'),
-      excludedLanguages: excludedLanguages,
-      warnings: warnings,
+    final (settings, prefDeviceId) = runIsolated<(AppSettings, String?)>(
+      'preferences.1.json',
+      (AppSettings(excludedLanguages: excludedLanguages), null),
+      () => _parsePreferences(
+        readSlot('preferences.1.json'),
+        excludedLanguages: excludedLanguages,
+        warnings: warnings,
+      ),
     );
 
     // 8. Device ID (`device.1.json:uid` takes precedence over `preferences:deviceId`)
-    final deviceUid = _parseDeviceUid(readSlot('device.1.json'), warnings);
+    final deviceUid = runIsolated<String?>(
+      'device.1.json',
+      null,
+      () => _parseDeviceUid(readSlot('device.1.json'), warnings),
+    );
     final resolvedDeviceId =
         (deviceUid != null && deviceUid.isNotEmpty) ? deviceUid : prefDeviceId;
 
@@ -189,6 +347,7 @@ class LegacyV1Migrator {
       excludedLanguagesCount: excludedLanguages.length,
       skippedUnlockedCount: skippedUnlockedCount,
       migratedDeviceId: resolvedDeviceId != null && resolvedDeviceId.isNotEmpty,
+      customSongsSuspiciouslyEmpty: customSongsSuspiciouslyEmpty,
       warnings: warnings,
     );
 
@@ -224,82 +383,91 @@ class LegacyV1Migrator {
     final songs = <CustomSong>[];
     final rawSongs = decoded['songs'];
     if (rawSongs is List) {
-      for (final item in rawSongs) {
+      for (var idx = 0; idx < rawSongs.length; idx++) {
+        final item = rawSongs[idx];
         if (item is! Map) continue;
-        final map = _stringKeyMap(item);
-        final id = (map['id'] as String?)?.trim();
-        final resolvedId =
-            (id != null && id.isNotEmpty)
-                ? id
-                : _uuid.v4().replaceAll('-', '');
+        try {
+          final map = _stringKeyMap(item);
+          final id = _asString(map['id'])?.trim();
+          final resolvedId =
+              (id != null && id.isNotEmpty)
+                  ? id
+                  : _uuid.v4().replaceAll('-', '');
 
-        final notationRaw = map['chordsNotation'];
-        final ChordsNotation? notation;
-        if (notationRaw is String) {
-          notation = ChordsNotation.fromLegacyName(notationRaw);
-        } else if (notationRaw is num) {
-          notation = ChordsNotation.fromId(notationRaw.toInt());
-        } else {
-          notation = null;
-        }
-
-        final metadata = <String, Object?>{};
-        void putIfPresent(String key, Object? value) {
-          if (value != null && (value is! String || value.isNotEmpty)) {
-            metadata[key] = value;
+          final notationRaw = map['chordsNotation'];
+          final ChordsNotation? notation;
+          if (notationRaw is String) {
+            notation = ChordsNotation.fromLegacyName(notationRaw);
+          } else if (notationRaw is num) {
+            notation = ChordsNotation.fromId(notationRaw.toInt());
+          } else {
+            notation = null;
           }
+
+          final metadata = <String, Object?>{};
+          void putIfPresent(String key, Object? value) {
+            if (value != null && (value is! String || value.isNotEmpty)) {
+              metadata[key] = value;
+            }
+          }
+
+          putIfPresent('comment', _asString(map['comment']));
+          putIfPresent('metre', _asString(map['metre']));
+          putIfPresent('author', _asString(map['author']));
+          putIfPresent('scroll_speed', _asDouble(map['scrollSpeed']));
+          putIfPresent('initial_delay', _asDouble(map['initialDelay']));
+
+          final origRaw = map['originalSongId']?.toString().trim();
+          final origLegacyId = origRaw == null ? null : int.tryParse(origRaw);
+          final origUuid =
+              (origRaw != null && origRaw.isNotEmpty && origLegacyId == null)
+                  ? origRaw
+                  : null;
+
+          songs.add(
+            CustomSong(
+              id: resolvedId,
+              title: _asString(map['title']) ?? '',
+              artist: _asString(map['categoryName']),
+              content: _asString(map['content']) ?? '',
+              versionNumber: _asInt(map['versionNumber']) ?? 1,
+              createTimeMs: _asInt(map['createTime']) ?? 0,
+              updateTimeMs: _asInt(map['updateTime']) ?? 0,
+              chordsNotation: notation,
+              language: _asString(map['language']),
+              metadata: metadata,
+              originalSongId: origUuid,
+              originalSongLegacyId: origLegacyId,
+            ),
+          );
+        } catch (e) {
+          warnings.add('Skipped malformed custom song at index $idx: $e');
         }
-
-        putIfPresent('comment', map['comment']);
-        putIfPresent('metre', map['metre']);
-        putIfPresent('author', map['author']);
-        putIfPresent('scroll_speed', (map['scrollSpeed'] as num?)?.toDouble());
-        putIfPresent('initial_delay', (map['initialDelay'] as num?)?.toDouble());
-
-        final origRaw = map['originalSongId']?.toString().trim();
-        final origLegacyId = origRaw == null ? null : int.tryParse(origRaw);
-        final origUuid =
-            (origRaw != null && origRaw.isNotEmpty && origLegacyId == null)
-                ? origRaw
-                : null;
-
-        songs.add(
-          CustomSong(
-            id: resolvedId,
-            title: (map['title'] as String?) ?? '',
-            artist: map['categoryName'] as String?,
-            content: (map['content'] as String?) ?? '',
-            versionNumber: (map['versionNumber'] as num?)?.toInt() ?? 1,
-            createTimeMs: (map['createTime'] as num?)?.toInt() ?? 0,
-            updateTimeMs: (map['updateTime'] as num?)?.toInt() ?? 0,
-            chordsNotation: notation,
-            language: map['language'] as String?,
-            metadata: metadata,
-            originalSongId: origUuid,
-            originalSongLegacyId: origLegacyId,
-          ),
-        );
       }
     }
 
     var syncState = CrossTrackSyncState();
     final rawSync = decoded['syncSessionData'];
     if (rawSync is Map) {
-      final syncMap = _stringKeyMap(rawSync);
-      final rawIdMap = syncMap['localIdToRemoteMap'];
-      final rawTrash = syncMap['localTrash'];
-      syncState = CrossTrackSyncState(
-        lastLocalHash: (syncMap['lastLocalHash'] as String?) ?? '',
-        lastRemoteHash: (syncMap['lastRemoteHash'] as String?) ?? '',
-        localIdToRemoteMap: rawIdMap is Map
-            ? rawIdMap.map((k, v) => MapEntry(k.toString(), v.toString()))
-            : const {},
-        localTrash: rawTrash is Map
-            ? rawTrash.map(
-                (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0),
-              )
-            : const {},
-      );
+      try {
+        final syncMap = _stringKeyMap(rawSync);
+        final rawIdMap = syncMap['localIdToRemoteMap'];
+        final rawTrash = syncMap['localTrash'];
+        syncState = CrossTrackSyncState(
+          lastLocalHash: _asString(syncMap['lastLocalHash']) ?? '',
+          lastRemoteHash: _asString(syncMap['lastRemoteHash']) ?? '',
+          localIdToRemoteMap: rawIdMap is Map
+              ? rawIdMap.map((k, v) => MapEntry(k.toString(), v.toString()))
+              : const {},
+          localTrash: rawTrash is Map
+              ? rawTrash.map(
+                  (k, v) => MapEntry(k.toString(), _asInt(v) ?? 0),
+                )
+              : const {},
+        );
+      } catch (e) {
+        warnings.add('Ignored malformed syncSessionData in customsongs.1.json: $e');
+      }
     }
 
     return (songs, syncState);
@@ -680,5 +848,24 @@ class LegacyV1Migrator {
 
   static Map<String, Object?> _stringKeyMap(Map<Object?, Object?> input) {
     return input.map((k, v) => MapEntry(k.toString(), v));
+  }
+
+  static String? _asString(Object? value) {
+    if (value == null) return null;
+    if (value is String) return value;
+    if (value is num || value is bool) return value.toString();
+    return null;
+  }
+
+  static int? _asInt(Object? value) {
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value.trim());
+    return null;
+  }
+
+  static double? _asDouble(Object? value) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value.trim());
+    return null;
   }
 }

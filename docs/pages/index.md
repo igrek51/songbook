@@ -8,7 +8,7 @@
 [Quick Guide](./quick-guide.md){ .md-button }
 [GitHub](https://github.com/igrek51/songbook){ .md-button }
 
-Songbook runs everywhere from a single offline-first app: **Web (PWA)**, **Android**, **Android TV**, and **Linux Desktop**. It ships with an offline song catalog, zero ads, zero tracking, and zero subscriptions (GPL-3.0).
+Songbook runs everywhere from a single offline-first app: **Web (PWA)**, **Android**, **iOS**, **Android TV**, and **Desktop**. It ships with an offline song catalog, zero ads, zero tracking, and zero subscriptions (GPL-3.0).
 
 ---
 
@@ -57,6 +57,7 @@ Songbook runs everywhere from a single offline-first app: **Web (PWA)**, **Andro
 
 ## Get Songbook
 
-- **Web App / PWA**: Open [songbook.igrek.dev/app/](https://songbook.igrek.dev/app/) in any browser and install it to your home screen or desktop for offline use.
-- **Android**: Available as a 100% FOSS build (F-Droid compliant, zero Google Play Services required).
+- **Android**: Install from [Google Play](https://play.google.com/store/apps/details?id=igrek.songbook), or build the 100% FOSS APK from source (F-Droid compliant, zero Google Play Services required).
+- **iOS & iPadOS**: Open [songbook.igrek.dev/app/](https://songbook.igrek.dev/app/) in Safari (or any browser) and tap **Share → Add to Home Screen** to install Songbook as an app for offline use.
+- **Desktop & Web App (PWA)**: Open [songbook.igrek.dev/app/](https://songbook.igrek.dev/app/) in any browser on Windows, macOS, or Linux, and optionally install it as a standalone desktop app from the browser address bar.
 - **Source Code**: [github.com/igrek51/songbook](https://github.com/igrek51/songbook) by **Ireneusz Szulc** ([github.com/igrek51](https://github.com/igrek51)).

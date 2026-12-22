@@ -13,6 +13,8 @@ import '../../app/theme.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/device_identity_service.dart';
 import '../../core/storage/migration/legacy_backup_codec.dart';
+import '../../core/storage/migration/legacy_v1_auto_migrator.dart';
+import '../../core/storage/migration/legacy_v1_migrator.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/drive_oauth_helper.dart';
@@ -1722,6 +1724,8 @@ class _BackupAccountSettingsBodyState
   bool _driveSignedIn = false;
   bool _busy = false;
   bool _awaitingExternalSignIn = false;
+  LegacyV1ScanResult _legacyV1Scan = LegacyV1ScanResult.empty;
+  DriveFileEntry? _legacyDriveBackup;
   StreamSubscription<DriveAuthEvent>? _driveAuthSub;
 
   @override
@@ -1790,10 +1794,24 @@ class _BackupAccountSettingsBodyState
     final driveClient = ref.read(driveBackupClientProvider);
     await driveClient.resolveConfiguration();
     final driveSignedIn = await driveClient.isSignedIn();
+    LegacyV1ScanResult legacyScan = LegacyV1ScanResult.empty;
+    try {
+      legacyScan = await ref
+          .read(legacyV1AutoMigratorProvider)
+          .inspectDeviceV1Data();
+    } catch (_) {}
+    DriveFileEntry? legacyDriveBackup;
+    if (driveSignedIn) {
+      try {
+        legacyDriveBackup = await driveClient.findLegacyV1DriveBackup();
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() {
       _redactedDeviceId = DeviceIdentityService.redactSecret(deviceId);
       _driveSignedIn = driveSignedIn;
+      _legacyV1Scan = legacyScan;
+      _legacyDriveBackup = legacyDriveBackup;
       if (cachedNickname.isNotEmpty) {
         _nickname = cachedNickname;
       }
@@ -2129,6 +2147,218 @@ class _BackupAccountSettingsBodyState
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reimportLegacyV1FromDevice() async {
+    final s = AppStrings.of(context);
+    setState(() => _busy = true);
+    try {
+      final report = await ref
+          .read(libraryControllerProvider.notifier)
+          .reimportFromLegacyV1();
+      final freshScan = await ref
+          .read(legacyV1AutoMigratorProvider)
+          .inspectDeviceV1Data();
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _legacyV1Scan = freshScan;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            report == null
+                ? s.t(
+                    'No Songbook v1 files found on this device.',
+                    'Nie znaleziono plików Songbook v1 na tym urządzeniu.',
+                  )
+                : s.t(
+                    'Merged ${report.customSongsCount} songs, ${report.playlistsCount} playlists, ${report.favouritesCount} favorites from v1.',
+                    'Połączono ${report.customSongsCount} piosenek, ${report.playlistsCount} playlist, ${report.favouritesCount} ulubionych z v1.',
+                  ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Songbook v1 re-import failed: $e',
+              'Ponowny import z Songbook v1 nie powiódł się: $e',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _exportRawLegacyV1Zip() async {
+    final s = AppStrings.of(context);
+    setState(() => _busy = true);
+    try {
+      final bytes = await ref
+          .read(legacyV1AutoMigratorProvider)
+          .exportRawV1FilesZip();
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (bytes == null || bytes.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'No Songbook v1 files found to export.',
+                'Brak plików Songbook v1 do eksportu.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
+      final saved = await ref
+          .read(platformBridgeProvider)
+          .saveBinaryFile(
+            suggestedName: 'songbook-v1-raw-files.zip',
+            bytes: bytes,
+            mimeType: 'application/zip',
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved
+                ? s.t(
+                    'Exported songbook-v1-raw-files.zip (${_legacyV1Scan.rawFilesForExport.length} files).',
+                    'Wyeksportowano songbook-v1-raw-files.zip (${_legacyV1Scan.rawFilesForExport.length} plików).',
+                  )
+                : s.t('Export cancelled.', 'Eksport anulowany.'),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Failed to export Songbook v1 files: $e',
+              'Nie udało się wyeksportować plików Songbook v1: $e',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _showLegacyV1DailyBackupsDialog() async {
+    final s = AppStrings.of(context);
+    final backups = _legacyV1Scan.dailyCustomSongBackups;
+    if (backups.isEmpty) return;
+    final chosen = await showDialog<LegacyDailyBackupInfo>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(
+          s.t(
+            'Songbook v1 daily backups',
+            'Dzienne kopie Songbook v1',
+          ),
+        ),
+        children: [
+          for (final b in backups)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(b),
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.restore),
+                title: Text(b.dateLabel),
+                subtitle: Text(
+                  s.t(
+                    '${b.songCount} custom song(s) · ${b.filename}',
+                    '${b.songCount} własnych piosenek · ${b.filename}',
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final count = await ref
+          .read(libraryControllerProvider.notifier)
+          .restoreLegacyV1DailyBackup(chosen);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Merged $count custom song(s) from ${chosen.dateLabel}.',
+              'Połączono $count własnych piosenek z dnia ${chosen.dateLabel}.',
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Failed to restore daily backup: $e',
+              'Nie udało się przywrócić dziennej kopii: $e',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _importLegacyV1FromDrive() async {
+    final entry = _legacyDriveBackup;
+    if (entry == null) return;
+    final s = AppStrings.of(context);
+    setState(() => _busy = true);
+    try {
+      final raw = await ref
+          .read(driveBackupClientProvider)
+          .readDriveFile(entry.id);
+      final report = await ref
+          .read(portableBackupServiceProvider)
+          .importLegacyV1Backup(raw, merge: true);
+      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Imported legacy Drive backup: ${report.customSongsCount} songs, ${report.playlistsCount} playlists, ${report.favouritesCount} favorites.',
+              'Zaimportowano starą kopię z Dysku: ${report.customSongsCount} piosenek, ${report.playlistsCount} playlist, ${report.favouritesCount} ulubionych.',
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Failed to import legacy Drive backup: ${_formatSettingsError(s, e)}',
+              'Nie udało się zaimportować starej kopii z Dysku: ${_formatSettingsError(s, e)}',
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -2941,6 +3171,87 @@ class _BackupAccountSettingsBodyState
           ),
           onTap: _importLegacyV1Dialog,
         ),
+        if (_legacyV1Scan.hasAnyData || _legacyDriveBackup != null) ...[
+          const Divider(),
+          _SectionLabel(
+            s.t(
+              'Songbook v1 Data Recovery',
+              'Odzyskiwanie danych z Songbook v1',
+            ),
+          ),
+          if (_legacyV1Scan.hasAnyData) ...[
+            ListTile(
+              key: const ValueKey<String>('v1_recovery_reimport_tile'),
+              leading: const Icon(Icons.restore_page_outlined),
+              title: Text(
+                s.t(
+                  'Re-import from Songbook v1 (safe merge)',
+                  'Ponów import z Songbook v1 (bezpieczne łączenie)',
+                ),
+              ),
+              subtitle: Text(
+                s.t(
+                  'Original v1 files are preserved on this device (${_legacyV1Scan.filesByName.length} files, ${_legacyV1Scan.dailyCustomSongBackups.length} daily backups)',
+                  'Oryginalne pliki v1 są zachowane na urządzeniu (${_legacyV1Scan.filesByName.length} plików, ${_legacyV1Scan.dailyCustomSongBackups.length} dziennych kopii)',
+                ),
+              ),
+              onTap: _busy ? null : _reimportLegacyV1FromDevice,
+            ),
+            ListTile(
+              key: const ValueKey<String>('v1_recovery_export_zip_tile'),
+              leading: const Icon(Icons.archive_outlined),
+              title: Text(
+                s.t(
+                  'Extract original v1 files (ZIP)',
+                  'Wyodrębnij oryginalne pliki v1 (ZIP)',
+                ),
+              ),
+              subtitle: Text(
+                s.t(
+                  'Save untouched v1 JSON and backup files out of app storage',
+                  'Zapisz nienaruszone pliki JSON i kopie z v1 poza pamięcią aplikacji',
+                ),
+              ),
+              onTap: _busy ? null : _exportRawLegacyV1Zip,
+            ),
+            if (_legacyV1Scan.dailyCustomSongBackups.isNotEmpty)
+              ListTile(
+                key: const ValueKey<String>('v1_recovery_daily_backups_tile'),
+                leading: const Icon(Icons.history),
+                title: Text(
+                  s.t(
+                    'Restore from v1 daily backup',
+                    'Przywróć z dziennej kopii v1',
+                  ),
+                ),
+                subtitle: Text(
+                  s.t(
+                    '${_legacyV1Scan.dailyCustomSongBackups.length} snapshot(s) available (latest: ${_legacyV1Scan.dailyCustomSongBackups.first.dateLabel})',
+                    'Dostępne kopie: ${_legacyV1Scan.dailyCustomSongBackups.length} (najnowsza: ${_legacyV1Scan.dailyCustomSongBackups.first.dateLabel})',
+                  ),
+                ),
+                onTap: _busy ? null : _showLegacyV1DailyBackupsDialog,
+              ),
+          ],
+          if (_legacyDriveBackup != null)
+            ListTile(
+              key: const ValueKey<String>('v1_recovery_drive_bak_tile'),
+              leading: const Icon(Icons.cloud_download_outlined),
+              title: Text(
+                s.t(
+                  'Import legacy v1 Drive backup (songbook-backup.bak)',
+                  'Importuj starą kopię v1 z Dysku (songbook-backup.bak)',
+                ),
+              ),
+              subtitle: Text(
+                s.t(
+                  'Found in your Google Drive · safely merges into your current library',
+                  'Znaleziono na Twoim Dysku Google · bezpiecznie połączy z bieżącą biblioteką',
+                ),
+              ),
+              onTap: _busy ? null : _importLegacyV1FromDrive,
+            ),
+        ],
         if (bridge.supportsSafFolderBackup) ...[
           const Divider(),
           _SectionLabel(

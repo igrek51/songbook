@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../../core/storage/migration/legacy_v1_auto_migrator.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_screens.dart';
@@ -1002,6 +1003,98 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     );
   }
 
+  Future<void> _retryLegacyV1Migration() async {
+    final s = AppStrings.of(context);
+    try {
+      final report = await ref
+          .read(libraryControllerProvider.notifier)
+          .reimportFromLegacyV1();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            report == null
+                ? s.t(
+                    'No Songbook v1 files found on this device.',
+                    'Nie znaleziono plików Songbook v1 na tym urządzeniu.',
+                  )
+                : s.t(
+                    'Imported ${report.customSongsCount} songs, ${report.playlistsCount} playlists, ${report.favouritesCount} favorites from v1.',
+                    'Zaimportowano ${report.customSongsCount} piosenek, ${report.playlistsCount} playlist, ${report.favouritesCount} ulubionych z v1.',
+                  ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Songbook v1 import failed: $e',
+              'Import z Songbook v1 nie powiódł się: $e',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _exportRawLegacyV1Zip() async {
+    final s = AppStrings.of(context);
+    try {
+      final bytes = await ref
+          .read(legacyV1AutoMigratorProvider)
+          .exportRawV1FilesZip();
+      if (!mounted) return;
+      if (bytes == null || bytes.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'No Songbook v1 files found to export.',
+                'Brak plików Songbook v1 do eksportu.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
+      final saved = await ref
+          .read(platformBridgeProvider)
+          .saveBinaryFile(
+            suggestedName: 'songbook-v1-raw-files.zip',
+            bytes: bytes,
+            mimeType: 'application/zip',
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved
+                ? s.t(
+                    'Exported untouched Songbook v1 files (songbook-v1-raw-files.zip).',
+                    'Wyeksportowano oryginalne pliki Songbook v1 (songbook-v1-raw-files.zip).',
+                  )
+                : s.t('Export cancelled.', 'Eksport anulowany.'),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Failed to export Songbook v1 files: $e',
+              'Nie udało się wyeksportować plików Songbook v1: $e',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
@@ -1544,6 +1637,83 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             ),
         ],
         const Divider(height: 1),
+        if (library.legacyMigrationStatus?.needsUserAttention == true)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Card(
+              key: const ValueKey<String>('my_songs_v1_recovery_banner'),
+              color: colorScheme.errorContainer.withValues(alpha: 0.45),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(
+                  color: colorScheme.error.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 20,
+                          color: colorScheme.error,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.t(
+                              'Your original Songbook v1 files are still safe on this device, but automatic import encountered an issue.',
+                              'Twoje oryginalne pliki Songbook v1 nadal są bezpieczne na tym urządzeniu, ale automatyczny import napotkał problem.',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        FilledButton.tonal(
+                          key: const ValueKey<String>(
+                            'my_songs_v1_retry_btn',
+                          ),
+                          onPressed: () =>
+                              unawaited(_retryLegacyV1Migration()),
+                          child: Text(
+                            s.t('Retry import', 'Ponów import'),
+                          ),
+                        ),
+                        OutlinedButton(
+                          key: const ValueKey<String>(
+                            'my_songs_v1_export_btn',
+                          ),
+                          onPressed: () => unawaited(_exportRawLegacyV1Zip()),
+                          child: Text(
+                            s.t('Export v1 files', 'Eksportuj pliki v1'),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => unawaited(
+                            context.push('${AppRoutes.settings}?category=backup'),
+                          ),
+                          child: Text(
+                            s.t('Recovery tools', 'Narzędzia odzyskiwania'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         Expanded(
           child: isFiltering && visibleSongs.isEmpty
               ? Center(
