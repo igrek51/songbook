@@ -13,6 +13,7 @@ import functools
 import gzip
 import http.server
 import json
+import math
 import os
 import shutil
 import socket
@@ -23,6 +24,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -55,24 +57,37 @@ DEFAULT_ROUTES = [
 SEED_CATALOG_PATH = ROOT / "flutter" / "assets" / "seed" / "catalog.json.gz"
 
 
-def find_sample_song_route() -> tuple[str, str] | None:
-    """Pick a recognizable English song with chords from the bundled seed catalog."""
+def find_sample_song_route(lang: str = "en") -> tuple[str, str] | None:
+    """Pick a recognizable song with chords from the bundled seed catalog."""
     if not SEED_CATALOG_PATH.is_file():
         return None
     try:
         with gzip.open(SEED_CATALOG_PATH, "rt", encoding="utf-8") as fh:
             data = json.load(fh)
         songs = data.get("songs") or []
+        is_pl = lang.lower().startswith("pl")
         preferred_titles = (
-            "wish you were here",
-            "knockin' on heaven's door",
-            "wonderwall",
-            "hallelujah",
-            "house of the rising sun",
-            "hotel california",
+            (
+                "whisky",
+                "wehikuł czasu",
+                "autobiografia",
+                "list do m.",
+                "kołysanka dla nieznajomej",
+                "morskie opowieści",
+            )
+            if is_pl
+            else (
+                "wish you were here",
+                "knockin' on heaven's door",
+                "wonderwall",
+                "hallelujah",
+                "house of the rising sun",
+                "hotel california",
+            )
         )
+        target_lang = "pl" if is_pl else "en"
         by_title = {}
-        fallback_en = None
+        fallback_lang = None
         for song in songs:
             if not isinstance(song, dict) or not song.get("id"):
                 continue
@@ -86,19 +101,19 @@ def find_sample_song_route() -> tuple[str, str] | None:
                 continue
             if title in preferred_titles and title not in by_title:
                 by_title[title] = str(song["id"])
-            if fallback_en is None:
+            if fallback_lang is None:
                 langs = {
                     str(v.get("language") or "").lower()
                     for v in versions
                     if isinstance(v, dict)
                 }
-                if "en" in langs:
-                    fallback_en = str(song["id"])
+                if target_lang in langs:
+                    fallback_lang = str(song["id"])
         for pref in preferred_titles:
             if pref in by_title:
                 return ("song_preview", f"/app/#/song/public/{by_title[pref]}")
-        if fallback_en:
-            return ("song_preview", f"/app/#/song/public/{fallback_en}")
+        if fallback_lang:
+            return ("song_preview", f"/app/#/song/public/{fallback_lang}")
     except Exception:
         return None
     return None
@@ -245,6 +260,36 @@ def find_chrome() -> str:
     )
 
 
+def write_tuner_demo_wav(path: Path) -> None:
+    """Write a gentle A4 (~440 Hz) guitar-like harmonic tone WAV for fake mic capture."""
+    sample_rate = 44100
+    duration_s = 3.0
+    n_samples = int(sample_rate * duration_s)
+    phase = 0.0
+    frames = bytearray()
+    for i in range(n_samples):
+        t = i / sample_rate
+        # Gentle pitch glide settling onto A4 (440.0 Hz)
+        if t < 1.2:
+            freq = 444.0 - 4.0 * (t / 1.2)
+        else:
+            freq = 440.0 + 0.25 * math.sin(2.0 * math.pi * 1.5 * (t - 1.2))
+        phase += 2.0 * math.pi * freq / sample_rate
+        # Fundamental + gentle 2nd & 3rd guitar harmonics
+        sample = (
+            0.65 * math.sin(phase)
+            + 0.22 * math.sin(2.0 * phase)
+            + 0.10 * math.sin(3.0 * phase)
+        )
+        val = max(-32767, min(32767, int(sample * 24000)))
+        frames.extend(struct.pack("<h", val))
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(bytes(frames))
+
+
 def find_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -279,6 +324,26 @@ def main() -> int:
         default=1.0,
         help="Device scale factor for screenshots (e.g. 2.0 for retina)",
     )
+    parser.add_argument(
+        "--lang",
+        default="en-US",
+        help="Browser locale for UI screenshots (e.g. en-US or pl-PL)",
+    )
+    parser.add_argument(
+        "--viewports",
+        default="mobile,desktop",
+        help="Comma-separated viewports to capture (mobile,desktop)",
+    )
+    parser.add_argument(
+        "--light",
+        action="store_true",
+        help="Switch app to Light theme before capturing screenshots",
+    )
+    parser.add_argument(
+        "--chords-above",
+        action="store_true",
+        help="Switch chords display style to Chords above before capturing screenshots",
+    )
     args = parser.parse_args()
 
     if not (WEB_BUILD_DIR / "index.html").is_file():
@@ -290,12 +355,18 @@ def main() -> int:
 
     verbose = bool(os.environ.get("VERBOSE_SCREENSHOTS"))
     chrome = find_chrome()
+    args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     all_routes = list(DEFAULT_ROUTES)
-    sample_song = find_sample_song_route()
+    sample_song = find_sample_song_route(args.lang)
     if sample_song is not None:
         all_routes.insert(0, sample_song)
     routes = [r for r in all_routes if not args.only or r[0] == args.only]
+    requested_viewports = [
+        v.strip() for v in args.viewports.split(",") if v.strip() in VIEWPORTS
+    ]
+    if not requested_viewports:
+        requested_viewports = list(VIEWPORTS.keys())
 
     handler = functools.partial(AppBaseHandler, directory=str(WEB_BUILD_DIR))
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as httpd:
@@ -304,6 +375,15 @@ def main() -> int:
 
         debug_port = find_free_port()
         with tempfile.TemporaryDirectory(prefix="songbook_chrome_") as profile_dir:
+            demo_wav = Path(profile_dir) / "tuner_a4.wav"
+            write_tuner_demo_wav(demo_wav)
+            chrome_env = dict(os.environ)
+            if args.lang.lower().startswith("pl"):
+                chrome_env["LANG"] = "pl_PL.UTF-8"
+                chrome_env["LANGUAGE"] = "pl:pl_PL"
+            else:
+                chrome_env["LANG"] = "en_US.UTF-8"
+                chrome_env["LANGUAGE"] = "en:en_US"
             proc = subprocess.Popen(
                 [
                     chrome,
@@ -311,7 +391,10 @@ def main() -> int:
                     "--disable-gpu",
                     "--no-sandbox",
                     "--hide-scrollbars",
+                    f"--lang={args.lang}",
+                    f"--accept-lang={args.lang}",
                     "--use-fake-device-for-media-stream",
+                    f"--use-file-for-fake-audio-capture={demo_wav}",
                     "--use-fake-ui-for-media-stream",
                     f"--user-data-dir={profile_dir}",
                     f"--remote-debugging-port={debug_port}",
@@ -319,6 +402,7 @@ def main() -> int:
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                env=chrome_env,
             )
             try:
                 ws_url = wait_for_cdp_ws(debug_port)
@@ -326,9 +410,74 @@ def main() -> int:
                 try:
                     cdp.call("Page.enable", verbose=verbose)
                     cdp.call("Runtime.enable", verbose=verbose)
+                    try:
+                        cdp.call(
+                            "Emulation.setLocaleOverride",
+                            {"locale": args.lang},
+                            verbose=verbose,
+                        )
+                    except Exception:
+                        pass
+
+                    def dispatch_tap(x: int, y: int) -> None:
+                        for ev_type in ("mousePressed", "mouseReleased"):
+                            cdp.call(
+                                "Input.dispatchMouseEvent",
+                                {
+                                    "type": ev_type,
+                                    "x": x,
+                                    "y": y,
+                                    "button": "left",
+                                    "clickCount": 1,
+                                },
+                                verbose=verbose,
+                            )
+                        cdp.call(
+                            "Input.dispatchMouseEvent",
+                            {"type": "mouseMoved", "x": -10, "y": -10},
+                            verbose=verbose,
+                        )
 
                     first_load = True
-                    for viewport_name, (width, height) in VIEWPORTS.items():
+                    if args.light or args.chords_above:
+                        mw, mh = VIEWPORTS["mobile"]
+                        cdp.call(
+                            "Emulation.setDeviceMetricsOverride",
+                            {
+                                "width": mw,
+                                "height": mh,
+                                "deviceScaleFactor": args.scale,
+                                "mobile": True,
+                            },
+                            verbose=verbose,
+                        )
+                        if args.light:
+                            cdp.call(
+                                "Page.navigate",
+                                {"url": f"http://127.0.0.1:{http_port}/app/#/settings?category=display"},
+                                verbose=verbose,
+                            )
+                            time.sleep(args.wait_initial if first_load else args.wait_route)
+                            first_load = False
+                            dispatch_tap(195, 236)
+                            time.sleep(0.6)
+                        if args.chords_above and sample_song is not None:
+                            cdp.call(
+                                "Page.navigate",
+                                {"url": f"http://127.0.0.1:{http_port}{sample_song[1]}"},
+                                verbose=verbose,
+                            )
+                            time.sleep(args.wait_initial if first_load else args.wait_route)
+                            first_load = False
+                            dispatch_tap(366, 76)
+                            time.sleep(0.7)
+                            dispatch_tap(185, 360)
+                            time.sleep(0.6)
+                            dispatch_tap(195, 100)
+                            time.sleep(0.5)
+
+                    for viewport_name in requested_viewports:
+                        width, height = VIEWPORTS[viewport_name]
                         cdp.call(
                             "Emulation.setDeviceMetricsOverride",
                             {
@@ -342,9 +491,10 @@ def main() -> int:
                         for route_name, route_path in routes:
                             url = f"http://127.0.0.1:{http_port}{route_path}"
                             cdp.call("Page.navigate", {"url": url}, verbose=verbose)
-                            time.sleep(
-                                args.wait_initial if first_load else args.wait_route
-                            )
+                            wait_s = args.wait_initial if first_load else args.wait_route
+                            if route_name == "tuner":
+                                wait_s = max(wait_s, 2.2)
+                            time.sleep(wait_s)
                             first_load = False
                             shot = cdp.call(
                                 "Page.captureScreenshot",
@@ -361,24 +511,13 @@ def main() -> int:
                             # Capture key interactive sub-panels on mobile for documentation.
                             if viewport_name == "mobile" and route_name == "song_preview":
                                 for panel_name, tap_x, tap_y in (
-                                    ("transpose", 49, 76),
-                                    ("autoscroll", 146, 76),
-                                    ("quick_settings", 341, 76),
+                                    ("transpose", 24, 76),
+                                    ("autoscroll", 73, 76),
+                                    ("quick_settings", 366, 76),
                                 ):
                                     cdp.call("Page.navigate", {"url": url}, verbose=verbose)
                                     time.sleep(args.wait_route)
-                                    for ev_type in ("mousePressed", "mouseReleased"):
-                                        cdp.call(
-                                            "Input.dispatchMouseEvent",
-                                            {
-                                                "type": ev_type,
-                                                "x": tap_x,
-                                                "y": tap_y,
-                                                "button": "left",
-                                                "clickCount": 1,
-                                            },
-                                            verbose=verbose,
-                                        )
+                                    dispatch_tap(tap_x, tap_y)
                                     time.sleep(0.7)
                                     panel_shot = cdp.call(
                                         "Page.captureScreenshot",
@@ -395,18 +534,7 @@ def main() -> int:
                                 viewport_name == "mobile"
                                 and route_name == "chord_diagrams"
                             ):
-                                for ev_type in ("mousePressed", "mouseReleased"):
-                                    cdp.call(
-                                        "Input.dispatchMouseEvent",
-                                        {
-                                            "type": ev_type,
-                                            "x": 292,
-                                            "y": 84,
-                                            "button": "left",
-                                            "clickCount": 1,
-                                        },
-                                        verbose=verbose,
-                                    )
+                                dispatch_tap(292, 84)
                                 time.sleep(0.7)
                                 det_shot = cdp.call(
                                     "Page.captureScreenshot",

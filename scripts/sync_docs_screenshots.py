@@ -22,6 +22,7 @@ MAPPING = {
     "autoscroll_mobile.png": "autoscroll.png",
     "quick_settings_mobile.png": "quick-settings.png",
     "chord_diagrams_mobile.png": "chord-diagrams.png",
+    "chord_diagrams_desktop.png": "chord-diagrams-desktop.png",
     "chord_detector_mobile.png": "chord-detector.png",
     "tuner_mobile.png": "tuner.png",
     "cast_mobile.png": "song-cast.png",

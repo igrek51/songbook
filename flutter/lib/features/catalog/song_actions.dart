@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../app/router.dart';
 import '../../core/models/models.dart';
@@ -498,6 +499,47 @@ Future<CustomSong> savePersonalCopyAndNotify(
   return copied;
 }
 
+Future<CustomSong> saveEphemeralCopyAndNotify(
+  BuildContext context,
+  WidgetRef ref,
+  CustomSong ephemeral,
+) async {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final copied = ephemeral.copyWith(
+    id: const Uuid().v4().replaceAll('-', ''),
+    createTimeMs: now,
+    updateTimeMs: now,
+  );
+  await ref
+      .read(libraryControllerProvider.notifier)
+      .saveCustomSong(copied, recordHistorySnapshot: false);
+  if (context.mounted) {
+    final s = AppStrings.of(context);
+    final router = GoRouter.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.t(
+            'Saved "${copied.title}" to My Songs',
+            'Zapisano "${copied.title}" we Własnych',
+          ),
+        ),
+        action: SnackBarAction(
+          label: s.t('Edit', 'Edytuj'),
+          onPressed: () {
+            unawaited(
+              router.push(
+                '${AppRoutes.editor}/${Uri.encodeComponent(copied.id)}',
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+  return copied;
+}
+
 Future<void> showSongContextMenu(
   BuildContext context,
   WidgetRef ref,
@@ -884,6 +926,7 @@ Future<void> showSongDetailsDialog(
   String? detectedKey,
   bool isOfficialKey = false,
   SongTweak? userPreferences,
+  bool isEphemeral = false,
 }) async {
   final s = AppStrings.of(context);
   final song = item.publicSong;
@@ -920,9 +963,11 @@ Future<void> showSongDetailsDialog(
   final rows = <(String, String)>[
     (
       s.t('Source', 'Źródło'),
-      item.isCustom
-          ? s.t('My Songs (Custom)', 'Moje piosenki (własna)')
-          : s.t('Official Catalog', 'Oficjalny katalog'),
+      isEphemeral
+          ? s.t('Ephemeral', 'Tymczasowa')
+          : (item.isCustom
+                ? s.t('My Songs (Custom)', 'Moje piosenki (własna)')
+                : s.t('Official Catalog', 'Oficjalny katalog')),
     ),
     if (lastUpdatedAt != null)
       (

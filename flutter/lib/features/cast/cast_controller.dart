@@ -456,8 +456,11 @@ class CastController extends Notifier<CastUiState> {
     SongListItem item, {
     int transposition = 0,
     SongVersion? version,
+    Playlist? playlist,
+    int? playlistIndex,
   }) async {
     if (!state.isPresenter || state.shortId == null) return;
+    final shortId = state.shortId!;
     final ver = version ?? item.publicSong?.defaultVersion;
     final content = ver?.content ?? item.customSong?.content ?? '';
     final notation =
@@ -474,16 +477,65 @@ class CastController extends Notifier<CastUiState> {
     };
 
     try {
-      await ref.read(castServiceProvider).selectSong(
-            state.shortId!,
-            id: item.ref.songId,
-            title: item.title,
-            artist: item.artistDisplay,
-            content: content,
-            chordsNotation: notation,
-            songTransposition: transposition,
-            metadata: metadata,
+      final castService = ref.read(castServiceProvider);
+      if (playlist != null) {
+        final built = _buildCastPlaylistPayload(
+          playlist,
+          targetRawIndex: playlistIndex,
+          targetSongId: item.ref.songId,
+        );
+        if (built.songs.isNotEmpty) {
+          final alreadyAttached = _playlistMatchesCast(
+            state.session?.playlist,
+            playlist.name,
+            built.songs,
           );
+          if (!alreadyAttached) {
+            await castService.setPlaylist(
+              shortId,
+              name: playlist.name,
+              songs: built.songs,
+            );
+          }
+          if (built.targetMappedIndex != null) {
+            await castService.selectPlaylistItem(
+              shortId,
+              index: built.targetMappedIndex!,
+            );
+            final isNonDefaultVersion =
+                version != null &&
+                item.publicSong != null &&
+                version.id != item.publicSong!.defaultVersion?.id;
+            if (isNonDefaultVersion) {
+              await castService.selectSong(
+                shortId,
+                id: item.ref.songId,
+                title: item.title,
+                artist: item.artistDisplay,
+                content: content,
+                chordsNotation: notation,
+                songTransposition: transposition,
+                metadata: metadata,
+              );
+            } else if (transposition != 0) {
+              await castService.updateTransposition(shortId, transposition);
+            }
+            await refreshSession();
+            return;
+          }
+        }
+      }
+
+      await castService.selectSong(
+        shortId,
+        id: item.ref.songId,
+        title: item.title,
+        artist: item.artistDisplay,
+        content: content,
+        chordsNotation: notation,
+        songTransposition: transposition,
+        metadata: metadata,
+      );
       await refreshSession();
     } catch (e) {
       state = state.copyWith(error: 'Failed to cast song: $e');
@@ -542,50 +594,92 @@ class CastController extends Notifier<CastUiState> {
     });
   }
 
+  ({List<Map<String, Object?>> songs, int? targetMappedIndex})
+  _buildCastPlaylistPayload(
+    Playlist playlist, {
+    int? targetRawIndex,
+    String? targetSongId,
+  }) {
+    final library = ref.read(libraryControllerProvider);
+    final publicById = {for (final s in library.publicSongs) s.id: s};
+    final customById = {for (final c in library.customSongs) c.id: c};
+    final songs = <Map<String, Object?>>[];
+    int? targetMappedIndex;
+    int? fallbackSongIdIndex;
+
+    for (var i = 0; i < playlist.songs.length; i++) {
+      final songRef = playlist.songs[i];
+      if (songRef.isCustom) {
+        final custom = customById[songRef.songId];
+        if (custom == null) continue;
+        final mappedIdx = songs.length;
+        if (targetRawIndex != null && i == targetRawIndex) {
+          targetMappedIndex = mappedIdx;
+        } else if (targetSongId != null && custom.id == targetSongId) {
+          fallbackSongIdIndex ??= mappedIdx;
+        }
+        songs.add(<String, Object?>{
+          'id': custom.id,
+          'title': custom.title,
+          if (custom.artist != null && custom.artist!.trim().isNotEmpty)
+            'artist': custom.artist!.trim(),
+          'content': custom.content,
+          'chords_notation_id':
+              (custom.chordsNotation ?? ChordsNotation.english).id,
+          'metadata': <String, Object?>{
+            ...custom.metadata,
+            if (custom.language != null) 'language': custom.language,
+          },
+        });
+      } else {
+        final pub = publicById[songRef.songId];
+        final ver = pub?.defaultVersion;
+        if (pub == null || ver == null) continue;
+        final mappedIdx = songs.length;
+        if (targetRawIndex != null && i == targetRawIndex) {
+          targetMappedIndex = mappedIdx;
+        } else if (targetSongId != null && pub.id == targetSongId) {
+          fallbackSongIdIndex ??= mappedIdx;
+        }
+        songs.add(<String, Object?>{
+          'id': pub.id,
+          'title': pub.title,
+          if (pub.artistsDisplay.isNotEmpty) 'artist': pub.artistsDisplay,
+          'content': ver.content,
+          'chords_notation_id':
+              (ver.chordsNotation ?? ChordsNotation.english).id,
+          'metadata': <String, Object?>{
+            ...pub.metadata,
+            ...ver.metadata,
+            if (ver.language != null) 'language': ver.language,
+          },
+        });
+      }
+    }
+    return (
+      songs: songs,
+      targetMappedIndex: targetMappedIndex ?? fallbackSongIdIndex,
+    );
+  }
+
+  bool _playlistMatchesCast(
+    CastPlaylist? existing,
+    String playlistName,
+    List<Map<String, Object?>> songs,
+  ) {
+    if (existing == null || existing.name != playlistName) return false;
+    if (existing.songs.length != songs.length) return false;
+    for (var i = 0; i < songs.length; i++) {
+      if (existing.songs[i].id != songs[i]['id']) return false;
+    }
+    return true;
+  }
+
   Future<void> attachLocalPlaylist(Playlist playlist) async {
     if (!state.isPresenter || state.shortId == null) return;
     state = state.copyWith(isBusy: true, clearError: true);
     try {
-      final library = ref.read(libraryControllerProvider);
-      final publicById = {for (final s in library.publicSongs) s.id: s};
-      final customById = {for (final c in library.customSongs) c.id: c};
-      final songs = <Map<String, Object?>>[];
-      for (final songRef in playlist.songs) {
-        if (songRef.isCustom) {
-          final custom = customById[songRef.songId];
-          if (custom == null) continue;
-          songs.add(<String, Object?>{
-            'id': custom.id,
-            'title': custom.title,
-            if (custom.artist != null && custom.artist!.trim().isNotEmpty)
-              'artist': custom.artist!.trim(),
-            'content': custom.content,
-            'chords_notation_id':
-                (custom.chordsNotation ?? ChordsNotation.english).id,
-            'metadata': <String, Object?>{
-              ...custom.metadata,
-              if (custom.language != null) 'language': custom.language,
-            },
-          });
-        } else {
-          final pub = publicById[songRef.songId];
-          final ver = pub?.defaultVersion;
-          if (pub == null || ver == null) continue;
-          songs.add(<String, Object?>{
-            'id': pub.id,
-            'title': pub.title,
-            if (pub.artistsDisplay.isNotEmpty) 'artist': pub.artistsDisplay,
-            'content': ver.content,
-            'chords_notation_id':
-                (ver.chordsNotation ?? ChordsNotation.english).id,
-            'metadata': <String, Object?>{
-              ...pub.metadata,
-              ...ver.metadata,
-              if (ver.language != null) 'language': ver.language,
-            },
-          });
-        }
-      }
+      final songs = _buildCastPlaylistPayload(playlist).songs;
       if (songs.isEmpty) {
         throw StateError('Playlist has no playable songs.');
       }

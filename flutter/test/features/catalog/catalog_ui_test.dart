@@ -364,13 +364,16 @@ void main() {
     await tester.tap(find.text('+1'));
     await tester.pumpAndSettle();
 
-    // Manage playlists via overflow menu (no standalone Add to favourites / Add to playlist).
+    // Manage playlists is pinned directly on the default toolbar (no legacy Add to favourites / Add to playlist).
     await tester.tap(find.byTooltip('More options'));
     await tester.pumpAndSettle();
     expect(find.text('Add to favourites'), findsNothing);
     expect(find.text('Add to playlist'), findsNothing);
-    expect(find.text('Manage playlists'), findsOneWidget);
-    await tester.tap(find.text('Manage playlists'));
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Manage playlists'), findsOneWidget);
+    await tester.tap(find.byTooltip('Manage playlists'));
     await tester.pumpAndSettle();
 
     // Spotify-style sheet shows pinned Favourites + user playlists with checkboxes.

@@ -2322,4 +2322,172 @@ void main() {
       expect(find.text('First line text', findRichText: true), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'SongCast Presenter opening a song with playlist context auto-attaches that playlist and selects the track',
+    (tester) async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final userStore = DriftUserDataStore(db);
+      await catalogStore.upsertSongs([
+        Song(
+          id: 'song-1',
+          title: 'First Campfire Song',
+          artists: const [Artist(id: 'art-1', name: 'Folk Band')],
+          defaultVersionId: 'v1',
+          versions: [
+            SongVersion(
+              id: 'v1',
+              songId: 'song-1',
+              versionNumber: 1,
+              isDefault: true,
+              content: '[G]First campfire [C]verse',
+            ),
+          ],
+        ),
+        Song(
+          id: 'song-2',
+          title: 'Second Campfire Song',
+          artists: const [Artist(id: 'art-1', name: 'Folk Band')],
+          defaultVersionId: 'v2',
+          versions: [
+            SongVersion(
+              id: 'v2',
+              songId: 'song-2',
+              versionNumber: 1,
+              isDefault: true,
+              content: '[Em]Second campfire [D]verse',
+            ),
+          ],
+        ),
+      ]);
+      await userStore.upsertPlaylist(
+        Playlist(
+          id: 'pl-campfire',
+          name: 'Campfire Set',
+          songs: const [
+            SongRef(songId: 'song-1', isCustom: false),
+            SongRef(songId: 'song-2', isCustom: false),
+          ],
+        ),
+      );
+
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      final setPlaylistCalls = <Map<String, Object?>>[];
+      final selectIndexCalls = <int>[];
+      Map<String, Object?>? currentPlaylistJson;
+      Map<String, Object?>? currentSongJson;
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast' && opts.method == 'POST') {
+          return (200, {
+            'short_id': '889900',
+            'public_member_id': 'owner-1',
+            'member_name': 'Host',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/889900/playlist' && opts.method == 'POST') {
+          final body = Map<String, Object?>.from(opts.data as Map);
+          setPlaylistCalls.add(body);
+          currentPlaylistJson = {
+            'name': body['name'],
+            'playlist_short_id': 'cast-pl-1',
+            'current_index': 0,
+            'songs': body['songs'],
+          };
+          return (200, currentPlaylistJson!);
+        }
+        if (opts.path == '/cast/889900/playlist/select' &&
+            opts.method == 'POST') {
+          final body = Map<String, Object?>.from(opts.data as Map);
+          final idx = (body['index'] as num).toInt();
+          selectIndexCalls.add(idx);
+          final songs = (currentPlaylistJson!['songs'] as List)
+              .cast<Map<String, Object?>>();
+          currentPlaylistJson = {
+            ...currentPlaylistJson!,
+            'current_index': idx,
+          };
+          currentSongJson = {
+            ...songs[idx],
+            'chosen_by': 'owner-1',
+          };
+          return (200, currentPlaylistJson!);
+        }
+        if (opts.path == '/cast/889900' && opts.method == 'GET') {
+          return (200, {
+            'short_id': '889900',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000020,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+            ],
+            'song': currentSongJson,
+            'playlist': currentPlaylistJson,
+            'scroll': null,
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/889900/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            catalogStoreProvider.overrideWithValue(catalogStore),
+            userDataStoreProvider.overrideWithValue(userStore),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Start presenting in a new SongCast room.
+      await tester.tap(find.text('Start presenting'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('889900'), findsWidgets);
+
+      // Presenter opens the 2nd song from "Campfire Set" playlist context.
+      unawaited(router.push('/song/public/song-2?playlist=pl-campfire&index=1'));
+      await tester.pumpAndSettle();
+
+      expect(setPlaylistCalls, hasLength(1));
+      expect(setPlaylistCalls.single['name'], 'Campfire Set');
+      expect((setPlaylistCalls.single['songs'] as List).length, 2);
+      expect(selectIndexCalls, [1]);
+
+      // Stepping to the 1st song in the same playlist selects index 0 without re-uploading the playlist.
+      unawaited(router.push('/song/public/song-1?playlist=pl-campfire&index=0'));
+      await tester.pumpAndSettle();
+
+      expect(setPlaylistCalls, hasLength(1));
+      expect(selectIndexCalls, [1, 0]);
+    },
+  );
 }

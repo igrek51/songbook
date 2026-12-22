@@ -210,6 +210,10 @@ enum PreviewTopBarAction {
     PreviewTopBarAction.transpose,
     PreviewTopBarAction.autoscroll,
     PreviewTopBarAction.chordDiagrams,
+    PreviewTopBarAction.managePlaylists,
+    PreviewTopBarAction.cast,
+    PreviewTopBarAction.randomSong,
+    PreviewTopBarAction.fullscreen,
     PreviewTopBarAction.quickSettings,
   ];
 

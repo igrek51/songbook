@@ -609,13 +609,32 @@ void main() {
 
     expect(find.text('Legacy Tune'), findsOneWidget);
     expect(find.text('Old Friend'), findsOneWidget);
-    await tester.tap(find.text('Save to My Songs'));
+    // Opens full-fledged SongPreviewScreen with Autoscroll, Transpose, hamburger drawer, and no separate "Save to My Songs" banner.
+    expect(find.text('Save to My Songs'), findsNothing);
+    expect(find.byTooltip('Transpose'), findsOneWidget);
+    expect(find.byTooltip('Autoscroll'), findsOneWidget);
+    expect(find.byIcon(Icons.menu), findsOneWidget);
+
+    // Song info reports Source: Ephemeral.
+    await tester.tap(find.text('Legacy Tune'));
+    await tester.pumpAndSettle();
+    expect(find.text('Song info'), findsOneWidget);
+    expect(find.text('Source'), findsOneWidget);
+    expect(find.text('Ephemeral'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    // Normal 3-dot menu offers "Save a personal copy" (no Edit/Delete/Propose for unsaved ephemeral song).
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit song'), findsNothing);
+    expect(find.text('Delete song'), findsNothing);
+    expect(find.text('Save a personal copy'), findsOneWidget);
+    await tester.tap(find.text('Save a personal copy'));
     await tester.pumpAndSettle();
 
     final saved = await DriftUserDataStore(db).getCustomSongs();
     expect(saved.single.title, 'Legacy Tune');
-    // Hash-based detection immediately switches button to "Saved in My Songs"!
-    expect(find.text('Saved in My Songs'), findsOneWidget);
   });
 
   testWidgets('SharedResourceScreen detects already-saved custom song & playlist by content hash and deduplicates on save', (
@@ -697,13 +716,31 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Mixed Campfire'), findsOneWidget);
+    expect(find.text('3 songs'), findsOneWidget);
     expect(find.text('Official Anthem'), findsOneWidget);
     expect(find.text('Already Mine'), findsOneWidget);
     expect(find.text('Brand New Song'), findsOneWidget);
 
-    // Already Mine is detected by hash (check icon), Brand New Song has save icon.
-    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
-    expect(find.byIcon(Icons.save_alt), findsOneWidget);
+    // Shared playlist resembles normal PlaylistDetailScreen: hamburger drawer + unified vertical 3-dot menus.
+    expect(find.byIcon(Icons.menu), findsOneWidget);
+    expect(find.byIcon(Icons.more_vert), findsNWidgets(3));
+
+    // Hamburger menu opens the full SongbookDrawer.
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
+    Navigator.of(tester.element(find.byType(Drawer))).pop();
+    await tester.pumpAndSettle();
+
+    // Tapping a shared custom song opens full SongPreviewScreen with Ephemeral source & playlist nav bar.
+    await tester.tap(find.text('Brand New Song'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Autoscroll'), findsOneWidget);
+    expect(find.byTooltip('Transpose'), findsOneWidget);
+    expect(find.text('Mixed Campfire · 3 / 3'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
 
     // Saving playlist locally must reuse existingCustom without duplicating it!
     await tester.tap(find.text('Save Playlist'));
@@ -924,21 +961,31 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Save first track from playlist row -> switches icon to check + shows Open action.
-    expect(find.byIcon(Icons.save_alt), findsNWidgets(2));
-    await tester.tap(find.byIcon(Icons.save_alt).first);
+    // Save first track from playlist row's 3-dot context menu -> shows Edit snackbar and switches menu to Open in My Songs.
+    expect(find.byIcon(Icons.more_vert), findsNWidgets(2));
+    await tester.tap(find.byIcon(Icons.more_vert).first);
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
-    expect(find.text('Open'), findsOneWidget);
+    expect(find.text('Save a personal copy'), findsOneWidget);
+    await tester.tap(find.text('Save a personal copy'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit'), findsOneWidget);
     ScaffoldMessenger.of(
       tester.element(find.byType(Scaffold)),
     ).clearSnackBars();
     await tester.pumpAndSettle();
 
-    // Open Track 1 preview -> shows Prev/Next bar skipping unavailable entry.
+    // Re-opening the 3-dot menu for Track 1 detects it is already saved in My Songs.
+    await tester.tap(find.byIcon(Icons.more_vert).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Open in My Songs'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Open in My Songs'))).pop();
+    await tester.pumpAndSettle();
+
+    // Open Track 1 preview -> shows normal full SongPreviewScreen with Prev/Next bar skipping unavailable entry.
     await tester.tap(find.text('First Track'));
     await tester.pumpAndSettle();
     expect(find.text('Campfire Set · 1 / 2'), findsOneWidget);
+    expect(find.text('Next: Second Track'), findsOneWidget);
 
     // Open Transpose panel and transpose by +1.
     await tester.tap(find.byTooltip('Transpose'));

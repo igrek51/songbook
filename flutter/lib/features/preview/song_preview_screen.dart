@@ -28,6 +28,7 @@ import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
 import '../settings/app_rating_sheet.dart';
 import '../shares/share_screens.dart';
+import '../shares/share_service.dart';
 import 'autoscroll_controller.dart';
 import 'chord_diagrams_screen.dart';
 import 'lyrics_canvas.dart';
@@ -130,6 +131,11 @@ class SongPreviewScreen extends ConsumerStatefulWidget {
     this.isCastLive = false,
     this.playlistId,
     this.playlistIndex,
+    this.ephemeralSong,
+    this.ephemeralPlaylist,
+    this.ephemeralPlaylistIndex,
+    this.onSelectEphemeralIndex,
+    this.onBackOverride,
   });
 
   final String songId;
@@ -137,6 +143,13 @@ class SongPreviewScreen extends ConsumerStatefulWidget {
   final bool isCastLive;
   final String? playlistId;
   final int? playlistIndex;
+  final CustomSong? ephemeralSong;
+  final ResolvedSharedPlaylist? ephemeralPlaylist;
+  final int? ephemeralPlaylistIndex;
+  final ValueChanged<int>? onSelectEphemeralIndex;
+  final VoidCallback? onBackOverride;
+
+  bool get isEphemeral => ephemeralSong != null;
 
   @override
   ConsumerState<SongPreviewScreen> createState() => _SongPreviewScreenState();
@@ -221,7 +234,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             current.copyWith(autoscrollSpeed: payload.speed),
           );
         }
-        if (current.autoscrollIndividualSpeed) {
+        if (current.autoscrollIndividualSpeed &&
+            !widget.isCastLive &&
+            !widget.isEphemeral) {
           await _persistSongTweak(
             songRef: payload.ref,
             autoscrollSpeed: payload.speed,
@@ -245,7 +260,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     );
     _autoscrollController.addListener(_syncEyeFocusToCanvas);
     _canvasController.addListener(_onCanvasChanged);
-    if (!widget.isCastLive) {
+    if (!widget.isCastLive && !widget.isEphemeral) {
       unawaited(_loadSongTweaks());
     }
     _attachPlatformHardware(settings);
@@ -256,7 +271,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.songId != widget.songId ||
         oldWidget.isCustom != widget.isCustom ||
-        oldWidget.isCastLive != widget.isCastLive) {
+        oldWidget.isCastLive != widget.isCastLive ||
+        oldWidget.ephemeralSong?.id != widget.ephemeralSong?.id ||
+        oldWidget.ephemeralPlaylistIndex != widget.ephemeralPlaylistIndex) {
       unawaited(_speedSaver.flush());
       _autoscrollController.stop();
       _canvasController.resetScroll();
@@ -286,9 +303,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         settings.autoscrollSpeed,
         notifyPersistence: false,
       );
-      if (!widget.isCastLive) {
+      if (!widget.isCastLive && !widget.isEphemeral) {
         unawaited(_loadSongTweaks());
       }
+    } else if (oldWidget.playlistId != widget.playlistId ||
+        oldWidget.playlistIndex != widget.playlistIndex) {
+      _presenterBroadcastedInitial = false;
     }
   }
 
@@ -495,11 +515,144 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     );
   }
 
+  Future<void> _showEphemeralSetlistSheet(
+    ResolvedSharedPlaylist playlist,
+    List<int> availableIndices,
+    int currentRawIndex,
+  ) async {
+    final currentPos = availableIndices.indexOf(currentRawIndex);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final colorScheme = Theme.of(sheetContext).colorScheme;
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.55,
+          minChildSize: 0.35,
+          maxChildSize: 0.85,
+          builder: (context, scrollController) {
+            return SafeArea(
+              top: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.queue_music,
+                          size: 20,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            playlist.name,
+                            style: Theme.of(context).textTheme.titleMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(
+                          '${currentPos + 1} / ${availableIndices.length}',
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: ListView.builder(
+                      controller: scrollController,
+                      itemCount: availableIndices.length,
+                      itemBuilder: (context, pos) {
+                        final rawIdx = availableIndices[pos];
+                        final song = playlist.entries[rawIdx].song!;
+                        final isCurrent = rawIdx == currentRawIndex;
+                        return ListTile(
+                          selected: isCurrent,
+                          selectedTileColor: colorScheme.primaryContainer
+                              .withValues(alpha: 0.35),
+                          leading: SizedBox(
+                            width: 28,
+                            child: Center(
+                              child: isCurrent
+                                  ? Icon(
+                                      Icons.play_arrow,
+                                      size: 20,
+                                      color: colorScheme.primary,
+                                    )
+                                  : Text(
+                                      '${pos + 1}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelMedium
+                                          ?.copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                            ),
+                          ),
+                          title: Text(
+                            song.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: isCurrent
+                                ? const TextStyle(fontWeight: FontWeight.w600)
+                                : null,
+                          ),
+                          subtitle: song.artistDisplay.isNotEmpty
+                              ? Text(
+                                  song.artistDisplay,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                )
+                              : null,
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            if (!isCurrent) {
+                              widget.onSelectEphemeralIndex?.call(rawIdx);
+                            }
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  int? _resolveNextEphemeralIndex() {
+    final playlist = widget.ephemeralPlaylist;
+    final currentIdx = widget.ephemeralPlaylistIndex;
+    if (playlist == null || currentIdx == null) return null;
+    for (var i = currentIdx + 1; i < playlist.entries.length; i++) {
+      if (!playlist.entries[i].unavailable && playlist.entries[i].song != null) {
+        return i;
+      }
+    }
+    return null;
+  }
+
   void _openNextPlaylistSong() {
     if (_resolvePlaylistStep(1) != null) {
       _openPlaylistSongStep(1);
     } else {
-      _openAnotherRandomSong(_songRef);
+      final nextEph = _resolveNextEphemeralIndex();
+      if (nextEph != null && widget.onSelectEphemeralIndex != null) {
+        widget.onSelectEphemeralIndex!(nextEph);
+      } else {
+        _openAnotherRandomSong(_songRef);
+      }
     }
   }
 
@@ -903,7 +1056,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   }
 
   SongTweak? _currentSongTweak() {
-    if (widget.isCastLive) return null;
+    if (widget.isCastLive || widget.isEphemeral) return null;
     final tweak = SongTweak(
       songRef: _songRef,
       transposition: _transposition,
@@ -940,7 +1093,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       );
     }
     final settings = ref.read(libraryControllerProvider).settings;
-    if (!widget.isCastLive && settings.restoreTransposition) {
+    if (!widget.isCastLive &&
+        !widget.isEphemeral &&
+        settings.restoreTransposition) {
       unawaited(
         _persistSongTweak(
           capo: matchesDefault ? null : clamped,
@@ -966,7 +1121,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       _savedCustomSpeed = null;
       _appliedPrefsBanner = null;
     });
-    if (!widget.isCastLive) {
+    if (!widget.isCastLive && !widget.isEphemeral) {
       final targetRef = _songRef;
       final next = _tweakWriteQueue.then((_) async {
         await _userDataStore.deleteTweak(targetRef);
@@ -1012,7 +1167,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       _showHudMessage(s.t('Transpose: $label', 'Transpozycja: $label'));
     }
     final settings = ref.read(libraryControllerProvider).settings;
-    if (!widget.isCastLive && settings.restoreTransposition) {
+    if (!widget.isCastLive &&
+        !widget.isEphemeral &&
+        settings.restoreTransposition) {
       unawaited(_persistSongTweak(transposition: normalized));
     }
     final cast = ref.read(castControllerProvider);
@@ -1108,7 +1265,23 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       case PreviewTopBarAction.quickSettings:
         unawaited(showPreviewQuickSettingsSheet(context, ref));
       case PreviewTopBarAction.managePlaylists:
-        unawaited(showManagePlaylistsSheet(context, ref, item.ref));
+        if (widget.isEphemeral) {
+          final s = AppStrings.of(context);
+          ScaffoldMessenger.of(context)
+            ..clearSnackBars()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  s.t(
+                    'Save a personal copy first to add this song to playlists.',
+                    'Najpierw zapisz własną kopię, aby dodać piosenkę do playlisty.',
+                  ),
+                ),
+              ),
+            );
+        } else {
+          unawaited(showManagePlaylistsSheet(context, ref, item.ref));
+        }
       case PreviewTopBarAction.randomSong:
         _openAnotherRandomSong(item.ref);
       case PreviewTopBarAction.cast:
@@ -1420,12 +1593,25 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         });
       }
     } else {
-      resolvedItem = library.resolveRef(_songRef);
+      resolvedItem = widget.isEphemeral
+          ? SongListItem.fromCustom(widget.ephemeralSong!)
+          : library.resolveRef(_songRef);
       if (resolvedItem != null &&
           cast.isPresenter &&
           !_presenterBroadcastedInitial) {
         _presenterBroadcastedInitial = true;
         final broadcastItem = resolvedItem;
+        final contextPlaylist = widget.playlistId == null
+            ? null
+            : library.playlists
+                  .where((p) => p.id == widget.playlistId)
+                  .firstOrNull;
+        final contextPlaylistIdx = contextPlaylist == null
+            ? null
+            : (widget.playlistIndex ??
+                  contextPlaylist.songs.indexWhere(
+                    (s) => s.storageKey == _songRef.storageKey,
+                  ));
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             unawaited(
@@ -1434,6 +1620,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                   .presentSongItem(
                     broadcastItem,
                     transposition: _transposition,
+                    playlist: contextPlaylist,
+                    playlistIndex:
+                        contextPlaylistIdx != null && contextPlaylistIdx >= 0
+                        ? contextPlaylistIdx
+                        : null,
                   ),
             );
           }
@@ -1499,10 +1690,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         : null;
 
     final isSavedInPlaylists =
-        library.isFavourite(item.ref) ||
-        library.playlists.any(
-          (pl) => pl.songs.any((s) => s.storageKey == item.ref.storageKey),
-        );
+        !widget.isEphemeral &&
+        (library.isFavourite(item.ref) ||
+            library.playlists.any(
+              (pl) => pl.songs.any((s) => s.storageKey == item.ref.storageKey),
+            ));
     final isAdmin = ref.watch(adminAuthProvider.select((a) => a.isSignedIn));
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -1545,12 +1737,40 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         ? library.resolveRef(activePlaylist.songs[activePlaylistIdx + 1])?.title
         : null;
 
+    final ephemeralPlaylist = widget.ephemeralPlaylist;
+    final availableEphemeralIndices = ephemeralPlaylist == null
+        ? const <int>[]
+        : <int>[
+            for (var i = 0; i < ephemeralPlaylist.entries.length; i++)
+              if (!ephemeralPlaylist.entries[i].unavailable &&
+                  ephemeralPlaylist.entries[i].song != null)
+                i,
+          ];
+    final currentEphemeralAvailPos =
+        (ephemeralPlaylist != null &&
+            widget.ephemeralPlaylistIndex != null &&
+            availableEphemeralIndices.isNotEmpty)
+        ? availableEphemeralIndices.indexOf(widget.ephemeralPlaylistIndex!)
+        : -1;
+    final prevEphemeralIndex = currentEphemeralAvailPos > 0
+        ? availableEphemeralIndices[currentEphemeralAvailPos - 1]
+        : null;
+    final nextEphemeralIndex =
+        (currentEphemeralAvailPos >= 0 &&
+            currentEphemeralAvailPos + 1 < availableEphemeralIndices.length)
+        ? availableEphemeralIndices[currentEphemeralAvailPos + 1]
+        : null;
+    final nextEphemeralTitle = nextEphemeralIndex != null
+        ? ephemeralPlaylist?.entries[nextEphemeralIndex].song?.title
+        : null;
+
     final castPlaylist = cast.isInRoom ? cast.session?.playlist : null;
     final useCastPlaylistBar =
         castPlaylist != null &&
         castPlaylist.songs.isNotEmpty &&
         (widget.isCastLive ||
             (activePlaylist == null &&
+                ephemeralPlaylist == null &&
                 cast.isPresenter &&
                 cast.session?.song?.id == item.ref.songId));
     final useLocalPlaylistBar =
@@ -1558,8 +1778,15 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         activePlaylist != null &&
         activePlaylist.songs.length > 1 &&
         activePlaylistIdx >= 0;
+    final useEphemeralPlaylistBar =
+        !useCastPlaylistBar &&
+        !useLocalPlaylistBar &&
+        ephemeralPlaylist != null &&
+        availableEphemeralIndices.length > 1 &&
+        currentEphemeralAvailPos >= 0;
     final showBottomPlaylistBar =
-        !_isFullscreen && (useCastPlaylistBar || useLocalPlaylistBar);
+        !_isFullscreen &&
+        (useCastPlaylistBar || useLocalPlaylistBar || useEphemeralPlaylistBar);
     final castNextSongTitle =
         (castPlaylist != null &&
             castPlaylist.currentIndex >= 0 &&
@@ -1596,6 +1823,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           detectedKey: _detectedKeyLabel,
           isOfficialKey: _isOfficialKey,
           userPreferences: _currentSongTweak(),
+          isEphemeral: widget.isEphemeral,
         ),
       );
     }
@@ -1663,7 +1891,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                       color: Colors.white,
                                     ),
                                     onPressed: () {
-                                      if (Navigator.of(context).canPop()) {
+                                      if (widget.onBackOverride != null) {
+                                        widget.onBackOverride!();
+                                      } else if (Navigator.of(context).canPop()) {
                                         Navigator.of(context).pop();
                                       } else {
                                         context.go(AppRoutes.top);
@@ -1777,6 +2007,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                         );
                                       } else if (choice == 'edit' &&
                                           !widget.isCastLive &&
+                                          !widget.isEphemeral &&
                                           item.customSong != null) {
                                         unawaited(
                                           context.push(
@@ -1785,6 +2016,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                         );
                                       } else if (choice == 'propose' &&
                                           !widget.isCastLive &&
+                                          !widget.isEphemeral &&
                                           item.customSong != null) {
                                         unawaited(
                                           showProposeSongDialog(
@@ -1795,6 +2027,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                         );
                                       } else if (choice == 'delete' &&
                                           !widget.isCastLive &&
+                                          !widget.isEphemeral &&
                                           item.customSong != null) {
                                         unawaited(
                                           _confirmDeleteCustomSong(
@@ -1821,6 +2054,16 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                             context,
                                             ref,
                                             item.publicSong!,
+                                          ),
+                                        );
+                                      } else if (choice == 'copy' &&
+                                          widget.isEphemeral &&
+                                          item.customSong != null) {
+                                        unawaited(
+                                          saveEphemeralCopyAndNotify(
+                                            context,
+                                            ref,
+                                            item.customSong!,
                                           ),
                                         );
                                       } else {
@@ -1872,6 +2115,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                         ),
                                       ),
                                       if (!widget.isCastLive &&
+                                          !widget.isEphemeral &&
                                           item.customSong != null) ...[
                                         PopupMenuItem<String>(
                                           value: 'edit',
@@ -1929,7 +2173,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                             ),
                                           ),
                                         ),
-                                      if (item.publicSong != null)
+                                      if (item.publicSong != null ||
+                                          (widget.isEphemeral &&
+                                              item.customSong != null))
                                         PopupMenuItem<String>(
                                           value: 'copy',
                                           child: ListTile(
@@ -1963,6 +2209,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                         ),
                                       ),
                                       if (!widget.isCastLive &&
+                                          !widget.isEphemeral &&
                                           item.customSong != null)
                                         PopupMenuItem<String>(
                                           value: 'delete',
@@ -2398,7 +2645,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                 showHud: false,
                               ),
                         savePerSongEnabled: settings.restoreTransposition,
-                        onToggleSavePerSong: widget.isCastLive
+                        onToggleSavePerSong:
+                            (widget.isCastLive || widget.isEphemeral)
                             ? null
                             : (enabled) {
                                 unawaited(
@@ -2442,7 +2690,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                   ),
                                 ),
                           );
-                          if (enabled) {
+                          if (enabled &&
+                              !widget.isCastLive &&
+                              !widget.isEphemeral) {
                             unawaited(
                               _persistSongTweak(
                                 autoscrollSpeed: _autoscrollController.speed,
@@ -2509,6 +2759,30 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     onNext: activePlaylistIdx < activePlaylist.songs.length - 1
                         ? () => _openPlaylistSongStep(1)
                         : null,
+                  )
+                else if (useEphemeralPlaylistBar && !_isFullscreen)
+                  _PlaylistNavBar(
+                    playlistName: ephemeralPlaylist.name,
+                    currentIndex: currentEphemeralAvailPos,
+                    totalCount: availableEphemeralIndices.length,
+                    nextSongTitle: nextEphemeralTitle,
+                    onOpenSetlist: () => unawaited(
+                      _showEphemeralSetlistSheet(
+                        ephemeralPlaylist,
+                        availableEphemeralIndices,
+                        widget.ephemeralPlaylistIndex ?? -1,
+                      ),
+                    ),
+                    onPrevious: prevEphemeralIndex != null &&
+                            widget.onSelectEphemeralIndex != null
+                        ? () =>
+                              widget.onSelectEphemeralIndex!(prevEphemeralIndex)
+                        : null,
+                    onNext: nextEphemeralIndex != null &&
+                            widget.onSelectEphemeralIndex != null
+                        ? () =>
+                              widget.onSelectEphemeralIndex!(nextEphemeralIndex)
+                        : null,
                   ),
               ],
             ),
@@ -2552,9 +2826,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         visualDensity: VisualDensity.compact,
         style: IconButton.styleFrom(
           foregroundColor: isCastActive ? activeAccent : Colors.white,
-          backgroundColor: (isOpen || isCastActive) ? selectedBg : null,
+          backgroundColor: isOpen ? selectedBg : null,
         ),
-        isSelected: isOpen || isCastActive,
+        isSelected: isOpen,
         icon: Badge(
           isLabelVisible: isCastActive,
           backgroundColor: activeAccent,

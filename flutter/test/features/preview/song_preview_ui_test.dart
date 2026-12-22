@@ -908,9 +908,11 @@ void main() {
       await tester.tap(find.byTooltip('More options'));
       await tester.pumpAndSettle();
       expect(find.text('Song preferences'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
 
-      // Enter fullscreen from More options -> only Exit fullscreen at bottom-right (no extra Autoscroll pill).
-      await tester.tap(find.text('Fullscreen'));
+      // Enter fullscreen directly from the default toolbar -> only Exit fullscreen at bottom-right (no extra Autoscroll pill).
+      await tester.tap(find.byTooltip('Fullscreen'));
       await tester.pumpAndSettle();
       final exitFullscreenFinder = find.byTooltip('Exit fullscreen');
       expect(exitFullscreenFinder, findsOneWidget);
@@ -1334,16 +1336,23 @@ void main() {
       );
 
       // Toolbar is always visible when actions are assigned, with no collapse/expand toggle.
+      // All 8 top bar shortcuts are enabled by default.
       expect(find.byTooltip('Collapse toolbar'), findsNothing);
       expect(find.byTooltip('Expand toolbar'), findsNothing);
+      expect(find.byTooltip('Transpose'), findsOneWidget);
+      expect(find.byTooltip('Autoscroll'), findsOneWidget);
+      expect(find.byTooltip('Chord diagrams'), findsOneWidget);
+      expect(find.byTooltip('Manage playlists'), findsOneWidget);
+      expect(find.byTooltip('SongCast'), findsOneWidget);
+      expect(find.byTooltip('Random song'), findsOneWidget);
+      expect(find.byTooltip('Fullscreen'), findsOneWidget);
       expect(find.byTooltip('Quick settings'), findsOneWidget);
 
-      // Open Quick Settings and select ALL available top bar shortcuts (no cap).
+      // Open Quick Settings and verify all available top bar shortcuts are selected by default.
       await tester.tap(find.byTooltip('Quick settings'));
       await tester.pumpAndSettle();
       expect(find.text('Song preferences'), findsNothing);
       expect(find.widgetWithText(FilledButton, 'Fullscreen'), findsNothing);
-      expect(find.byIcon(Icons.fullscreen), findsNothing);
 
       final sheetScroll = find.descendant(
         of: find.byType(BottomSheet),
@@ -1356,19 +1365,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      for (final label in [
-        'Manage playlists',
-        'Random song',
-        'SongCast',
-        'Fullscreen',
-      ]) {
-        final chip = find.widgetWithText(FilterChip, label);
-        await tester.scrollUntilVisible(chip, 120, scrollable: sheetScroll);
-        await tester.ensureVisible(chip);
-        await tester.pumpAndSettle();
-        await tester.tap(chip);
-        await tester.pumpAndSettle();
-      }
       expect(
         find.text(
           '${PreviewTopBarAction.values.length}/${PreviewTopBarAction.values.length}',
@@ -1770,15 +1766,48 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final castBtn = tester.widget<IconButton>(
+        // When SongCast is active but its docked panel is hidden: yellow active icon, NO round highlight background.
+        final castBtnHidden = tester.widget<IconButton>(
           find.byKey(const ValueKey<String>('preview_cast_action_btn')),
         );
-        expect(castBtn.isSelected, isTrue);
+        expect(castBtnHidden.isSelected, isFalse);
         expect(
-          castBtn.style?.foregroundColor?.resolve(const <WidgetState>{}),
+          castBtnHidden.style?.backgroundColor?.resolve(const <WidgetState>{}),
+          isNull,
+        );
+        expect(
+          castBtnHidden.style?.foregroundColor?.resolve(const <WidgetState>{}),
           const Color(0xFFFFD54F),
         );
         expect(find.byIcon(Icons.cast_connected), findsOneWidget);
+
+        // Opening the SongCast docked panel highlights the toolbar button with the round background.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('preview_cast_action_btn')),
+        );
+        await tester.pumpAndSettle();
+        final castBtnOpen = tester.widget<IconButton>(
+          find.byKey(const ValueKey<String>('preview_cast_action_btn')),
+        );
+        expect(castBtnOpen.isSelected, isTrue);
+        expect(
+          castBtnOpen.style?.backgroundColor?.resolve(const <WidgetState>{}),
+          isNotNull,
+        );
+
+        // Hiding the SongCast docked panel removes the round highlight background again.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('preview_cast_action_btn')),
+        );
+        await tester.pumpAndSettle();
+        final castBtnClosed = tester.widget<IconButton>(
+          find.byKey(const ValueKey<String>('preview_cast_action_btn')),
+        );
+        expect(castBtnClosed.isSelected, isFalse);
+        expect(
+          castBtnClosed.style?.backgroundColor?.resolve(const <WidgetState>{}),
+          isNull,
+        );
       }
     },
   );
