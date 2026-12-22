@@ -924,6 +924,44 @@ void main() {
         );
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
+
+        // 6. Formatted song with bracketed chords-above -> shows non-blocking warning, still allows submission!
+        await openFor(
+          CustomSong(
+            id: 'c-above',
+            title: 'Chords Above Song',
+            artist: 'Campfire Band',
+            content:
+                '[G Em]\nEvery breath you take\n[C D]\nEvery move you make',
+          ),
+        );
+        expect(
+          find.byKey(const ValueKey<String>('proposal_blocking_banner')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('proposal_chords_above_warning')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            'Chords appear to be on separate lines above the lyrics',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const ValueKey<String>('proposal_submit_btn')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('proposal_submit_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(submittedPayloads, hasLength(2));
       },
     );
   });

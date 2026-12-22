@@ -282,6 +282,100 @@ void main() {
       expect(sel.selectionStart, 0);
       expect(sel.selectionEnd, 18);
     });
+
+    test('deleteSelectionOrLine deletes selected range or current line cleanly', () {
+      // Deletes selected text when non-empty.
+      final delSel = english.deleteSelectionOrLine(
+        const EditorBufferState(
+          text: 'Hello [Am]world',
+          selectionStart: 6,
+          selectionEnd: 10,
+        ),
+      );
+      expect(delSel.text, 'Hello world');
+      expect((delSel.selectionStart, delSel.selectionEnd), (6, 6));
+
+      // Deletes first line including newline when collapsed.
+      final delFirst = english.deleteSelectionOrLine(
+        const EditorBufferState(
+          text: 'Line 1\nLine 2\nLine 3',
+          selectionStart: 2,
+          selectionEnd: 2,
+        ),
+      );
+      expect(delFirst.text, 'Line 2\nLine 3');
+      expect((delFirst.selectionStart, delFirst.selectionEnd), (0, 0));
+
+      // Deletes last line along with preceding newline when no trailing newline.
+      final delLast = english.deleteSelectionOrLine(
+        const EditorBufferState(
+          text: 'Line 1\nLine 2',
+          selectionStart: 9,
+          selectionEnd: 9,
+        ),
+      );
+      expect(delLast.text, 'Line 1');
+      expect((delLast.selectionStart, delLast.selectionEnd), (6, 6));
+
+      // Deletes single line to empty string.
+      final delSingle = english.deleteSelectionOrLine(
+        const EditorBufferState(
+          text: 'Only line',
+          selectionStart: 3,
+          selectionEnd: 3,
+        ),
+      );
+      expect(delSingle.text, '');
+      expect((delSingle.selectionStart, delSingle.selectionEnd), (0, 0));
+    });
+
+    test('detectChordsAboveLyrics flags bracketed and unmarked chords-above while avoiding false positives', () {
+      // 1. Bracketed chords above lyrics -> flagged.
+      final bracketed = english.detectChordsAboveLyrics(
+        '[G]      [Em]\nEvery breath you take\n[C]      [D]\nEvery move you make',
+      );
+      expect(bracketed.isChordsAbove, isTrue);
+      expect(bracketed.hasBracketedPairs, isTrue);
+      expect(bracketed.hasUnmarkedPairs, isFalse);
+
+      // 2. Compact bracketed chord lines above lyrics -> flagged.
+      final compactBracketed = english.detectChordsAboveLyrics(
+        '[G Em]\nEvery breath you take\n[C D]\nEvery move you make',
+      );
+      expect(compactBracketed.isChordsAbove, isTrue);
+
+      // 3. Unmarked chords above lyrics -> flagged.
+      final unmarked = english.detectChordsAboveLyrics(
+        'G        Em\nEvery breath you take\nC        D\nEvery move you make',
+      );
+      expect(unmarked.isChordsAbove, isTrue);
+      expect(unmarked.hasUnmarkedPairs, isTrue);
+
+      // 4. Legitimate inline song with intro chord line -> NOT flagged.
+      final validInline = english.detectChordsAboveLyrics(
+        '[Am F C G]\n[Am F C G]\n\n[Am]First verse line [F]here\n[C]Second verse line [G]now',
+      );
+      expect(validInline.isChordsAbove, isFalse);
+
+      // 5. Stanza chord progression header above 4-line plain verses (25% coverage) -> NOT flagged.
+      final stanzaHeader = english.detectChordsAboveLyrics(
+        '[Am F C G]\nLine one of the verse\nLine two of the verse\nLine three of the verse\nLine four of the verse\n\n'
+        '[Am F C G]\nNext verse line one\nNext verse line two\nNext verse line three\nNext verse line four',
+      );
+      expect(stanzaHeader.isChordsAbove, isFalse);
+
+      // 6. Instrumental progression with repeat cues -> NOT flagged.
+      final instrumental = english.detectChordsAboveLyrics(
+        '[Am F C G]\n(x2)\n[Dm G C Am]\n(x4)',
+      );
+      expect(instrumental.isChordsAbove, isFalse);
+
+      // 7. Chords inside {section:tab} are ignored.
+      final tabOnly = english.detectChordsAboveLyrics(
+        '{section:tab}\nG Em\nEvery breath you take\nC D\nEvery move you make\n{/section}',
+      );
+      expect(tabOnly.isChordsAbove, isFalse);
+    });
   });
 
   group('SongTextCodec & AiChordHelper', () {

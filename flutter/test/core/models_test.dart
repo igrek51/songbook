@@ -99,6 +99,18 @@ void main() {
         PreviewTopBarAction.managePlaylists,
         PreviewTopBarAction.transpose,
       ]);
+
+      // Default top bar shortcuts order matches canonical sequence.
+      expect(AppSettings().previewTopBarActions, const [
+        PreviewTopBarAction.transpose,
+        PreviewTopBarAction.autoscroll,
+        PreviewTopBarAction.chordDiagrams,
+        PreviewTopBarAction.managePlaylists,
+        PreviewTopBarAction.cast,
+        PreviewTopBarAction.fullscreen,
+        PreviewTopBarAction.quickSettings,
+        PreviewTopBarAction.randomSong,
+      ]);
     });
 
     test('SongRef flags legacy numeric public IDs for deferred remap', () {

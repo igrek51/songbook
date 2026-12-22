@@ -11,7 +11,6 @@ import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/chord_audio.dart';
-import '../account/account_screens.dart';
 import '../admin/admin_service.dart';
 import '../catalog/library_controller.dart';
 import '../preview/lyrics_canvas.dart';
@@ -295,6 +294,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   int? _capo;
   DateTime? _driveModifiedTime;
   bool _showMobilePreview = false;
+  bool _showDesktopPreview = true;
   ChordsDisplayStyle? _previewStyleOverride;
   bool _initialized = false;
   bool _isDirty = false;
@@ -433,6 +433,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       FocusScope.of(context).unfocus();
     }
     setState(() => _showMobilePreview = next);
+  }
+
+  void _toggleDesktopPreview() {
+    setState(() => _showDesktopPreview = !_showDesktopPreview);
   }
 
   void _undo() => _editorSession.undo();
@@ -1354,6 +1358,21 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (isSplitDesktop)
+                      IconButton(
+                        key: const ValueKey<String>(
+                          'editor_hide_preview_pane_btn',
+                        ),
+                        tooltip: s.t('Hide preview', 'Ukryj podgląd'),
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: _toggleDesktopPreview,
+                      ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -1469,12 +1488,10 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
           ): _redo,
           const SingleActivator(LogicalKeyboardKey.keyY, control: true): _redo,
           const SingleActivator(LogicalKeyboardKey.keyY, meta: true): _redo,
-          if (!isSplitDesktop) ...{
-            const SingleActivator(LogicalKeyboardKey.keyP, control: true):
-                _toggleMobilePreview,
-            const SingleActivator(LogicalKeyboardKey.keyP, meta: true):
-                _toggleMobilePreview,
-          },
+          const SingleActivator(LogicalKeyboardKey.keyP, control: true):
+              isSplitDesktop ? _toggleDesktopPreview : _toggleMobilePreview,
+          const SingleActivator(LogicalKeyboardKey.keyP, meta: true):
+              isSplitDesktop ? _toggleDesktopPreview : _toggleMobilePreview,
         },
         child: Scaffold(
           appBar: AppBar(
@@ -1501,27 +1518,28 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                         : s.t('Edit Song', 'Edytuj piosenkę')),
             ),
             actions: [
-              if (!isSplitDesktop)
-                IconButton(
-                  tooltip: _showMobilePreview
-                      ? s.t('Back to editor', 'Powrót do edytora')
-                      : s.t('Live preview', 'Podgląd na żywo'),
-                  icon: Icon(
-                    _showMobilePreview
-                        ? Icons.edit_outlined
-                        : Icons.visibility_outlined,
-                  ),
-                  onPressed: _toggleMobilePreview,
+              IconButton(
+                key: const ValueKey<String>('editor_toggle_preview_btn'),
+                tooltip: isSplitDesktop
+                    ? (_showDesktopPreview
+                          ? s.t('Hide preview', 'Ukryj podgląd')
+                          : s.t('Show preview', 'Pokaż podgląd'))
+                    : (_showMobilePreview
+                          ? s.t('Back to editor', 'Powrót do edytora')
+                          : s.t('Live preview', 'Podgląd na żywo')),
+                icon: Icon(
+                  isSplitDesktop
+                      ? (_showDesktopPreview
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined)
+                      : (_showMobilePreview
+                            ? Icons.edit_outlined
+                            : Icons.visibility_outlined),
                 ),
-              if (_editingSong != null && !widget.isDriveLiveEdit)
-                IconButton(
-                  tooltip: s.t('Propose to catalog', 'Zaproponuj do katalogu'),
-                  icon: const Icon(Icons.publish_outlined),
-                  onPressed: () {
-                    final draft = _buildCurrentDraftSong();
-                    unawaited(showProposeSongDialog(context, ref, draft));
-                  },
-                ),
+                onPressed: isSplitDesktop
+                    ? _toggleDesktopPreview
+                    : _toggleMobilePreview,
+              ),
               if (_editingSong != null && !widget.isDriveLiveEdit)
                 IconButton(
                   tooltip: s.t('Version history', 'Historia wersji'),
@@ -1573,13 +1591,15 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
             ],
           ),
           body: isSplitDesktop
-              ? Row(
-                  children: [
-                    Expanded(flex: 5, child: editorPane),
-                    const VerticalDivider(width: 1, thickness: 1),
-                    Expanded(flex: 4, child: previewPane),
-                  ],
-                )
+              ? (_showDesktopPreview
+                    ? Row(
+                        children: [
+                          Expanded(flex: 5, child: editorPane),
+                          const VerticalDivider(width: 1, thickness: 1),
+                          Expanded(flex: 4, child: previewPane),
+                        ],
+                      )
+                    : editorPane)
               : (_showMobilePreview ? previewPane : editorPane),
         ),
       ),

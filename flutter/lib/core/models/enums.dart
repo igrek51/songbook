@@ -194,14 +194,14 @@ enum HomeScreenPreference {
 }
 
 enum PreviewTopBarAction {
-  chordDiagrams('chord_diagrams'),
-  managePlaylists('manage_playlists'),
   transpose('transpose'),
   autoscroll('autoscroll'),
+  chordDiagrams('chord_diagrams'),
+  managePlaylists('manage_playlists'),
   cast('cast'),
-  randomSong('random_song'),
+  fullscreen('fullscreen'),
   quickSettings('quick_settings'),
-  fullscreen('fullscreen');
+  randomSong('random_song');
 
   const PreviewTopBarAction(this.id);
   final String id;
@@ -212,9 +212,9 @@ enum PreviewTopBarAction {
     PreviewTopBarAction.chordDiagrams,
     PreviewTopBarAction.managePlaylists,
     PreviewTopBarAction.cast,
-    PreviewTopBarAction.randomSong,
     PreviewTopBarAction.fullscreen,
     PreviewTopBarAction.quickSettings,
+    PreviewTopBarAction.randomSong,
   ];
 
   static PreviewTopBarAction? fromId(String? id) {

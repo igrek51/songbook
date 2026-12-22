@@ -185,7 +185,9 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
       ),
       GoRoute(
         path: AppRoutes.chordDiagrams,
-        builder: (context, state) => const ChordDiagramsScreen(),
+        builder: (context, state) => ChordDiagramsScreen(
+          initialTab: state.uri.queryParameters['tab'] == 'detector' ? 1 : 0,
+        ),
       ),
       GoRoute(
         path: AppRoutes.tuner,

@@ -30,6 +30,7 @@ Future<void> showSongChordsSheet(
   required List<String> uniqueChords,
   String? initialChord,
   ChordsInstrument? initialInstrument,
+  bool showDetectorLink = true,
 }) async {
   unawaited(
     ref
@@ -45,6 +46,7 @@ Future<void> showSongChordsSheet(
         uniqueChords: uniqueChords,
         initialChord: initialChord,
         initialInstrument: initialInstrument,
+        showDetectorLink: showDetectorLink,
       );
     },
   );
@@ -55,11 +57,13 @@ class _SongChordsSheetBody extends ConsumerStatefulWidget {
     required this.uniqueChords,
     this.initialChord,
     this.initialInstrument,
+    this.showDetectorLink = true,
   });
 
   final List<String> uniqueChords;
   final String? initialChord;
   final ChordsInstrument? initialInstrument;
+  final bool showDetectorLink;
 
   @override
   ConsumerState<_SongChordsSheetBody> createState() =>
@@ -309,9 +313,50 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                   Expanded(
                     child: Text(
                       s.drawerChordDiagrams,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
+                  if (widget.showDetectorLink)
+                    Tooltip(
+                      message: s.t(
+                        'Open Chord Detector',
+                        'Otwórz wykrywacz chwytów',
+                      ),
+                      child: TextButton.icon(
+                        key: const ValueKey<String>(
+                          'song_chords_open_detector_btn',
+                        ),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        icon: const Icon(Icons.touch_app_outlined, size: 18),
+                        label: Text(s.t('Detector', 'Wykrywacz')),
+                        onPressed: () {
+                          final router = GoRouter.maybeOf(context);
+                          final navigator = Navigator.of(context);
+                          navigator.pop();
+                          if (router != null) {
+                            unawaited(
+                              router.push(
+                                '${AppRoutes.chordDiagrams}?tab=detector',
+                              ),
+                            );
+                          } else {
+                            unawaited(
+                              navigator.push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      const ChordDiagramsScreen(initialTab: 1),
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ),
                   if (activeInstrument != ChordsInstrument.piano)
                     IconButton(
                       tooltip:
@@ -505,7 +550,9 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
 /// 1. Browse all chords by instrument, root note, and variant suffix
 /// 2. Interactive fretboard Chord Detector
 class ChordDiagramsScreen extends ConsumerStatefulWidget {
-  const ChordDiagramsScreen({super.key});
+  const ChordDiagramsScreen({super.key, this.initialTab = 0});
+
+  final int initialTab;
 
   @override
   ConsumerState<ChordDiagramsScreen> createState() =>
@@ -520,8 +567,11 @@ class _ChordDiagramsScreenState extends ConsumerState<ChordDiagramsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this)
-      ..addListener(_handleTabChange);
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 1),
+    )..addListener(_handleTabChange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(
@@ -1142,6 +1192,7 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
                           ],
                           initialChord: m.displayName,
                           initialInstrument: _instrument,
+                          showDetectorLink: false,
                         ),
                       ),
                     ),

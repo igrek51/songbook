@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -35,6 +36,7 @@ enum EditorValidationKind {
   unexpectedCloseBracket,
   missingCloseBracket,
   unknownChord,
+  chordsAboveLyrics,
   formattingCleanup,
 }
 
@@ -183,6 +185,16 @@ class LyricsEditorUtils {
     }
 
     if (text.trim().isNotEmpty) {
+      final chordsAbove = transformer.detectChordsAboveLyrics(text);
+      if (chordsAbove.isChordsAbove) {
+        return EditorValidationIssue(
+          kind: EditorValidationKind.chordsAboveLyrics,
+          lineNumber: chordsAbove.firstLineNumber,
+          charOffset: chordsAbove.firstCharOffset,
+          canAutoFix: true,
+        );
+      }
+
       final reformatted = transformer.reformatAndTrim(text);
       if (text != reformatted) {
         final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
@@ -234,6 +246,10 @@ class LyricsEditorUtils {
       EditorValidationKind.unknownChord => s.t(
         'Line $line: Unrecognized chord "$token" (${chordsNotationLabel(notation, s)}).',
         'Linia $line: Nierozpoznany chwyt "$token" (${chordsNotationLabel(notation, s)}).',
+      ),
+      EditorValidationKind.chordsAboveLyrics => s.t(
+        'Chords appear to be on separate lines above the lyrics. Use inline [chords] instead.',
+        'Chwyty wyglądają na umieszczone w osobnych liniach nad tekstem. Umieść je w tekście jako [chwyty].',
       ),
       EditorValidationKind.formattingCleanup => s.t(
         'Line $line: Formatting can be cleaned up.',
@@ -471,6 +487,16 @@ class LyricsEditorSession {
     );
   }
 
+  void deleteSelectionOrLine() {
+    final current = currentBuffer();
+    final next = transformer().deleteSelectionOrLine(current);
+    if (next.text == current.text) {
+      focusNode.requestFocus();
+      return;
+    }
+    applyBuffer(next, restoreFocus: true);
+  }
+
   Future<void> copySelection(BuildContext context) async {
     final current = currentBuffer();
     final len = current.text.length;
@@ -639,7 +665,17 @@ class LyricsEditorSession {
 
     final before = textController.text;
     final t = transformer();
-    final cleaned = t.reformatAndTrim(t.reformatAndTrim(before));
+    final String cleaned;
+    if (issue.kind == EditorValidationKind.chordsAboveLyrics) {
+      final detection = t.detectChordsAboveLyrics(before);
+      final moved =
+          detection.hasBracketedPairs && !detection.hasUnmarkedPairs
+          ? t.moveChordsAboveToInline(before)
+          : t.detectAndMoveChordsAboveToInline(before);
+      cleaned = t.reformatAndTrim(t.reformatAndTrim(moved));
+    } else {
+      cleaned = t.reformatAndTrim(t.reformatAndTrim(before));
+    }
     if (cleaned != before) {
       applyTextTransform((_) => cleaned);
     }
@@ -1077,223 +1113,215 @@ class SongLyricsToolbar extends StatelessWidget {
         children: [
           Material(
             color: colorScheme.surfaceContainerLow,
-            child: Stack(
-              children: [
-                SingleChildScrollView(
-                  key: const ValueKey<String>('editor_toolbar_scroll'),
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(8, 4, 24, 4),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        key: const ValueKey<String>('editor_undo_btn'),
-                        tooltip: s.t('Undo', 'Cofnij'),
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.undo, size: 20),
-                        onPressed: enabled && session.canUndo
-                            ? session.undo
-                            : null,
-                      ),
-                      IconButton(
-                        key: const ValueKey<String>('editor_redo_btn'),
-                        tooltip: s.t('Redo', 'Ponów'),
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.redo, size: 20),
-                        onPressed: enabled && session.canRedo
-                            ? session.redo
-                            : null,
-                      ),
-                      const SizedBox(width: 4),
-                      ActionChip(
-                        key: const ValueKey<String>('editor_tools_btn'),
-                        avatar: const Icon(Icons.handyman_outlined, size: 16),
-                        visualDensity: VisualDensity.compact,
-                        label: Text(s.t('Tools', 'Narzędzia')),
-                        onPressed: enabled
-                            ? () => unawaited(
-                                session.showChordToolsSheet(context),
-                              )
-                            : null,
-                      ),
-                      const SizedBox(width: 6),
-                      ActionChip(
-                        key: const ValueKey<String>('editor_reformat_btn'),
-                        avatar: const Icon(
-                          Icons.cleaning_services_outlined,
-                          size: 16,
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: s.t(
-                          'Reformat & trim',
-                          'Przeformatuj i wyczyść',
-                        ),
-                        label: Text(s.t('Reformat', 'Przeformatuj')),
-                        onPressed: enabled ? session.reformat : null,
-                      ),
-                      const SizedBox(width: 6),
-                      ActionChip(
-                        key: const ValueKey<String>('editor_detect_inline_btn'),
-                        avatar: const Icon(Icons.auto_fix_high, size: 16),
-                        visualDensity: VisualDensity.compact,
-                        label: Text(s.t('Detect & Inline', 'Wykryj i wstaw')),
-                        onPressed: enabled
-                            ? () => session.applyTextTransform(
-                                session.transformer().detectAndMoveChordsAboveToInline,
-                              )
-                            : null,
-                      ),
-                      if (onOpenAiHelper != null) ...[
-                        const SizedBox(width: 6),
-                        ActionChip(
-                          key: const ValueKey<String>('editor_ai_helper_btn'),
-                          avatar: const Icon(Icons.auto_awesome, size: 16),
-                          visualDensity: VisualDensity.compact,
-                          label: Text(s.t('AI Helper', 'Asystent AI')),
-                          onPressed: enabled
-                              ? () => unawaited(onOpenAiHelper!())
-                              : null,
-                        ),
-                      ],
-                      const SizedBox(width: 6),
-                      ActionChip(
-                        key: const ValueKey<String>('editor_add_tab_btn'),
-                        avatar: const Icon(Icons.table_rows_outlined, size: 16),
-                        visualDensity: VisualDensity.compact,
-                        label: Text(s.t('+ Tab', '+ Tab')),
-                        onPressed: enabled ? session.insertTabSection : null,
-                      ),
-                      const SizedBox(width: 6),
-                      ActionChip(
-                        key: const ValueKey<String>('editor_wrap_brackets_btn'),
-                        label: const Text('[ ]'),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: s.t(
-                          'Wrap selection or insert chord brackets',
-                          'Owiń zaznaczenie lub wstaw nawiasy chwytu',
-                        ),
-                        onPressed: enabled ? session.wrapChord : null,
-                      ),
-                      const SizedBox(width: 6),
-                      ActionChip(
-                        key: const ValueKey<String>('editor_open_bracket_btn'),
-                        label: const Text('['),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: s.t(
-                          'Insert opening or closing chord bracket',
-                          'Wstaw otwierający lub zamykający nawias chwytu',
-                        ),
-                        onPressed: enabled ? session.addChordSplitter : null,
-                      ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        key: const ValueKey<String>('editor_cursor_left_btn'),
-                        tooltip: s.t('Cursor left', 'Kursor w lewo'),
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.chevron_left, size: 20),
-                        onPressed: enabled
-                            ? () => session.moveCursor(-1)
-                            : null,
-                      ),
-                      IconButton(
-                        key: const ValueKey<String>('editor_cursor_right_btn'),
-                        tooltip: s.t('Cursor right', 'Kursor w prawo'),
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.chevron_right, size: 20),
-                        onPressed: enabled ? () => session.moveCursor(1) : null,
-                      ),
-                      const SizedBox(width: 4),
-                      ActionChip(
-                        key: const ValueKey<String>('editor_select_line_btn'),
-                        avatar: const Icon(Icons.select_all, size: 16),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: s.t(
-                          'Select current line or expand selection to full lines',
-                          'Zaznacz bieżącą linię lub rozszerz na pełne linie',
-                        ),
-                        label: Text(s.t('Select Line', 'Zaznacz linię')),
-                        onPressed: enabled ? session.selectLine : null,
-                      ),
-                      const SizedBox(width: 6),
-                      ActionChip(
-                        key: const ValueKey<String>('editor_duplicate_btn'),
-                        avatar: const Icon(
-                          Icons.control_point_duplicate,
-                          size: 16,
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: s.t(
-                          'Repeat selected lines or current line below',
-                          'Powiel zaznaczone linie lub bieżącą linię poniżej',
-                        ),
-                        label: Text(s.t('Duplicate', 'Duplikuj')),
-                        onPressed: enabled ? session.duplicate : null,
-                      ),
-                      const SizedBox(width: 6),
-                      ActionChip(
-                        key: const ValueKey<String>('editor_copy_btn'),
-                        avatar: const Icon(Icons.content_copy, size: 16),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: s.t(
-                          'Copy selection to clipboard',
-                          'Kopiuj zaznaczenie do schowka',
-                        ),
-                        label: Text(s.t('Copy', 'Kopiuj')),
-                        onPressed: enabled
-                            ? () => unawaited(session.copySelection(context))
-                            : null,
-                      ),
-                      const SizedBox(width: 6),
-                      ActionChip(
-                        key: const ValueKey<String>('editor_paste_btn'),
-                        avatar: const Icon(Icons.content_paste, size: 16),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: s.t(
-                          'Paste from clipboard',
-                          'Wklej ze schowka',
-                        ),
-                        label: Text(s.t('Paste', 'Wklej')),
-                        onPressed: enabled
-                            ? () =>
-                                  unawaited(session.pasteFromClipboard(context))
-                            : null,
-                      ),
-                    ],
+            child: _DesktopHorizontalScrollStrip(
+              scrollKey: const ValueKey<String>('editor_toolbar_scroll'),
+              leftButtonKey: const ValueKey<String>(
+                'editor_toolbar_scroll_left_btn',
+              ),
+              rightButtonKey: const ValueKey<String>(
+                'editor_toolbar_scroll_right_btn',
+              ),
+              backgroundColor: colorScheme.surfaceContainerLow,
+              padding: const EdgeInsets.fromLTRB(8, 4, 24, 4),
+              desktopPadding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 4,
+              ),
+              leftTooltip: s.t('Scroll toolbar left', 'Przewiń pasek w lewo'),
+              rightTooltip: s.t(
+                'Scroll toolbar right',
+                'Przewiń pasek w prawo',
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey<String>('editor_undo_btn'),
+                    tooltip: s.t('Undo', 'Cofnij'),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.undo, size: 20),
+                    onPressed: enabled && session.canUndo ? session.undo : null,
                   ),
-                ),
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  bottom: 0,
-                  width: 24,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                          colors: [
-                            colorScheme.surfaceContainerLow.withValues(
-                              alpha: 0,
-                            ),
-                            colorScheme.surfaceContainerLow,
-                          ],
-                        ),
-                      ),
+                  IconButton(
+                    key: const ValueKey<String>('editor_redo_btn'),
+                    tooltip: s.t('Redo', 'Ponów'),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.redo, size: 20),
+                    onPressed: enabled && session.canRedo ? session.redo : null,
+                  ),
+                  const SizedBox(width: 4),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_tools_btn'),
+                    avatar: const Icon(Icons.handyman_outlined, size: 16),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(s.t('Tools', 'Narzędzia')),
+                    onPressed: enabled
+                        ? () => unawaited(session.showChordToolsSheet(context))
+                        : null,
+                  ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_reformat_btn'),
+                    avatar: const Icon(
+                      Icons.cleaning_services_outlined,
+                      size: 16,
                     ),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: s.t('Reformat & trim', 'Przeformatuj i wyczyść'),
+                    label: Text(s.t('Reformat', 'Przeformatuj')),
+                    onPressed: enabled ? session.reformat : null,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_detect_inline_btn'),
+                    avatar: const Icon(Icons.auto_fix_high, size: 16),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(s.t('Detect & Inline', 'Wykryj i wstaw')),
+                    onPressed: enabled
+                        ? () => session.applyTextTransform(
+                            session.transformer().detectAndMoveChordsAboveToInline,
+                          )
+                        : null,
+                  ),
+                  if (onOpenAiHelper != null) ...[
+                    const SizedBox(width: 6),
+                    ActionChip(
+                      key: const ValueKey<String>('editor_ai_helper_btn'),
+                      avatar: const Icon(Icons.auto_awesome, size: 16),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(s.t('AI Helper', 'Asystent AI')),
+                      onPressed: enabled
+                          ? () => unawaited(onOpenAiHelper!())
+                          : null,
+                    ),
+                  ],
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_add_tab_btn'),
+                    avatar: const Icon(Icons.table_rows_outlined, size: 16),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(s.t('+ Tab', '+ Tab')),
+                    onPressed: enabled ? session.insertTabSection : null,
+                  ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_wrap_brackets_btn'),
+                    label: const Text('[ ]'),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: s.t(
+                      'Wrap selection or insert chord brackets',
+                      'Owiń zaznaczenie lub wstaw nawiasy chwytu',
+                    ),
+                    onPressed: enabled ? session.wrapChord : null,
+                  ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_open_bracket_btn'),
+                    label: const Text('['),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: s.t(
+                      'Insert opening or closing chord bracket',
+                      'Wstaw otwierający lub zamykający nawias chwytu',
+                    ),
+                    onPressed: enabled ? session.addChordSplitter : null,
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: const ValueKey<String>('editor_cursor_left_btn'),
+                    tooltip: s.t('Cursor left', 'Kursor w lewo'),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.chevron_left, size: 20),
+                    onPressed: enabled ? () => session.moveCursor(-1) : null,
+                  ),
+                  IconButton(
+                    key: const ValueKey<String>('editor_cursor_right_btn'),
+                    tooltip: s.t('Cursor right', 'Kursor w prawo'),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.chevron_right, size: 20),
+                    onPressed: enabled ? () => session.moveCursor(1) : null,
+                  ),
+                  const SizedBox(width: 4),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_select_line_btn'),
+                    avatar: const Icon(Icons.select_all, size: 16),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: s.t(
+                      'Select current line or expand selection to full lines',
+                      'Zaznacz bieżącą linię lub rozszerz na pełne linie',
+                    ),
+                    label: Text(s.t('Select Line', 'Zaznacz linię')),
+                    onPressed: enabled ? session.selectLine : null,
+                  ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_duplicate_btn'),
+                    avatar: const Icon(Icons.control_point_duplicate, size: 16),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: s.t(
+                      'Repeat selected lines or current line below',
+                      'Powiel zaznaczone linie lub bieżącą linię poniżej',
+                    ),
+                    label: Text(s.t('Duplicate', 'Duplikuj')),
+                    onPressed: enabled ? session.duplicate : null,
+                  ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_copy_btn'),
+                    avatar: const Icon(Icons.content_copy, size: 16),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: s.t(
+                      'Copy selection to clipboard',
+                      'Kopiuj zaznaczenie do schowka',
+                    ),
+                    label: Text(s.t('Copy', 'Kopiuj')),
+                    onPressed: enabled
+                        ? () => unawaited(session.copySelection(context))
+                        : null,
+                  ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_paste_btn'),
+                    avatar: const Icon(Icons.content_paste, size: 16),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: s.t('Paste from clipboard', 'Wklej ze schowka'),
+                    label: Text(s.t('Paste', 'Wklej')),
+                    onPressed: enabled
+                        ? () => unawaited(session.pasteFromClipboard(context))
+                        : null,
+                  ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_delete_btn'),
+                    avatar: const Icon(Icons.delete_outline, size: 16),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: s.t(
+                      'Delete selection or current line',
+                      'Usuń zaznaczenie lub bieżącą linię',
+                    ),
+                    label: Text(s.t('Delete', 'Usuń')),
+                    onPressed: enabled ? session.deleteSelectionOrLine : null,
+                  ),
+                ],
+              ),
             ),
           ),
           if (detectedChords.isNotEmpty) ...[
             const Divider(height: 1),
             Material(
               color: colorScheme.surfaceContainerLowest,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+              child: _DesktopHorizontalScrollStrip(
+                backgroundColor: colorScheme.surfaceContainerLowest,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 3,
+                ),
+                desktopPadding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 3,
+                ),
+                leftTooltip: s.t('Scroll chords left', 'Przewiń chwyty w lewo'),
+                rightTooltip: s.t(
+                  'Scroll chords right',
+                  'Przewiń chwyty w prawo',
                 ),
                 child: Row(
                   children: [
@@ -1336,6 +1364,243 @@ class SongLyricsToolbar extends StatelessWidget {
           if (showValidationBanner)
             SongLyricsValidationBanner(session: session, enabled: enabled),
         ],
+      ),
+    );
+  }
+}
+
+/// Horizontally scrollable strip that renders flanking left/right scroll arrow
+/// buttons (and vertical-wheel-to-horizontal scrolling) on desktop platforms
+/// when the content overflows horizontally, while staying touch-only on mobile.
+class _DesktopHorizontalScrollStrip extends StatefulWidget {
+  const _DesktopHorizontalScrollStrip({
+    this.scrollKey,
+    this.leftButtonKey,
+    this.rightButtonKey,
+    required this.backgroundColor,
+    required this.padding,
+    required this.desktopPadding,
+    required this.leftTooltip,
+    required this.rightTooltip,
+    required this.child,
+  });
+
+  final Key? scrollKey;
+  final Key? leftButtonKey;
+  final Key? rightButtonKey;
+  final Color backgroundColor;
+  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry desktopPadding;
+  final String leftTooltip;
+  final String rightTooltip;
+  final Widget child;
+
+  @override
+  State<_DesktopHorizontalScrollStrip> createState() =>
+      _DesktopHorizontalScrollStripState();
+}
+
+class _DesktopHorizontalScrollStripState
+    extends State<_DesktopHorizontalScrollStrip> {
+  static const double _arrowButtonWidth = 34;
+
+  final ScrollController _controller = ScrollController();
+  bool _hasOverflow = false;
+  bool _canScrollLeft = false;
+  bool _canScrollRight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_syncMetrics);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncMetrics());
+  }
+
+  @override
+  void didUpdateWidget(covariant _DesktopHorizontalScrollStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncMetrics());
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_syncMetrics);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  bool _isDesktopPlatform(BuildContext context) {
+    final platform = Theme.of(context).platform;
+    return platform == TargetPlatform.linux ||
+        platform == TargetPlatform.macOS ||
+        platform == TargetPlatform.windows;
+  }
+
+  void _syncMetrics() {
+    if (!mounted || !_controller.hasClients) return;
+    final pos = _controller.position;
+    final maxExtent = pos.maxScrollExtent;
+    final offset = pos.pixels;
+    final neededOverflow = _hasOverflow ? (2 * _arrowButtonWidth + 1.0) : 0.5;
+    final nextHasOverflow = maxExtent > neededOverflow;
+    final nextCanLeft = nextHasOverflow && offset > 1.0;
+    final nextCanRight = nextHasOverflow && offset < maxExtent - 1.0;
+    if (nextHasOverflow != _hasOverflow ||
+        nextCanLeft != _canScrollLeft ||
+        nextCanRight != _canScrollRight) {
+      setState(() {
+        _hasOverflow = nextHasOverflow;
+        _canScrollLeft = nextCanLeft;
+        _canScrollRight = nextCanRight;
+      });
+    }
+  }
+
+  void _scrollBy(int direction) {
+    if (!_controller.hasClients) return;
+    final pos = _controller.position;
+    final step = (pos.viewportDimension * 0.65).clamp(140.0, 260.0);
+    final target = (pos.pixels + direction * step).clamp(
+      0.0,
+      pos.maxScrollExtent,
+    );
+    unawaited(
+      _controller.animateTo(
+        target,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDesktop = _isDesktopPlatform(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final showArrows = isDesktop && _hasOverflow;
+
+    final scrollView = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _syncMetrics());
+        return false;
+      },
+      child: SingleChildScrollView(
+        key: widget.scrollKey,
+        controller: _controller,
+        scrollDirection: Axis.horizontal,
+        padding: showArrows ? widget.desktopPadding : widget.padding,
+        child: widget.child,
+      ),
+    );
+
+    if (!isDesktop) {
+      return Stack(
+        children: [
+          scrollView,
+          Positioned(
+            top: 0,
+            right: 0,
+            bottom: 0,
+            width: 24,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      widget.backgroundColor.withValues(alpha: 0),
+                      widget.backgroundColor,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Listener(
+      onPointerSignal: (event) {
+        if (event is! PointerScrollEvent) return;
+        if (event.scrollDelta.dx != 0 || event.scrollDelta.dy == 0) return;
+        if (!_controller.hasClients ||
+            _controller.position.maxScrollExtent <= 0) {
+          return;
+        }
+        final target = (_controller.offset + event.scrollDelta.dy).clamp(
+          0.0,
+          _controller.position.maxScrollExtent,
+        );
+        if (target != _controller.offset) {
+          _controller.jumpTo(target);
+        }
+      },
+      child: Row(
+        children: [
+          if (showArrows)
+            _ToolbarScrollArrowButton(
+              key: widget.leftButtonKey,
+              icon: Icons.chevron_left,
+              tooltip: widget.leftTooltip,
+              dividerColor: colorScheme.outlineVariant,
+              dividerOnRight: true,
+              onPressed: _canScrollLeft ? () => _scrollBy(-1) : null,
+            ),
+          Expanded(child: scrollView),
+          if (showArrows)
+            _ToolbarScrollArrowButton(
+              key: widget.rightButtonKey,
+              icon: Icons.chevron_right,
+              tooltip: widget.rightTooltip,
+              dividerColor: colorScheme.outlineVariant,
+              dividerOnRight: false,
+              onPressed: _canScrollRight ? () => _scrollBy(1) : null,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ToolbarScrollArrowButton extends StatelessWidget {
+  const _ToolbarScrollArrowButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.dividerColor,
+    required this.dividerOnRight,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final Color dividerColor;
+  final bool dividerOnRight;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: _DesktopHorizontalScrollStripState._arrowButtonWidth,
+      decoration: BoxDecoration(
+        border: Border(
+          left: dividerOnRight
+              ? BorderSide.none
+              : BorderSide(color: dividerColor.withValues(alpha: 0.6)),
+          right: dividerOnRight
+              ? BorderSide(color: dividerColor.withValues(alpha: 0.6))
+              : BorderSide.none,
+        ),
+      ),
+      child: IconButton(
+        tooltip: tooltip,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
+        visualDensity: VisualDensity.compact,
+        icon: Icon(icon, size: 20),
+        onPressed: onPressed,
       ),
     );
   }

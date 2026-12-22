@@ -1876,6 +1876,91 @@ void main() {
       expect(await userStore.getCustomSongs(), isEmpty);
     },
   );
+
+  testWidgets(
+    'Chord Diagrams panel opened from Song Preview links directly to Chord Diagrams Detector tab',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '${AppRoutes.song}/public/uuid-wish',
+      );
+
+      await tester.tap(find.byTooltip('Chord diagrams'));
+      await tester.pumpAndSettle();
+
+      final detectorBtn = find.byKey(
+        const ValueKey<String>('song_chords_open_detector_btn'),
+      );
+      expect(detectorBtn, findsOneWidget);
+      await tester.tap(detectorBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TabBar), findsOneWidget);
+      expect(find.text('Detected chords'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Song Preview Manage playlists button stays white and shows toned badge with total playlist + Favorites count when > 0',
+    (tester) async {
+      // 1. Not in Favorites or any playlist -> badge hidden, white icon.
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '${AppRoutes.song}/public/uuid-wish',
+      );
+      final btnZero = tester.widget<IconButton>(
+        find.byKey(const ValueKey<String>('preview_playlists_action_btn')),
+      );
+      expect(btnZero.style?.foregroundColor?.resolve({}), Colors.white);
+      final badgeZero = tester.widget<Badge>(
+        find.byKey(const ValueKey<String>('preview_playlists_badge')),
+      );
+      expect(badgeZero.isLabelVisible, isFalse);
+
+      // Tear down first ProviderScope cleanly before pumping seeded app.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+
+      // 2. In Favorites + 2 playlists -> icon stays white (not yellow) and toned badge shows "3".
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '${AppRoutes.song}/public/uuid-wish',
+        seedUserData: (userStore) async {
+          const ref = SongRef(songId: 'uuid-wish', isCustom: false);
+          await userStore.setFavourite(ref, isFavourite: true);
+          await userStore.upsertPlaylist(
+            Playlist(id: 'pl-1', name: 'Campfire', songs: const [ref]),
+          );
+          await userStore.upsertPlaylist(
+            Playlist(id: 'pl-2', name: 'Acoustic', songs: const [ref]),
+          );
+          await userStore.upsertPlaylist(
+            Playlist(id: 'pl-3', name: 'Other', songs: const []),
+          );
+        },
+      );
+
+      final btnThree = tester.widget<IconButton>(
+        find.byKey(const ValueKey<String>('preview_playlists_action_btn')),
+      );
+      expect(btnThree.style?.foregroundColor?.resolve({}), Colors.white);
+      expect(
+        btnThree.style?.foregroundColor?.resolve({}),
+        isNot(const Color(0xFFFFD54F)),
+      );
+      final badgeThree = tester.widget<Badge>(
+        find.byKey(const ValueKey<String>('preview_playlists_badge')),
+      );
+      expect(badgeThree.isLabelVisible, isTrue);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('preview_playlists_badge')),
+          matching: find.text('3'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 class _StubCastController extends CastController {

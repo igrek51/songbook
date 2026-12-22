@@ -8,6 +8,50 @@ import '../render/chords_renderer.dart';
 import '../transpose/chords_transposer.dart';
 import 'chords_marker.dart';
 
+/// Result of heuristic detection for chords placed on separate lines above
+/// lyrics instead of inline in `[chord]` brackets.
+class ChordsAboveDetection {
+  const ChordsAboveDetection({
+    required this.isChordsAbove,
+    required this.firstLineNumber,
+    required this.firstCharOffset,
+    required this.chordAbovePairs,
+    required this.inlineChordLines,
+    required this.plainLyricLines,
+    required this.hasUnmarkedPairs,
+    required this.hasBracketedPairs,
+  });
+
+  static const ChordsAboveDetection none = ChordsAboveDetection(
+    isChordsAbove: false,
+    firstLineNumber: 1,
+    firstCharOffset: 0,
+    chordAbovePairs: 0,
+    inlineChordLines: 0,
+    plainLyricLines: 0,
+    hasUnmarkedPairs: false,
+    hasBracketedPairs: false,
+  );
+
+  final bool isChordsAbove;
+  final int firstLineNumber;
+  final int firstCharOffset;
+  final int chordAbovePairs;
+  final int inlineChordLines;
+  final int plainLyricLines;
+  final bool hasUnmarkedPairs;
+  final bool hasBracketedPairs;
+}
+
+enum _LineChordKind {
+  emptyOrTab,
+  inlineChord,
+  bracketedChordOnly,
+  unmarkedChordOnly,
+  plainLyric,
+  otherNonLyric,
+}
+
 /// Immutable snapshot of editor text and selection range.
 class EditorBufferState {
   const EditorBufferState({
@@ -109,6 +153,12 @@ class ChordsEditorTransformer {
   );
   static final RegExp _tabEndRegex = RegExp(
     r'^\s*\{(?:/section|end_of_tab|eot)\}\s*$',
+    caseSensitive: false,
+  );
+  static final RegExp _spacedBracketGroupsRegex = RegExp(r'\]\s+\[');
+  static final RegExp _unicodeWordRegex = RegExp(r'\p{L}+', unicode: true);
+  static final RegExp _repeatCueRegex = RegExp(
+    r'^\s*[\(\[]?\s*(?:x\s*\d+|\d+\s*x|bis)\s*[\)\]]?\s*$',
     caseSensitive: false,
   );
 
@@ -451,6 +501,209 @@ class ChordsEditorTransformer {
       selectionStart: end,
       selectionEnd: end + copied.length,
     );
+  }
+
+  // Helper: Delete selected text, or the current line when selection is collapsed.
+  EditorBufferState deleteSelectionOrLine(EditorBufferState state) {
+    final text = state.text;
+    if (text.isEmpty) return state;
+    final (selStart, selEnd) = _normalizedSelection(state);
+
+    if (selStart != selEnd) {
+      final result = text.substring(0, selStart) + text.substring(selEnd);
+      return EditorBufferState(
+        text: result,
+        selectionStart: selStart,
+        selectionEnd: selStart,
+      );
+    }
+
+    var (start, end) = _findLineRange(text, selStart);
+    if (end == text.length && start > 0 && text[start - 1] == '\n') {
+      start -= 1;
+    }
+    final result = text.substring(0, start) + text.substring(end);
+    final cursor = start.clamp(0, result.length);
+    return EditorBufferState(
+      text: result,
+      selectionStart: cursor,
+      selectionEnd: cursor,
+    );
+  }
+
+  /// Detects when chords appear to be placed on separate lines above lyrics
+  /// (either bracketed like `[G]   [Em]\nEvery breath` or unmarked like
+  /// `G   Em\nEvery breath`) instead of inline in `[brackets]`, with guards to
+  /// avoid false positives on intros, instrumental sections, and cues.
+  ChordsAboveDetection detectChordsAboveLyrics(String text) {
+    if (text.trim().isEmpty) return ChordsAboveDetection.none;
+    final lines = text.split('\n');
+    if (lines.length < 2) return ChordsAboveDetection.none;
+
+    final parser = ChordParser(chordsNotation);
+    final kinds = List<_LineChordKind>.filled(
+      lines.length,
+      _LineChordKind.emptyOrTab,
+    );
+    final spacedBrackets = List<bool>.filled(lines.length, false);
+    final offsets = List<int>.filled(lines.length, 0);
+
+    var inTab = false;
+    var runningOffset = 0;
+    var inlineChordLines = 0;
+    var plainLyricLines = 0;
+
+    for (var i = 0; i < lines.length; i++) {
+      offsets[i] = runningOffset;
+      final line = lines[i];
+      runningOffset += line.length + 1;
+
+      if (_tabStartRegex.hasMatch(line)) {
+        inTab = true;
+        continue;
+      }
+      if (_tabEndRegex.hasMatch(line)) {
+        inTab = false;
+        continue;
+      }
+      if (inTab || line.trim().isEmpty) {
+        continue;
+      }
+
+      if (line.contains('[') && line.contains(']')) {
+        var hasValidChord = false;
+        var hasUnknown = false;
+        for (final match in _bracketGroupRegex.allMatches(line)) {
+          final group = match.group(1)!;
+          if (group.trim().isEmpty) continue;
+          final unknowns = <String>{};
+          final frags = parser.parseChordFragments(group, unknowns);
+          if (unknowns.isNotEmpty) {
+            hasUnknown = true;
+            break;
+          }
+          for (final frag in frags) {
+            if (frag.type == ChordFragmentType.singleChord ||
+                frag.type == ChordFragmentType.compoundChord) {
+              hasValidChord = true;
+              break;
+            }
+          }
+        }
+        final outside = line.replaceAll(_bracketGroupRegex, '').trim();
+        if (hasValidChord && !hasUnknown) {
+          if (outside.isNotEmpty) {
+            kinds[i] = _LineChordKind.inlineChord;
+            inlineChordLines++;
+          } else {
+            kinds[i] = _LineChordKind.bracketedChordOnly;
+            spacedBrackets[i] = _spacedBracketGroupsRegex.hasMatch(line);
+          }
+          continue;
+        }
+        kinds[i] = _LineChordKind.otherNonLyric;
+        continue;
+      }
+
+      if (!line.contains('[') && !line.contains(']')) {
+        final marker = ChordsMarker(parser);
+        final marked = marker.detectAndMarkChords(
+          line,
+          keepIndentation: false,
+        );
+        final outsideMarked = marked.replaceAll(_bracketGroupRegex, '').trim();
+        final chordCount = marker.allMarkedChords.length;
+        if (chordCount > 0 && outsideMarked.isEmpty) {
+          final leadingSpaces = line.length - line.trimLeft().length;
+          final singleToken = marker.allMarkedChords.first;
+          final unambiguous =
+              chordCount >= 2 ||
+              singleToken.length >= 2 ||
+              leadingSpaces >= 2;
+          if (unambiguous) {
+            kinds[i] = _LineChordKind.unmarkedChordOnly;
+            continue;
+          }
+        }
+
+        if (_isSubstantialPlainLyricLine(line)) {
+          kinds[i] = _LineChordKind.plainLyric;
+          plainLyricLines++;
+        } else {
+          kinds[i] = _LineChordKind.otherNonLyric;
+        }
+        continue;
+      }
+
+      kinds[i] = _LineChordKind.otherNonLyric;
+    }
+
+    var chordAbovePairs = 0;
+    var spacedBracketPairs = 0;
+    var hasUnmarkedPairs = false;
+    var hasBracketedPairs = false;
+    var firstLineNumber = 1;
+    var firstCharOffset = 0;
+
+    for (var i = 0; i + 1 < lines.length; i++) {
+      final curr = kinds[i];
+      final next = kinds[i + 1];
+      final isChordOnly =
+          curr == _LineChordKind.bracketedChordOnly ||
+          curr == _LineChordKind.unmarkedChordOnly;
+      if (isChordOnly && next == _LineChordKind.plainLyric) {
+        if (chordAbovePairs == 0) {
+          firstLineNumber = i + 1;
+          firstCharOffset = offsets[i];
+        }
+        chordAbovePairs++;
+        if (curr == _LineChordKind.unmarkedChordOnly) {
+          hasUnmarkedPairs = true;
+        } else {
+          hasBracketedPairs = true;
+          if (spacedBrackets[i]) {
+            spacedBracketPairs++;
+          }
+        }
+      }
+    }
+
+    final sufficientCoverage =
+        plainLyricLines > 0 && chordAbovePairs * 5 >= plainLyricLines * 2;
+    final pureChordsAbove =
+        inlineChordLines == 0 && chordAbovePairs >= 2 && sufficientCoverage;
+    final dominantChordsAbove =
+        chordAbovePairs >= 4 &&
+        chordAbovePairs > inlineChordLines * 2 &&
+        sufficientCoverage;
+    final spacedBracketChordsAbove =
+        spacedBracketPairs >= 2 && spacedBracketPairs >= inlineChordLines;
+
+    final isChordsAbove =
+        pureChordsAbove || dominantChordsAbove || spacedBracketChordsAbove;
+
+    return ChordsAboveDetection(
+      isChordsAbove: isChordsAbove,
+      firstLineNumber: firstLineNumber,
+      firstCharOffset: firstCharOffset,
+      chordAbovePairs: chordAbovePairs,
+      inlineChordLines: inlineChordLines,
+      plainLyricLines: plainLyricLines,
+      hasUnmarkedPairs: hasUnmarkedPairs,
+      hasBracketedPairs: hasBracketedPairs,
+    );
+  }
+
+  static bool _isSubstantialPlainLyricLine(String line) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty || _repeatCueRegex.hasMatch(trimmed)) return false;
+    final words = _unicodeWordRegex.allMatches(trimmed).toList();
+    if (words.isEmpty) return false;
+    var letters = 0;
+    for (final m in words) {
+      letters += m.end - m.start;
+    }
+    return (words.length >= 2 && letters >= 5) || letters >= 8;
   }
 
   /// Returns `true` if [text] contains at least one recognized chord inside

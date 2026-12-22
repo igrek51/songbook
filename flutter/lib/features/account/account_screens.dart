@@ -1986,6 +1986,7 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
   String? _error;
   String? _formatError;
   bool _hasChords = true;
+  ChordsAboveDetection _chordsAbove = ChordsAboveDetection.none;
   Set<String> _knownProposalHashes = const {};
   Future<void>? _proposalsLoadFuture;
 
@@ -2012,6 +2013,7 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
     );
     _formatError = transformer.quietValidate(s.content);
     _hasChords = transformer.hasValidChords(s.content);
+    _chordsAbove = transformer.detectChordsAboveLyrics(s.content);
     _proposalsLoadFuture = _loadKnownProposalHashes();
   }
 
@@ -2087,10 +2089,15 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
     if (!_hasChords) {
       return (
         reason: _ProposalBlockReason.noChords,
-        message: s.t(
-          'This song does not contain any chords yet. Add inline chords (e.g. [C], [Am], [G]) before submitting a proposal.',
-          'Ta piosenka nie zawiera jeszcze żadnych chwytów. Dodaj chwyty w tekście (np. [C], [Am], [G]) przed wysłaniem propozycji.',
-        ),
+        message: _chordsAbove.isChordsAbove
+            ? s.t(
+                'Chords appear to be on separate lines above the lyrics without [brackets]. Open the song in the editor and use Detect & Inline to place them inline before submitting.',
+                'Chwyty wyglądają na umieszczone nad tekstem bez nawiasów [ ]. Otwórz piosenkę w edytorze i użyj Wykryj i wstaw, aby umieścić je w tekście przed wysłaniem.',
+              )
+            : s.t(
+                'This song does not contain any chords yet. Add inline chords (e.g. [C], [Am], [G]) before submitting a proposal.',
+                'Ta piosenka nie zawiera jeszcze żadnych chwytów. Dodaj chwyty w tekście (np. [C], [Am], [G]) przed wysłaniem propozycji.',
+              ),
       );
     }
     if (original != null &&
@@ -2309,6 +2316,84 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
                             ],
                           ),
                         ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ] else if (_chordsAbove.isChordsAbove) ...[
+                Container(
+                  key: const ValueKey<String>('proposal_chords_above_warning'),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colorScheme.tertiaryContainer.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: colorScheme.tertiary.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            size: 18,
+                            color: colorScheme.tertiary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              s.t(
+                                'Chords appear to be on separate lines above the lyrics instead of inline in [brackets]. Consider moving them inline in the editor (Detect & Inline) before submitting.',
+                                'Chwyty wyglądają na umieszczone w osobnych liniach nad tekstem zamiast wewnątrz tekstu jako [chwyty]. Rozważ przeniesienie ich do tekstu w edytorze (Wykryj i wstaw) przed wysłaniem.',
+                              ),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          children: [
+                            if (widget.song.id.isNotEmpty)
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.of(context).pop();
+                                  unawaited(
+                                    context.push(
+                                      '${AppRoutes.editor}/${widget.song.id}',
+                                    ),
+                                  );
+                                },
+                                child: Text(
+                                  s.t('Open in Editor', 'Otwórz w edytorze'),
+                                ),
+                              ),
+                            TextButton(
+                              key: const ValueKey<String>(
+                                'proposal_warning_open_guide_btn',
+                              ),
+                              onPressed: () {
+                                Navigator.of(context).pop();
+                                unawaited(
+                                  context.push(AppRoutes.editorTutorial),
+                                );
+                              },
+                              child: Text(
+                                s.t(
+                                  'Open Chord Format Guide',
+                                  'Otwórz poradnik formatowania',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),

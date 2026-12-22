@@ -1689,12 +1689,16 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           )
         : null;
 
-    final isSavedInPlaylists =
-        !widget.isEphemeral &&
-        (library.isFavourite(item.ref) ||
-            library.playlists.any(
-              (pl) => pl.songs.any((s) => s.storageKey == item.ref.storageKey),
-            ));
+    final savedPlaylistCount = widget.isEphemeral
+        ? 0
+        : (library.isFavourite(item.ref) ? 1 : 0) +
+              library.playlists
+                  .where(
+                    (pl) => pl.songs.any(
+                      (s) => s.storageKey == item.ref.storageKey,
+                    ),
+                  )
+                  .length;
     final isAdmin = ref.watch(adminAuthProvider.select((a) => a.isSignedIn));
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -2259,8 +2263,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                                 child: _buildTopBarActionButton(
                                                   action,
                                                   item,
-                                                  isSavedInPlaylists,
+                                                  savedPlaylistCount,
                                                   cast.isInRoom,
+                                                  appBarBg,
                                                 ),
                                               ),
                                             ),
@@ -2283,8 +2288,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                               child: _buildTopBarActionButton(
                                                 action,
                                                 item,
-                                                isSavedInPlaylists,
+                                                savedPlaylistCount,
                                                 cast.isInRoom,
+                                                appBarBg,
                                               ),
                                             ),
                                         ],
@@ -2811,8 +2817,9 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   Widget _buildTopBarActionButton(
     PreviewTopBarAction action,
     SongListItem item,
-    bool isSavedInPlaylists,
+    int savedPlaylistCount,
     bool isCastActive,
+    Color appBarBg,
   ) {
     final s = AppStrings.of(context);
     final selectedBg = Colors.white.withValues(alpha: 0.22);
@@ -2836,6 +2843,28 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           child: Icon(
             isCastActive ? Icons.cast_connected : Icons.cast_outlined,
           ),
+        ),
+        onPressed: () => _triggerAction(action, item),
+      );
+    }
+
+    if (action == PreviewTopBarAction.managePlaylists) {
+      final tonedBadgeBg = Color.alphaBlend(
+        Colors.white.withValues(alpha: 0.24),
+        appBarBg,
+      );
+      return IconButton(
+        key: const ValueKey<String>('preview_playlists_action_btn'),
+        tooltip: previewActionLabel(action, s),
+        visualDensity: VisualDensity.compact,
+        style: IconButton.styleFrom(foregroundColor: Colors.white),
+        icon: Badge(
+          key: const ValueKey<String>('preview_playlists_badge'),
+          isLabelVisible: savedPlaylistCount > 0,
+          backgroundColor: tonedBadgeBg,
+          textColor: Colors.white,
+          label: Text('$savedPlaylistCount'),
+          child: const Icon(Icons.queue_music_outlined),
         ),
         onPressed: () => _triggerAction(action, item),
       );
@@ -2891,12 +2920,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     return IconButton(
       tooltip: previewActionLabel(action, s),
       visualDensity: VisualDensity.compact,
-      style: IconButton.styleFrom(
-        foregroundColor:
-            action == PreviewTopBarAction.managePlaylists && isSavedInPlaylists
-                ? activeAccent
-                : Colors.white,
-      ),
+      style: IconButton.styleFrom(foregroundColor: Colors.white),
       icon: _buildActionIcon(action),
       onPressed: () => _triggerAction(action, item),
     );
