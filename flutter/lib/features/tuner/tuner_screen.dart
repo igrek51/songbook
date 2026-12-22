@@ -62,6 +62,7 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
   String? _errorDetail;
 
   TunerReading? _latestReading;
+  TunerSensitivity _sensitivity = TunerSensitivity.normal;
   double _inputLevel = 0.0;
   int _latestTickMs = 0;
   int _lastPitchTickMs = 0;
@@ -189,8 +190,11 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
         ),
       );
     } else {
-      // Append gap marker when silence begins so the scrolling trail breaks cleanly.
-      if (_history.isNotEmpty && _history.last.cents != null) {
+      // Append a gap marker only after a genuine pause (>= 120 ms) so isolated
+      // missed frames or brief transient rejections keep the trail continuous.
+      if (_history.isNotEmpty &&
+          _history.last.cents != null &&
+          nowMs - _lastPitchTickMs >= 120) {
         _history.add(
           _PitchPlotSample(
             timestampMs: nowMs,
@@ -208,10 +212,10 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
       _history.removeAt(0);
     }
 
-    // Hold last reading briefly (450 ms) during soft decay dips so readout stays legible.
+    // Hold last reading briefly (550 ms) during soft decay dips so readout stays legible.
     final effectiveReading =
         reading ??
-        ((_latestReading != null && nowMs - _lastPitchTickMs < 450)
+        ((_latestReading != null && nowMs - _lastPitchTickMs < 550)
             ? _latestReading
             : null);
 
@@ -221,6 +225,22 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
       _inputLevel = _inputLevel + alpha * (targetLevel - _inputLevel);
       _latestReading = effectiveReading;
     });
+  }
+
+  void _setSensitivity(TunerSensitivity value) {
+    if (_sensitivity == value) return;
+    _tracker.sensitivity = value;
+    setState(() {
+      _sensitivity = value;
+    });
+  }
+
+  String _sensitivityShortLabel(AppStrings s, TunerSensitivity value) {
+    return switch (value) {
+      TunerSensitivity.low => s.t('Low', 'Niska'),
+      TunerSensitivity.normal => s.t('Normal', 'Normalna'),
+      TunerSensitivity.high => s.t('High', 'Wysoka'),
+    };
   }
 
   @override
@@ -242,6 +262,49 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
               ),
         title: Text(s.drawerTuner),
         actions: [
+          PopupMenuButton<TunerSensitivity>(
+            key: const ValueKey<String>('tuner_sensitivity_menu'),
+            tooltip: s.t('Microphone sensitivity', 'Czułość mikrofonu'),
+            initialValue: _sensitivity,
+            onSelected: _setSensitivity,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.tune, size: 18),
+                  const SizedBox(width: 4),
+                  Text(
+                    _sensitivityShortLabel(s, _sensitivity),
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                ],
+              ),
+            ),
+            itemBuilder: (context) => [
+              CheckedPopupMenuItem<TunerSensitivity>(
+                value: TunerSensitivity.low,
+                checked: _sensitivity == TunerSensitivity.low,
+                child: Text(
+                  s.t('Low · Noisy room', 'Niska · Głośne otoczenie'),
+                ),
+              ),
+              CheckedPopupMenuItem<TunerSensitivity>(
+                value: TunerSensitivity.normal,
+                checked: _sensitivity == TunerSensitivity.normal,
+                child: Text(
+                  s.t('Normal · Recommended', 'Normalna · Zalecana'),
+                ),
+              ),
+              CheckedPopupMenuItem<TunerSensitivity>(
+                value: TunerSensitivity.high,
+                checked: _sensitivity == TunerSensitivity.high,
+                child: Text(
+                  s.t('High · Quiet instrument', 'Wysoka · Cichy instrument'),
+                ),
+              ),
+            ],
+          ),
           IconButton(
             key: const ValueKey<String>('tuner_mic_toggle'),
             tooltip: _isListening

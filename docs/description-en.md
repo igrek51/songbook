@@ -10,7 +10,7 @@ Offline chords, lyrics, transpose, autoscroll, Guitar tuner, sharing. 100% free.
 Songbook is a 100% free, ad-free, open-source song lyrics and chords viewer for guitar, ukulele, mandolin, piano, and singing. Built for practice, campfires, jam sessions, and live gigs - completely offline, with no subscriptions and no paywalls.
 
 PLAY & PERFORM CLEANLY
-- Offline song catalog with instant search by title, artist, or lyrics fragment, plus language filters
+- Community-created offline song catalog (propose new songs and chord improvements right from the app) with instant search by title, artist, or lyrics fragment, plus language filters
 - Highlighted chords in 5 display styles: inline, chords above lyrics, aligned right, chords only, or lyrics only
 - Instant transposition to any key with automatic key detection, Capo indicator, and per-song key memory
 - Smooth hands-free autoscroll with fine speed control, eye-focus reading line, per-song speed memory, and fullscreen mode
@@ -30,7 +30,7 @@ PLAY TOGETHER WITH SONGCAST
 
 YOUR OWN SONGS, PLAYLISTS & CLOUD SYNC
 - Organize personal songs in folders and create custom playlists and favorites
-- Built-in chord editor with auto-formatting tools, AI Chord Helper prompts, local version history, and import from TXT, PDF, or ZIP
+- Built-in chord editor with auto-formatting tools, local version history, and import from TXT, PDF, or ZIP
 - Automatic cloud backup and cross-device sync via your own Google Drive, plus portable JSON/ZIP export and local folder backup
 - Share custom songs and playlists with friends by link
 - Use the companion Web App (PWA) on any desktop or mobile browser at https://songbook.igrek.dev/app/

@@ -9,10 +9,10 @@ Songbook: Śpiewnik i Chwyty na Gitarę
 ## Pełny opis (maks. 4000 znaków)
 Śpiewnik (Songbook) to w 100% darmowa, otwartoźródłowa aplikacja bez reklam z tekstami piosenek i chwytami na gitarę, ukulele, mandolinę, pianino oraz do wspólnego śpiewania. Idealna na ognisko, próby, wspólne granie i występy na żywo - działa w pełni offline, bez abonamentów i ukrytych opłat.
 
-W bazie znajdziesz setki piosenek z akordami: polskie i zagraniczne hity rockowe, piosenki ogniskowe, harcerskie, turystyczne, szanty, ballady, kolędy i wiele innych - a katalog możesz dowolnie poszerzać o własne utwory.
+W bazie współtworzonej przez społeczność znajdziesz setki piosenek z akordami: polskie i zagraniczne hity rockowe, piosenki ogniskowe, harcerskie, turystyczne, szanty, ballady, kolędy i wiele innych - a katalog możesz poszerzać o własne utwory oraz zgłaszać nowe piosenki i poprawki akordów prosto z aplikacji.
 
 CZYTAJ I GRAJ WYGODNIE
-- Katalog piosenek działający offline z szybkim wyszukiwaniem po tytule, wykonawcy lub fragmencie tekstu oraz filtrowaniem języków
+- Katalog piosenek tworzony przez społeczność i działający offline, z szybkim wyszukiwaniem po tytule, wykonawcy lub fragmencie tekstu oraz filtrowaniem języków
 - Czytelne, podświetlane akordy w 5 stylach wyświetlania: w linii, nad tekstem, wyrównane do prawej, same akordy lub sam tekst
 - Błyskawiczna transpozycja do dowolnej tonacji z rozpoznawaniem tonacji, obsługą kapodastra i zapamiętywaniem ustawień dla piosenki
 - Płynne autoprzewijanie tekstu z precyzyjną regulacją prędkości, linią prowadzącą wzrok, trybem pełnoekranowym i niegasnącym ekranem
@@ -32,7 +32,7 @@ WSPÓLNE GRANIE NA ŻYWO (SONGCAST)
 
 WŁASNE PIOSENKI, PLAYLISTY I SYNCHRONIZACJA
 - Dodawaj własne piosenki, porządkuj je w folderach oraz twórz playlisty i ulubione
-- Rozbudowany edytor akordów z narzędziami automatycznego formatowania, wsparciem AI Composer, historią wersji i importem z plików TXT, PDF oraz ZIP
+- Rozbudowany edytor akordów z narzędziami automatycznego formatowania, historią wersji i importem z plików TXT, PDF oraz ZIP
 - Automatyczna kopia zapasowa i synchronizacja między urządzeniami na Twoim Dysku Google oraz eksport/import kopii JSON/ZIP i zapis w folderze lokalnym
 - Udostępnianie własnych piosenek i playlist znajomym przez link
 - Dostępna także jako aplikacja webowa (PWA) w przeglądarce na komputerze i telefonie: https://songbook.igrek.dev/app/

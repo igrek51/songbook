@@ -21,8 +21,8 @@
 Most chord apps lock basic features behind subscriptions, ads, and online-only paywalls. **Songbook** is an offline-first, 100% free and open-source app built for real rehearsals, campfires, jam sessions, and stage gigs:
 
 - **Zero ads, zero subscriptions.**
-- **Works completely offline** with a bundled song catalog and fast full-text search across titles, artists, and lyrics.
-- **Runs everywhere** from a single Flutter codebase: **Web (PWA)**, **Android**, **Android TV**, and **Linux Desktop**.
+- **Community-created song database** that works completely offline, with fast full-text search across titles, artists, and lyrics — plus built-in proposals so anyone can contribute new songs or chord fixes.
+- **Runs everywhere** from a single Flutter codebase: **Web (PWA)**, **Android**, **iOS**, **Android TV**, and **Linux Desktop**.
 
 ## Key Features
 
@@ -40,7 +40,7 @@ Most chord apps lock basic features behind subscriptions, ads, and online-only p
 
 ### Play Together & Own Your Library
 - **SongCast (Live Jam Mode)**: Share your current song, transposition, slides/scroll position, and live playlist queue with friends over WebSockets in real time.
-- **My Songs & Chord Editor**: Organize custom songs into folders, format lyrics with built-in chord tools or AI Composer prompts, import `.txt` / `.pdf` / `.zip`, and keep local edit history.
+- **My Songs & Chord Editor**: Organize custom songs into folders, format lyrics with built-in chord tools, propose songs to the community catalog, import `.txt` / `.pdf` / `.zip`, and keep local edit history.
 - **Cloud Sync & Portable Backups**: Sync custom songs, playlists, favorites, and preferences automatically via your own **Google Drive** (`Songbook/` folder), export/import bulk `.zip` or `.json` backups, or enable automatic local folder backup.
 - **Share by Link**: Share songs and playlists with friends via links backed by your Google Drive or self-contained share links, without storing private libraries on Songbook servers.
 

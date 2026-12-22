@@ -8,7 +8,7 @@
 [Quick Guide](./quick-guide.md){ .md-button }
 [GitHub](https://github.com/igrek51/songbook){ .md-button }
 
-Songbook runs everywhere from a single offline-first app: **Web (PWA)**, **Android**, **iOS**, **Android TV**, and **Desktop**. It ships with an offline song catalog, zero ads, zero tracking, and zero subscriptions (GPL-3.0).
+Songbook runs everywhere from a single offline-first app: **Web (PWA)**, **Android**, **iOS**, **Android TV**, and **Desktop**. It ships with a **community-created offline song catalog** (where anyone can propose new songs and chord improvements), zero ads, zero tracking, and zero subscriptions (GPL-3.0).
 
 ---
 
@@ -20,7 +20,7 @@ Songbook runs everywhere from a single offline-first app: **Web (PWA)**, **Andro
 - **[Chord Diagrams & Detector](./chord-diagrams.md)** -- Interactive diagrams with multiple voicings and tap-to-play guitar audio for **Guitar**, **Ukulele**, **Mandolin**, and **Piano**, plus a reverse chord detector.
 - **[Chromatic Tuner](./chromatic-tuner.md)** -- Real-time microphone pitch graph with cent offset and notation-aware note names.
 - **[SongCast](./song-cast.md)** -- Share your live song, transposition, and scroll position with friends over WebSockets.
-- **[My Songs & Editor](./chords-editor.md)** -- Organize personal songs in folders, convert tabs with one tap, use AI Composer prompts, import `.txt` / `.pdf` / `.zip`, and sync automatically via [Google Drive Cloud Backup](./cloud-sync.md).
+- **[My Songs & Editor](./chords-editor.md)** -- Organize personal songs in folders, convert chords-above tabs with one tap, propose new songs or corrections to the community catalog, import `.txt` / `.pdf` / `.zip`, and sync automatically via [Google Drive Cloud Backup](./cloud-sync.md).
 - **[Share Songs & Playlists](./sharing-by-link.md)** -- Share songs and setlists by link without storing private songs on Songbook servers.
 
 ---
