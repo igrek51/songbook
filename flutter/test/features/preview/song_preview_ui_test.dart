@@ -924,10 +924,10 @@ void main() {
       await tester.tap(find.byTooltip('Exit fullscreen'));
       await tester.pumpAndSettle();
 
-      // Open Transpose panel: Fret 2 & Save transposition toggle shown; bump capo to Fret 3.
+      // Open Transpose panel: Fret 2 & Save preferred key toggle shown; bump capo to Fret 3.
       await tester.tap(find.byTooltip('Transpose'));
       await tester.pumpAndSettle();
-      expect(find.text('Save transposition for this song'), findsOneWidget);
+      expect(find.text('Save preferred key for this song'), findsOneWidget);
       expect(find.text('Fret 2'), findsOneWidget);
       await tester.tap(find.byTooltip('Increase capo fret'));
       await tester.pumpAndSettle();
@@ -1780,6 +1780,71 @@ void main() {
         );
         expect(find.byIcon(Icons.cast_connected), findsOneWidget);
       }
+    },
+  );
+
+  testWidgets(
+    'Song Preview 3-dot vertical menu for a custom song offers Propose to catalog and Delete song',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final userStore = DriftUserDataStore(db);
+      await userStore.upsertCustomSong(
+        CustomSong(
+          id: 'my-preview-song',
+          title: 'My Own Ballad',
+          artist: 'Solo Artist',
+          content: '[G]Strumming my [C]own song',
+          chordsNotation: ChordsNotation.english,
+        ),
+      );
+
+      final router = createAppRouter(
+        initialLocation: '/song/custom/my-preview-song',
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            catalogStoreProvider.overrideWithValue(catalogStore),
+            userDataStoreProvider.overrideWithValue(userStore),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Unified vertical 3-dot menu icon on Song Preview.
+      expect(find.byIcon(Icons.more_vert), findsOneWidget);
+      expect(find.byIcon(Icons.more_horiz), findsNothing);
+
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Propose to catalog'), findsOneWidget);
+      expect(find.text('Delete song'), findsOneWidget);
+
+      await tester.tap(find.text('Delete song'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete song?'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+
+      expect(await userStore.getCustomSongs(), isEmpty);
     },
   );
 }

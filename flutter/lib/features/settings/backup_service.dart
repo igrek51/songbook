@@ -569,6 +569,25 @@ class PortableBackupService {
       }
     }
 
+    final existingOrderingTs =
+        existing.crossTrackSyncState.customSongsOrderingUpdatedAtMs;
+    final incomingOrderingTs =
+        incoming.crossTrackSyncState.customSongsOrderingUpdatedAtMs;
+    final preferIncomingOrdering =
+        incomingOrderingTs > existingOrderingTs ||
+        (existingOrderingTs == 0 &&
+            incomingOrderingTs == 0 &&
+            existing.settings.customSongsOrdering ==
+                CustomSongsOrdering.sortByTitle &&
+            incoming.settings.customSongsOrdering !=
+                CustomSongsOrdering.sortByTitle);
+    final mergedCustomSongsOrdering = preferIncomingOrdering
+        ? incoming.settings.customSongsOrdering
+        : existing.settings.customSongsOrdering;
+    final mergedCustomSongsOrderingTs = incomingOrderingTs > existingOrderingTs
+        ? incomingOrderingTs
+        : existingOrderingTs;
+
     return UserDataSnapshot(
       schemaVersion: incoming.schemaVersion,
       customSongs: mergedSongs,
@@ -581,12 +600,14 @@ class PortableBackupService {
         tweakUpdatedAtMs: mergedTweakUpdatedAt,
         folderUpdatedAtMs: mergedFolderUpdatedAt,
         deletedFolders: mergedDeletedFolders,
+        customSongsOrderingUpdatedAtMs: mergedCustomSongsOrderingTs,
       ),
       favourites: favByKey.values.toList(growable: false),
       playlists: playlistsById.values.toList(growable: false),
       history: mergedHistory.take(50).toList(growable: false),
       tweaks: tweaksByKey.values.toList(growable: false),
       settings: existing.settings.copyWith(
+        customSongsOrdering: mergedCustomSongsOrdering,
         customSongFolders: activeFolders.toList()..sort(),
         ratingPromptShown:
             existing.settings.ratingPromptShown ||
@@ -694,6 +715,8 @@ class PortableBackupService {
       'folder_ts': sortedMap(sync.folderUpdatedAtMs),
       'del_folders': sortedMap(sync.deletedFolders),
       'folders': folders,
+      'custom_songs_ordering_id': snapshot.settings.customSongsOrdering.id,
+      'custom_songs_ordering_ts': sync.customSongsOrderingUpdatedAtMs,
     });
     return sha256.convert(utf8.encode(canonical)).toString();
   }
@@ -713,29 +736,68 @@ class DriveFileEntry {
     required this.id,
     required this.name,
     this.mimeType = 'text/plain',
+    this.createdTime,
     this.modifiedTime,
     this.md5Checksum,
     this.trashed = false,
+    this.appProperties = const {},
   });
 
   final String id;
   final String name;
   final String mimeType;
+  final DateTime? createdTime;
   final DateTime? modifiedTime;
   final String? md5Checksum;
   final bool trashed;
+  final Map<String, String> appProperties;
 
   factory DriveFileEntry.fromJson(Map<String, Object?> json) {
+    final created = json['createdTime'] as String?;
     final mod = json['modifiedTime'] as String?;
+    final rawProps = json['appProperties'];
+    final props = <String, String>{};
+    if (rawProps is Map) {
+      for (final entry in rawProps.entries) {
+        if (entry.value != null) {
+          props[entry.key.toString()] = entry.value.toString();
+        }
+      }
+    }
     return DriveFileEntry(
       id: (json['id'] as String?) ?? '',
       name: (json['name'] as String?) ?? '',
       mimeType: (json['mimeType'] as String?) ?? 'text/plain',
+      createdTime: created == null ? null : DateTime.tryParse(created)?.toUtc(),
       modifiedTime: mod == null ? null : DateTime.tryParse(mod)?.toUtc(),
       md5Checksum: json['md5Checksum'] as String?,
       trashed: (json['trashed'] as bool?) ?? false,
+      appProperties: Map<String, String>.unmodifiable(props),
     );
   }
+}
+
+@immutable
+class DriveSharedResource {
+  const DriveSharedResource({
+    required this.fileId,
+    required this.fileName,
+    required this.shareType,
+    required this.displayName,
+    this.createdTime,
+    this.modifiedTime,
+  });
+
+  final String fileId;
+  final String fileName;
+
+  /// `'song'`, `'playlist'`, or `'unknown'`.
+  final String shareType;
+  final String displayName;
+  final DateTime? createdTime;
+  final DateTime? modifiedTime;
+
+  String get shareUrl => 'https://songbook.igrek.dev/s2/$fileId';
 }
 
 /// Notification emitted by [DriveBackupClient] whenever Google Drive sign-in
@@ -1776,6 +1838,21 @@ class DriveBackupClient {
     );
   }
 
+  static String _truncateUtf8Bytes(String input, int maxBytes) {
+    final trimmed = input.trim();
+    if (utf8.encode(trimmed).length <= maxBytes) return trimmed;
+    final buf = StringBuffer();
+    var bytes = 0;
+    for (final rune in trimmed.runes) {
+      final char = String.fromCharCode(rune);
+      final charBytes = utf8.encode(char).length;
+      if (bytes + charBytes > maxBytes) break;
+      buf.write(char);
+      bytes += charBytes;
+    }
+    return buf.toString().trim();
+  }
+
   /// Uploads an `SB1:` payload into `Songbook/Shares/` with `anyone`/`reader`
   /// permission, or reuses an existing Drive share file with matching
   /// deterministic [contentHash] so unchanged shares always return the same ID.
@@ -1783,6 +1860,8 @@ class DriveBackupClient {
     required String sb1Payload,
     required String contentHash,
     String? filenameHint,
+    String? shareType,
+    String? displayName,
   }) => _withAuthorizedRetry((token) async {
     final safeHash = contentHash.replaceAll(RegExp(r'[^a-fA-F0-9]'), '');
     if (safeHash.isNotEmpty) {
@@ -1817,6 +1896,11 @@ class DriveBackupClient {
         ? 'share'
         : (cleanHint.length > 32 ? cleanHint.substring(0, 32) : cleanHint);
     final filename = '${prefix}_$shortHash.sb1';
+    final safeType = (shareType ?? '').trim();
+    final safeDisplayName = _truncateUtf8Bytes(
+      displayName ?? filenameHint ?? '',
+      90,
+    );
 
     const boundary = 'songbook_drive_share_boundary_v2';
     final metadata = jsonEncode(<String, Object?>{
@@ -1826,6 +1910,8 @@ class DriveBackupClient {
       'appProperties': <String, String>{
         'songbook_role': _rolePublicShare,
         if (safeHash.isNotEmpty) 'songbook_share_hash': safeHash,
+        if (safeType.isNotEmpty) 'songbook_share_type': safeType,
+        if (safeDisplayName.isNotEmpty) 'songbook_share_name': safeDisplayName,
       },
     });
     final body =
@@ -1870,6 +1956,39 @@ class DriveBackupClient {
     }
 
     return fileId;
+  });
+
+  /// Lists all public share files previously created by Songbook in Google Drive,
+  /// ordered newest-first by creation time.
+  Future<List<DriveFileEntry>> listPublicShareFiles() => _withAuthorizedRetry((
+    token,
+  ) async {
+    final resp = await _dio.get<Object?>(
+      'https://www.googleapis.com/drive/v3/files',
+      queryParameters: const <String, Object?>{
+        'q':
+            "appProperties has { key='songbook_role' and value='$_rolePublicShare' } and trashed = false",
+        'fields':
+            'files(id,name,mimeType,createdTime,modifiedTime,appProperties)',
+        'orderBy': 'createdTime desc',
+        'spaces': 'drive',
+      },
+      options: _authOptions(token),
+    );
+    return _extractFiles(resp.data)
+        .where((f) => f.mimeType != 'application/vnd.google-apps.folder')
+        .toList(growable: false);
+  });
+
+  /// Permanently deletes a shared file from Google Drive, immediately revoking
+  /// public access for anyone holding the `/s2/<fileId>` link.
+  Future<void> revokePublicShare(String fileId) => _withAuthorizedRetry((
+    token,
+  ) async {
+    await _dio.delete<Object?>(
+      'https://www.googleapis.com/drive/v3/files/${Uri.encodeComponent(fileId)}',
+      options: _authOptions(token),
+    );
   });
 
   List<DriveFileEntry> _extractFiles(Object? raw) {

@@ -74,49 +74,46 @@ class _SecretCommandsDialogState extends ConsumerState<_SecretCommandsDialog> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
-    final displayOutput =
-        _output ??
-        s.t(
-          'Type "help" to see available commands.',
-          'Wpisz "help", aby zobaczyć dostępne komendy.',
-        );
+    final hasOutput = _output != null && _output!.isNotEmpty;
     return AlertDialog(
-      title: Text(s.t('Secret Commands', 'Tajne komendy')),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      title: Text(s.t('Secret', 'Sekret')),
       content: SizedBox(
-        width: 440,
+        width: 600,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              constraints: const BoxConstraints(maxHeight: 260),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colorScheme.outlineVariant),
-              ),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  displayOutput,
-                  style: TextStyle(
-                    fontFamily: 'RobotoMono',
-                    fontSize: 12,
-                    color: _isError
-                        ? colorScheme.error
-                        : colorScheme.onSurfaceVariant,
+            if (hasOutput) ...[
+              Container(
+                constraints: const BoxConstraints(maxHeight: 260),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: colorScheme.outlineVariant),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    _output!,
+                    style: TextStyle(
+                      fontFamily: 'RobotoMono',
+                      fontSize: 12,
+                      color: _isError
+                          ? colorScheme.error
+                          : colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
+            ],
             TextField(
               controller: _cmdCtrl,
               autofocus: true,
               enabled: !_running,
               decoration: InputDecoration(
                 labelText: s.t('Command', 'Komenda'),
-                hintText: 'help, udid, login <token>...',
                 border: const OutlineInputBorder(),
                 isDense: true,
               ),

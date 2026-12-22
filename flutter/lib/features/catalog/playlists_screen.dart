@@ -194,8 +194,8 @@ class PlaylistsScreen extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           PopupMenuButton<String>(
-                            padding: EdgeInsets.zero,
-                            iconSize: 22,
+                            padding: const EdgeInsets.all(10),
+                            icon: const Icon(Icons.more_vert, size: 22),
                             onSelected: (action) async {
                               if (action == 'share') {
                                 if (playlist.songs.isEmpty) {
@@ -530,11 +530,10 @@ class PlaylistDetailScreen extends ConsumerWidget {
                     children: [
                       IconButton(
                         tooltip: s.t('Song options', 'Opcje piosenki'),
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
+                        padding: const EdgeInsets.all(10),
                         constraints: const BoxConstraints(
-                          minWidth: 34,
-                          minHeight: 34,
+                          minWidth: 44,
+                          minHeight: 44,
                         ),
                         icon: const Icon(Icons.more_vert, size: 22),
                         onPressed: openItemMenu,

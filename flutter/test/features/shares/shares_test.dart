@@ -60,6 +60,31 @@ class _MockShareAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+class _MockRawAdapter implements HttpClientAdapter {
+  _MockRawAdapter(this.handler);
+
+  final Future<(int, String, String)> Function(RequestOptions opts) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final (status, body, contentType) = await handler(options);
+    return ResponseBody.fromString(
+      body,
+      status,
+      headers: {
+        Headers.contentTypeHeader: [contentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 class _FakeShareCapableBridge extends NoopPlatformBridge {
   @override
   bool get supportsNativeFilePicker => true;
@@ -943,4 +968,246 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('First Track'), findsOneWidget);
   });
+
+  testWidgets(
+    'My Songs 3-dot menu offers Share link and redirects to Settings Sync & Data with snackbar when Google Drive is not connected',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final userStore = DriftUserDataStore(db);
+      await userStore.upsertCustomSong(
+        CustomSong(
+          id: 'my-share-song',
+          title: 'My Custom Ballad',
+          artist: 'Me',
+          content: '[G]Acoustic [C]chords',
+        ),
+      );
+
+      final kv = InMemorySecureKvStore();
+      final apiDio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      final driveClient = DriveBackupClient(kv: kv, apiDio: apiDio);
+      addTearDown(driveClient.dispose);
+      final shareService = ShareService(
+        apiDio: apiDio,
+        driveClient: driveClient,
+      );
+
+      final router = createAppRouter(initialLocation: AppRoutes.customSongs);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            catalogStoreProvider.overrideWithValue(catalogStore),
+            userDataStoreProvider.overrideWithValue(userStore),
+            secureKvStoreProvider.overrideWithValue(kv),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            driveBackupClientProvider.overrideWithValue(driveClient),
+            shareServiceProvider.overrideWithValue(shareService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('My Custom Ballad'), findsOneWidget);
+      await tester.tap(find.byTooltip('Song options'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Share link'), findsOneWidget);
+      expect(find.text('Song info'), findsOneWidget);
+
+      await tester.tap(find.text('Share link'));
+      await tester.pumpAndSettle();
+
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        AppRoutes.settings,
+      );
+      expect(
+        find.text('Connect Google Drive in Sync & Data to share custom songs.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Settings > Sync & Data lists Google Drive Shared resources with type, date, name and supports revoking',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final userStore = DriftUserDataStore(db);
+      final kv = InMemorySecureKvStore();
+
+      final legacySongSb1 = Sb1ShareCodec.encodeCustomSong(
+        CustomSong(
+          id: 'legacy-1',
+          title: 'Legacy Shared Song',
+          artist: 'Old Host',
+          content: '[Em]Legacy content',
+        ),
+      ).code;
+
+      final driveFiles = <Map<String, Object?>>[
+        {
+          'id': 'share-pl-001',
+          'name': 'Evening_Set_aabbccddeeff.sb1',
+          'mimeType': 'text/plain',
+          'createdTime': '2026-12-20T14:15:00Z',
+          'modifiedTime': '2026-12-20T14:15:00Z',
+          'appProperties': {
+            'songbook_role': 'public_share',
+            'songbook_share_type': 'playlist',
+            'songbook_share_name': 'Evening Set',
+          },
+        },
+        {
+          'id': 'share-song-002',
+          'name': 'Legacy_Shared_Song_112233445566.sb1',
+          'mimeType': 'text/plain',
+          'createdTime': '2026-12-19T09:00:00Z',
+          'modifiedTime': '2026-12-19T09:00:00Z',
+          'appProperties': {
+            'songbook_role': 'public_share',
+          },
+        },
+      ];
+      final revokedIds = <String>[];
+
+      final driveDio = Dio();
+      driveDio.httpClientAdapter = _MockRawAdapter((opts) async {
+        if (opts.method == 'GET' &&
+            opts.uri.toString().contains('/drive/v3/files') &&
+            opts.queryParameters['alt'] == 'media') {
+          return (200, legacySongSb1, 'text/plain');
+        }
+        if (opts.method == 'GET' &&
+            opts.uri.toString().contains('/drive/v3/files')) {
+          return (
+            200,
+            jsonEncode({'files': driveFiles}),
+            'application/json',
+          );
+        }
+        if (opts.method == 'DELETE' &&
+            opts.uri.toString().contains('/drive/v3/files/')) {
+          final id = opts.uri.pathSegments.last;
+          revokedIds.add(id);
+          driveFiles.removeWhere((f) => f['id'] == id);
+          return (204, '', 'text/plain');
+        }
+        throw StateError('Unexpected Drive call: ${opts.method} ${opts.uri}');
+      });
+
+      final apiDio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      apiDio.httpClientAdapter = _MockRawAdapter((opts) async {
+        if (opts.path.contains('/drive/oauth/config')) {
+          return (
+            200,
+            jsonEncode({'enabled': true, 'client_id': 'test-client'}),
+            'application/json',
+          );
+        }
+        return (200, jsonEncode(const <String, Object?>{}), 'application/json');
+      });
+
+      final driveClient = DriveBackupClient(
+        kv: kv,
+        dio: driveDio,
+        apiDio: apiDio,
+        clientId: 'test-client',
+      );
+      addTearDown(driveClient.dispose);
+      await driveClient.storeAccessTokenDirectly(
+        accessToken: 'ya29.test-token',
+      );
+      final shareService = ShareService(
+        apiDio: apiDio,
+        driveClient: driveClient,
+      );
+
+      final router = createAppRouter(
+        initialLocation: '${AppRoutes.settings}?category=backup',
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            catalogStoreProvider.overrideWithValue(catalogStore),
+            userDataStoreProvider.overrideWithValue(userStore),
+            secureKvStoreProvider.overrideWithValue(kv),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            driveBackupClientProvider.overrideWithValue(driveClient),
+            shareServiceProvider.overrideWithValue(shareService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final sharedTile = find.byKey(
+        const ValueKey<String>('settings_manage_shared_resources_tile'),
+      );
+      await tester.scrollUntilVisible(
+        sharedTile,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(sharedTile, findsOneWidget);
+
+      await tester.tap(sharedTile);
+      await tester.pumpAndSettle();
+
+      // Displays both shares with exact name, type (Playlist / Song), and creation date!
+      expect(find.text('Evening Set'), findsOneWidget);
+      expect(find.textContaining('Playlist · 2026-12-20'), findsOneWidget);
+      expect(find.text('Legacy Shared Song'), findsOneWidget);
+      expect(find.textContaining('Song · 2026-12-19'), findsOneWidget);
+
+      // Revoke the playlist share.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('revoke_share_share-pl-001')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Revoke share?'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Revoke'));
+      await tester.pumpAndSettle();
+
+      expect(revokedIds, ['share-pl-001']);
+      expect(find.text('Evening Set'), findsNothing);
+      expect(find.text('Legacy Shared Song'), findsOneWidget);
+      expect(
+        find.text('Revoked share for "Evening Set"'),
+        findsOneWidget,
+      );
+    },
+  );
 }

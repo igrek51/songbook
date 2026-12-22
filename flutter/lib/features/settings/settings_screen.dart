@@ -26,6 +26,7 @@ import '../editor/drive_songs_sheet.dart';
 import '../preview/chord_diagrams_screen.dart';
 import '../preview/preview_panels.dart';
 import '../secret/secret_commands_dialog.dart';
+import '../shares/share_screens.dart';
 import 'app_rating_sheet.dart';
 import 'backup_service.dart';
 
@@ -57,7 +58,7 @@ enum _SettingsCategory {
   ),
   about(
     title: 'About',
-    subtitle: 'Chord format guide, FOSS license, admin login, secret commands',
+    subtitle: 'Chord format guide, FOSS license, admin login, diagnostics commands',
     icon: Icons.info_outline,
   );
 
@@ -305,6 +306,16 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.backup,
   ),
   _SearchableSettingEntry(
+    keyId: 'shared_resources',
+    title: 'Shared resources',
+    titlePl: 'Udostępnione zasoby',
+    subtitle: 'View and revoke public Google Drive share links',
+    subtitlePl: 'Przeglądaj i cofaj publiczne linki udostępniania z Dysku Google',
+    keywords:
+        'shared resources links revoke remove public google drive playlist song udostępnione zasoby linki cofnij usuń',
+    category: _SettingsCategory.backup,
+  ),
+  _SearchableSettingEntry(
     keyId: 'portable_backup',
     title: 'Portable JSON & v1 .bak backup',
     titlePl: 'Kopia zapasowa JSON i v1 .bak',
@@ -378,11 +389,11 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   ),
   _SearchableSettingEntry(
     keyId: 'admin_secret',
-    title: 'Admin login & secret commands',
-    titlePl: 'Logowanie admina i tajne komendy',
-    subtitle: 'Sign in with a scoped admin token or run power commands',
+    title: 'Admin login & diagnostics commands',
+    titlePl: 'Logowanie admina i komendy diagnostyczne',
+    subtitle: 'Sign in with a scoped admin token or run diagnostics commands',
     subtitlePl: 'Zaloguj tokenem admina lub uruchom komendy diagnostyczne',
-    keywords: 'admin token login secret commands console udid reset komendy logi',
+    keywords: 'admin token login diagnostics secret commands console udid reset komendy logi',
     category: _SettingsCategory.about,
   ),
 ];
@@ -2860,6 +2871,28 @@ class _BackupAccountSettingsBodyState
                     ),
                     onTap: _busy ? null : _restoreFromDrive,
                   ),
+                  wrap(
+                    'shared_resources',
+                    ListTile(
+                      key: const ValueKey<String>(
+                        'settings_manage_shared_resources_tile',
+                      ),
+                      leading: const Icon(Icons.share_outlined),
+                      title: Text(
+                        s.t('Shared resources', 'Udostępnione zasoby'),
+                      ),
+                      subtitle: Text(
+                        s.t(
+                          'View and revoke public Google Drive share links',
+                          'Przeglądaj i cofaj publiczne linki udostępniania z Dysku Google',
+                        ),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => unawaited(
+                        showManageSharedResourcesSheet(context, ref),
+                      ),
+                    ),
+                  ),
                   ListTile(
                     leading: const Icon(Icons.edit_document),
                     title: Text(
@@ -3265,7 +3298,9 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
               ),
               ListTile(
                 leading: const Icon(Icons.terminal_outlined),
-                title: Text(s.t('Secret commands', 'Tajne komendy')),
+                title: Text(
+                  s.t('Diagnostics commands', 'Komendy diagnostyczne'),
+                ),
                 subtitle: Text(
                   s.t(
                     'Power-user diagnostics and quick commands',

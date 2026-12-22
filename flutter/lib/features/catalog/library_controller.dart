@@ -444,12 +444,25 @@ class LibraryController extends Notifier<LibraryState> {
     AppSettings next, {
     bool triggerAutoBackup = true,
   }) async {
+    final orderingChanged =
+        next.customSongsOrdering != state.settings.customSongsOrdering;
     state = state.copyWith(settings: next);
     ref.read(themeModeProvider.notifier).syncFromPreference(next.colorScheme);
     ref
         .read(pureBlackThemeProvider.notifier)
         .setPureBlack(next.pureBlackDarkTheme);
-    await ref.read(userDataStoreProvider).saveSettings(next);
+    final userStore = ref.read(userDataStoreProvider);
+    await userStore.saveSettings(next);
+    if (orderingChanged) {
+      final syncState = await userStore.getCrossTrackSyncState();
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final nextTs = nowMs > syncState.customSongsOrderingUpdatedAtMs
+          ? nowMs
+          : syncState.customSongsOrderingUpdatedAtMs + 1;
+      await userStore.saveCrossTrackSyncState(
+        syncState.copyWith(customSongsOrderingUpdatedAtMs: nextTs),
+      );
+    }
     if (triggerAutoBackup) {
       _scheduleAutoFolderBackup();
     }

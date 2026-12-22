@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -226,7 +227,7 @@ class SongListTile extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return ListTile(
-      contentPadding: const EdgeInsets.only(left: 8, right: 2),
+      contentPadding: const EdgeInsets.only(left: 10, right: 4),
       horizontalTitleGap: 8,
       minLeadingWidth: 22,
       minVerticalPadding: 9,
@@ -254,9 +255,8 @@ class SongListTile extends ConsumerWidget {
             ),
           IconButton(
             tooltip: s.t('Song options', 'Opcje piosenki'),
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            padding: const EdgeInsets.all(10),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             icon: const Icon(Icons.more_vert, size: 22),
             onPressed: () => showSongContextMenu(context, ref, item),
           ),
@@ -921,7 +921,7 @@ Future<void> showSongDetailsDialog(
     (
       s.t('Source', 'Źródło'),
       item.isCustom
-          ? s.t('My Song (Custom)', 'Własna piosenka')
+          ? s.t('My Songs (Custom)', 'Moje piosenki (własna)')
           : s.t('Official Catalog', 'Oficjalny katalog'),
     ),
     if (lastUpdatedAt != null)
@@ -1022,7 +1022,44 @@ Future<void> showSongDetailsDialog(
             fontWeight: FontWeight.w500,
           );
 
-          Widget buildRow(String label, Widget valueChild) {
+          void copyWithFeedback(String value, String feedback) {
+            unawaited(Clipboard.setData(ClipboardData(text: value)));
+            ScaffoldMessenger.of(consumerContext)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  duration: const Duration(seconds: 2),
+                  content: Text(feedback),
+                ),
+              );
+          }
+
+          Widget buildCopyButton({
+            required Key key,
+            required String tooltip,
+            required String value,
+            required String feedback,
+          }) {
+            return IconButton(
+              key: key,
+              tooltip: tooltip,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              icon: Icon(
+                Icons.copy_outlined,
+                size: 16,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              onPressed: () => copyWithFeedback(value, feedback),
+            );
+          }
+
+          Widget buildRow(
+            String label,
+            Widget valueChild, {
+            Widget? trailing,
+          }) {
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
@@ -1034,10 +1071,16 @@ Future<void> showSongDetailsDialog(
                   ),
                   const SizedBox(width: 6),
                   Expanded(child: valueChild),
+                  if (trailing != null) ...[
+                    const SizedBox(width: 4),
+                    trailing,
+                  ],
                 ],
               ),
             );
           }
+
+          final songId = item.ref.songId;
 
           return AlertDialog(
             scrollable: true,
@@ -1046,7 +1089,16 @@ Future<void> showSongDetailsDialog(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                buildRow(s.t('Title', 'Tytuł'), Text(item.title)),
+                buildRow(
+                  s.t('Title', 'Tytuł'),
+                  Text(item.title),
+                  trailing: buildCopyButton(
+                    key: const ValueKey<String>('song_info_copy_title_btn'),
+                    tooltip: s.t('Copy title', 'Kopiuj tytuł'),
+                    value: item.title,
+                    feedback: s.t('Title copied', 'Skopiowano tytuł'),
+                  ),
+                ),
                 if (artistNames.isNotEmpty)
                   buildRow(
                     artistNames.length == 1
@@ -1101,6 +1153,32 @@ Future<void> showSongDetailsDialog(
                             ],
                           ),
                       ],
+                    ),
+                    trailing: buildCopyButton(
+                      key: const ValueKey<String>('song_info_copy_artists_btn'),
+                      tooltip: artistNames.length == 1
+                          ? s.t('Copy artist', 'Kopiuj artystę')
+                          : s.t('Copy artists', 'Kopiuj artystów'),
+                      value: artistNames.join(', '),
+                      feedback: artistNames.length == 1
+                          ? s.t('Artist copied', 'Skopiowano artystę')
+                          : s.t('Artists copied', 'Skopiowano artystów'),
+                    ),
+                  ),
+                if (songId.isNotEmpty)
+                  buildRow(
+                    s.t('ID', 'ID'),
+                    SelectableText(
+                      songId,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontFamily: 'RobotoMono',
+                      ),
+                    ),
+                    trailing: buildCopyButton(
+                      key: const ValueKey<String>('song_info_copy_id_btn'),
+                      tooltip: s.t('Copy ID', 'Kopiuj ID'),
+                      value: songId,
+                      feedback: s.t('Song ID copied', 'Skopiowano ID piosenki'),
                     ),
                   ),
                 for (final (label, value) in rows) buildRow(label, Text(value)),

@@ -638,6 +638,21 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('My Songs (Custom)'), findsOneWidget);
+      expect(find.text('ID'), findsOneWidget);
+      expect(find.text('c-meta'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('song_info_copy_title_btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('song_info_copy_artists_btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('song_info_copy_id_btn')),
+        findsOneWidget,
+      );
       expect(find.text('4/4'), findsOneWidget);
       expect(find.text('D DU UDU'), findsOneWidget);
       expect(find.text('Detected key'), findsOneWidget);
@@ -714,8 +729,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Shows plural "Artists" label, both distinct artist links, and "Last updated" date.
+      // Shows plural "Artists" label, ID + copy buttons, both distinct artist links, and "Last updated" date.
       expect(find.text('Artists'), findsOneWidget);
+      expect(find.text('ID'), findsOneWidget);
+      expect(find.text('uuid-multi'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('song_info_copy_title_btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('song_info_copy_artists_btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('song_info_copy_id_btn')),
+        findsOneWidget,
+      );
       expect(find.text('Last updated'), findsOneWidget);
       expect(find.textContaining('2026-12-18'), findsOneWidget);
 

@@ -40,11 +40,12 @@ class SecretCommander {
     'firebase',
   };
 
+  // Hidden admin commands (kept out of `help` output):
+  // - login <token> : Sign in to the Admin Panel with a scoped token
+  // - logout : Sign out of the Admin Panel
+  // - admin : Open the Admin Panel
   static const String helpText = '''Available commands:
 - help : Show this list
-- login <token> : Sign in to the Admin Panel with a scoped token
-- logout : Sign out of the Admin Panel
-- admin : Open the Admin Panel
 - udid : Show redacted device ID (use "udid full" for full ID)
 - udid set <id> : Set custom device ID (16+ chars)
 - reset config : Restore default app settings

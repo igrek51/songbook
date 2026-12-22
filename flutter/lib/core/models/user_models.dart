@@ -315,6 +315,7 @@ class CrossTrackSyncState {
     Map<String, int> tweakUpdatedAtMs = const {},
     Map<String, int> folderUpdatedAtMs = const {},
     Map<String, int> deletedFolders = const {},
+    this.customSongsOrderingUpdatedAtMs = 0,
   }) : localIdToRemoteMap = Map<String, String>.unmodifiable(
          localIdToRemoteMap,
        ),
@@ -340,6 +341,7 @@ class CrossTrackSyncState {
   final Map<String, int> tweakUpdatedAtMs;
   final Map<String, int> folderUpdatedAtMs;
   final Map<String, int> deletedFolders;
+  final int customSongsOrderingUpdatedAtMs;
 
   CrossTrackSyncState copyWith({
     String? lastLocalHash,
@@ -353,6 +355,7 @@ class CrossTrackSyncState {
     Map<String, int>? tweakUpdatedAtMs,
     Map<String, int>? folderUpdatedAtMs,
     Map<String, int>? deletedFolders,
+    int? customSongsOrderingUpdatedAtMs,
   }) {
     return CrossTrackSyncState(
       lastLocalHash: lastLocalHash ?? this.lastLocalHash,
@@ -366,6 +369,8 @@ class CrossTrackSyncState {
       tweakUpdatedAtMs: tweakUpdatedAtMs ?? this.tweakUpdatedAtMs,
       folderUpdatedAtMs: folderUpdatedAtMs ?? this.folderUpdatedAtMs,
       deletedFolders: deletedFolders ?? this.deletedFolders,
+      customSongsOrderingUpdatedAtMs:
+          customSongsOrderingUpdatedAtMs ?? this.customSongsOrderingUpdatedAtMs,
     );
   }
 
@@ -390,6 +395,8 @@ class CrossTrackSyncState {
       tweakUpdatedAtMs: _parseIntMap(json['tweak_updated_at_ms']),
       folderUpdatedAtMs: _parseIntMap(json['folder_updated_at_ms']),
       deletedFolders: _parseIntMap(json['deleted_folders']),
+      customSongsOrderingUpdatedAtMs:
+          (json['custom_songs_ordering_updated_at_ms'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -405,6 +412,7 @@ class CrossTrackSyncState {
     'tweak_updated_at_ms': tweakUpdatedAtMs,
     'folder_updated_at_ms': folderUpdatedAtMs,
     'deleted_folders': deletedFolders,
+    'custom_songs_ordering_updated_at_ms': customSongsOrderingUpdatedAtMs,
   };
 
   @override
@@ -421,7 +429,9 @@ class CrossTrackSyncState {
           mapEquals(playlistUpdatedAtMs, other.playlistUpdatedAtMs) &&
           mapEquals(tweakUpdatedAtMs, other.tweakUpdatedAtMs) &&
           mapEquals(folderUpdatedAtMs, other.folderUpdatedAtMs) &&
-          mapEquals(deletedFolders, other.deletedFolders);
+          mapEquals(deletedFolders, other.deletedFolders) &&
+          customSongsOrderingUpdatedAtMs ==
+              other.customSongsOrderingUpdatedAtMs;
 
   @override
   int get hashCode => Object.hash(lastLocalHash, lastRemoteHash);

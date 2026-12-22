@@ -724,6 +724,7 @@ class _AuthenticatedAdminViewState
                         label: Text(s.t('Create', 'Dodaj')),
                       ),
                     PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert),
                       onSelected: (status) =>
                           unawaited(_updateSongRequestStatus(req, status)),
                       itemBuilder: (_) => [

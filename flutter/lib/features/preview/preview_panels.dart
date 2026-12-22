@@ -463,8 +463,8 @@ class TransposeDockedPanel extends StatelessWidget {
                     Expanded(
                       child: Text(
                         s.t(
-                          'Save transposition for this song',
-                          'Zapisuj transpozycję dla tej piosenki',
+                          'Save preferred key for this song',
+                          'Zapisuj preferowaną tonację dla tej piosenki',
                         ),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,

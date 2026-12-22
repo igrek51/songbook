@@ -18,6 +18,7 @@ import '../../core/storage/user_data_store.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/chord_audio.dart';
 import '../../platform/platform_bridge.dart';
+import '../account/account_screens.dart';
 import '../admin/admin_service.dart';
 import '../admin/admin_song_editor_screen.dart';
 import '../cast/cast_controller.dart';
@@ -1034,6 +1035,54 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     });
   }
 
+  Future<void> _confirmDeleteCustomSong(CustomSong song) async {
+    final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(s.t('Delete song?', 'Usunąć piosenkę?')),
+        content: Text(
+          s.t(
+            'Remove "${song.title}" from My Songs?',
+            'Usunąć "${song.title}" z Moich piosenek?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancelLabel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.deleteLabel),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref
+        .read(libraryControllerProvider.notifier)
+        .deleteCustomSong(song.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.t('Deleted "${song.title}"', 'Usunięto "${song.title}"'),
+        ),
+      ),
+    );
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(AppRoutes.customSongs);
+    }
+  }
+
   void _openChordsSheet({String? initialChord}) {
     unawaited(
       showSongChordsSheet(
@@ -1706,8 +1755,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                       ),
                                     ),
                                   PopupMenuButton<String>(
-                                    iconColor: Colors.white,
-                                    padding: EdgeInsets.zero,
+                                    icon: const Icon(
+                                      Icons.more_vert,
+                                      color: Colors.white,
+                                    ),
+                                    padding: const EdgeInsets.all(10),
                                     tooltip: s.t(
                                       'More options',
                                       'Więcej opcji',
@@ -1724,10 +1776,29 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                           ),
                                         );
                                       } else if (choice == 'edit' &&
+                                          !widget.isCastLive &&
                                           item.customSong != null) {
                                         unawaited(
                                           context.push(
                                             '${AppRoutes.editor}/${Uri.encodeComponent(item.customSong!.id)}',
+                                          ),
+                                        );
+                                      } else if (choice == 'propose' &&
+                                          !widget.isCastLive &&
+                                          item.customSong != null) {
+                                        unawaited(
+                                          showProposeSongDialog(
+                                            context,
+                                            ref,
+                                            item.customSong!,
+                                          ),
+                                        );
+                                      } else if (choice == 'delete' &&
+                                          !widget.isCastLive &&
+                                          item.customSong != null) {
+                                        unawaited(
+                                          _confirmDeleteCustomSong(
+                                            item.customSong!,
                                           ),
                                         );
                                       } else if (choice == 'admin_edit' &&
@@ -1800,7 +1871,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                           ),
                                         ),
                                       ),
-                                      if (item.customSong != null)
+                                      if (!widget.isCastLive &&
+                                          item.customSong != null) ...[
                                         PopupMenuItem<String>(
                                           value: 'edit',
                                           child: ListTile(
@@ -1817,6 +1889,29 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                             ),
                                           ),
                                         ),
+                                        PopupMenuItem<String>(
+                                          value: 'propose',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: const Icon(
+                                              Icons.publish_outlined,
+                                            ),
+                                            title: Text(
+                                              item.customSong!.originalSongId !=
+                                                      null
+                                                  ? s.t(
+                                                      'Propose improvement to catalog',
+                                                      'Zaproponuj poprawkę do katalogu',
+                                                    )
+                                                  : s.t(
+                                                      'Propose to catalog',
+                                                      'Zaproponuj do katalogu',
+                                                    ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                       if (item.publicSong != null && isAdmin)
                                         PopupMenuItem<String>(
                                           value: 'admin_edit',
@@ -1867,6 +1962,28 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                           ),
                                         ),
                                       ),
+                                      if (!widget.isCastLive &&
+                                          item.customSong != null)
+                                        PopupMenuItem<String>(
+                                          value: 'delete',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: Icon(
+                                              Icons.delete_outline,
+                                              color: colorScheme.error,
+                                            ),
+                                            title: Text(
+                                              s.t(
+                                                'Delete song',
+                                                'Usuń piosenkę',
+                                              ),
+                                              style: TextStyle(
+                                                color: colorScheme.error,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ],

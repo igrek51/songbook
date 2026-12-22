@@ -19,6 +19,7 @@ import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
 import '../catalog/string_simplifier.dart';
 import '../settings/backup_service.dart';
+import '../shares/share_screens.dart';
 import 'cross_track_sheet.dart';
 import 'drive_songs_sheet.dart';
 import 'song_editor_screen.dart';
@@ -865,6 +866,22 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
               },
             ),
             ListTile(
+              leading: const Icon(Icons.share_outlined),
+              title: Text(s.t('Share link', 'Udostępnij link')),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                unawaited(showShareSongDialog(context, ref, item));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: Text(s.t('Song info', 'Informacje o piosence')),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                unawaited(showSongDetailsDialog(context, item));
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.history),
               title: Text(
                 s.t(
@@ -1242,7 +1259,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                     ),
                     PopupMenuButton<String>(
                       tooltip: s.t('Folder options', 'Opcje folderu'),
-                      icon: const Icon(Icons.more_horiz, size: 20),
+                      icon: const Icon(Icons.more_vert, size: 22),
                       onSelected: (action) {
                         final folder = _openFolder!;
                         if (action == 'rename') {
@@ -1685,8 +1702,11 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                           setState(() => _openFolder = folder),
                                     )
                                   : PopupMenuButton<String>(
-                                      padding: EdgeInsets.zero,
-                                      iconSize: 22,
+                                      padding: const EdgeInsets.all(10),
+                                      icon: const Icon(
+                                        Icons.more_vert,
+                                        size: 22,
+                                      ),
                                       tooltip: s.t(
                                         'Folder options',
                                         'Opcje folderu',
@@ -1784,8 +1804,8 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                           ];
                           return ListTile(
                             contentPadding: const EdgeInsets.only(
-                              left: 8,
-                              right: 2,
+                              left: 10,
+                              right: 4,
                             ),
                             horizontalTitleGap: 8,
                             minLeadingWidth: 22,
@@ -1825,11 +1845,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                           'Edit song',
                                           'Edytuj piosenkę',
                                         ),
-                                        visualDensity: VisualDensity.compact,
-                                        padding: EdgeInsets.zero,
+                                        padding: const EdgeInsets.all(8),
                                         constraints: const BoxConstraints(
-                                          minWidth: 34,
-                                          minHeight: 34,
+                                          minWidth: 40,
+                                          minHeight: 40,
                                         ),
                                         icon: const Icon(
                                           Icons.edit_outlined,
@@ -1846,11 +1865,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                                           'Song options',
                                           'Opcje piosenki',
                                         ),
-                                        visualDensity: VisualDensity.compact,
-                                        padding: EdgeInsets.zero,
+                                        padding: const EdgeInsets.all(10),
                                         constraints: const BoxConstraints(
-                                          minWidth: 34,
-                                          minHeight: 34,
+                                          minWidth: 44,
+                                          minHeight: 44,
                                         ),
                                         icon: const Icon(
                                           Icons.more_vert,

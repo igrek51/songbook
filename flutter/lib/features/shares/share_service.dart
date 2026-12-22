@@ -243,6 +243,8 @@ class ShareService {
           sb1Payload: sb1Code,
           contentHash: contentHash,
           filenameHint: filenameHint,
+          shareType: type,
+          displayName: filenameHint,
         );
         if (fileId.isNotEmpty) {
           return ShareCreated(
@@ -276,6 +278,86 @@ class ShareService {
       contentHash: contentHash,
       isDriveShortLink: false,
     );
+  }
+
+  /// Lists public Google Drive shares created by Songbook, enriching older
+  /// share files lacking `appProperties` type/name metadata by decoding their
+  /// `SB1:` payload when available.
+  Future<List<DriveSharedResource>> listDriveSharedResources({
+    List<Song> publicSongs = const [],
+  }) async {
+    final files = await driveClient.listPublicShareFiles();
+    final publicById = {for (final s in publicSongs) s.id: s};
+    final out = <DriveSharedResource>[];
+
+    for (final file in files) {
+      var shareType = (file.appProperties['songbook_share_type'] ?? '').trim();
+      var displayName =
+          (file.appProperties['songbook_share_name'] ?? '').trim();
+
+      if (shareType.isEmpty || displayName.isEmpty) {
+        try {
+          final raw = (await driveClient.readDriveFile(file.id)).trim();
+          if (raw.startsWith(Sb1ShareCodec.prefix)) {
+            final decoded = Sb1ShareCodec.decode(raw);
+            switch (decoded.kind) {
+              case Sb1PayloadKind.playlist:
+                if (shareType.isEmpty) shareType = 'playlist';
+                if (displayName.isEmpty &&
+                    (decoded.playlistName?.trim().isNotEmpty ?? false)) {
+                  displayName = decoded.playlistName!.trim();
+                }
+              case Sb1PayloadKind.customSong:
+                if (shareType.isEmpty) shareType = 'song';
+                if (displayName.isEmpty &&
+                    (decoded.customSong?.title.trim().isNotEmpty ?? false)) {
+                  displayName = decoded.customSong!.title.trim();
+                }
+              case Sb1PayloadKind.publicSong:
+                if (shareType.isEmpty) shareType = 'song';
+                final catSong = publicById[decoded.catalogSongId ?? ''];
+                if (displayName.isEmpty && catSong != null) {
+                  displayName = catSong.title;
+                }
+            }
+          }
+        } catch (_) {
+          // Keep filename fallback below.
+        }
+      }
+
+      if (displayName.isEmpty) {
+        displayName = _fallbackNameFromShareFilename(file.name);
+      }
+      if (shareType.isEmpty) {
+        shareType = 'unknown';
+      }
+
+      out.add(
+        DriveSharedResource(
+          fileId: file.id,
+          fileName: file.name,
+          shareType: shareType,
+          displayName: displayName,
+          createdTime: file.createdTime ?? file.modifiedTime,
+          modifiedTime: file.modifiedTime,
+        ),
+      );
+    }
+    return out;
+  }
+
+  Future<void> revokeDriveShare(String fileId) =>
+      driveClient.revokePublicShare(fileId);
+
+  static String _fallbackNameFromShareFilename(String filename) {
+    var s = filename.trim();
+    if (s.endsWith('.sb1')) {
+      s = s.substring(0, s.length - 4);
+    }
+    s = s.replaceFirst(RegExp(r'_[a-fA-F0-9]{8,64}$'), '');
+    s = s.replaceAll('_', ' ').trim();
+    return s.isEmpty ? filename : s;
   }
 
   Future<ShareCreated> shareCustomSong(CustomSong song) async {

@@ -21,18 +21,48 @@ import '../preview/chord_diagrams_screen.dart';
 import '../preview/lyrics_canvas.dart';
 import '../preview/preview_panels.dart';
 import '../preview/strumming_bar.dart';
+import '../settings/backup_service.dart';
 import 'legacy_share_codec.dart';
 import 'sb1_share_codec.dart';
 import 'share_service.dart';
 
 /// Creates a deterministic share link (Google Drive `/s2/<fileId>` when signed
-/// in, or self-contained `/s#SB1:...` fallback) for a song and shows a copy dialog.
+/// in, or self-contained `/s#SB1:...` fallback for public songs) and shows a
+/// copy dialog. For custom songs (My Songs), Google Drive must be connected;
+/// otherwise redirects to Settings -> Sync & Data with an explanatory snackbar.
 Future<void> showShareSongDialog(
   BuildContext context,
   WidgetRef ref,
   SongListItem item,
 ) async {
   final s = AppStrings.of(context);
+  if (item.customSong != null) {
+    final driveClient = ref.read(shareServiceProvider).driveClient;
+    var signedIn = false;
+    try {
+      signedIn = await driveClient.isSignedIn();
+    } catch (_) {
+      signedIn = false;
+    }
+    if (!signedIn) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'Connect Google Drive in Sync & Data to share custom songs.',
+                'Połącz Dysk Google w sekcji Synchronizacja i dane, aby udostępniać własne piosenki.',
+              ),
+            ),
+          ),
+        );
+      unawaited(context.push('${AppRoutes.settings}?category=backup'));
+      return;
+    }
+  }
+  if (!context.mounted) return;
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => _CreateShareDialog(
@@ -46,6 +76,329 @@ Future<void> showShareSongDialog(
       },
     ),
   );
+}
+
+/// Modal sheet for viewing and revoking public Google Drive shares created by
+/// Songbook (displaying name, type, creation date, copy link, and revoke).
+Future<void> showManageSharedResourcesSheet(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) => const _ManageSharedResourcesSheet(),
+  );
+}
+
+class _ManageSharedResourcesSheet extends ConsumerStatefulWidget {
+  const _ManageSharedResourcesSheet();
+
+  @override
+  ConsumerState<_ManageSharedResourcesSheet> createState() =>
+      _ManageSharedResourcesSheetState();
+}
+
+class _ManageSharedResourcesSheetState
+    extends ConsumerState<_ManageSharedResourcesSheet> {
+  bool _loading = true;
+  String? _error;
+  List<DriveSharedResource> _items = const [];
+  final Set<String> _revokingIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final shareService = ref.read(shareServiceProvider);
+      final signedIn = await shareService.driveClient.isSignedIn();
+      if (!signedIn) {
+        if (!mounted) return;
+        final s = AppStrings.of(context);
+        setState(() {
+          _loading = false;
+          _items = const [];
+          _error = s.t(
+            'Sign in to Google Drive first to view shared resources.',
+            'Najpierw zaloguj się na Dysk Google, aby zobaczyć udostępnione zasoby.',
+          );
+        });
+        return;
+      }
+      final publicSongs = ref.read(libraryControllerProvider).publicSongs;
+      final list = await shareService.listDriveSharedResources(
+        publicSongs: publicSongs,
+      );
+      if (!mounted) return;
+      setState(() {
+        _items = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  String _formatDate(DateTime? dt) {
+    if (dt == null) return '';
+    final local = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
+  }
+
+  String _typeLabel(AppStrings s, String type) {
+    return switch (type) {
+      'playlist' => s.t('Playlist', 'Playlista'),
+      'song' => s.t('Song', 'Piosenka'),
+      _ => s.t('Shared item', 'Udostępniony zasób'),
+    };
+  }
+
+  Future<void> _confirmRevoke(DriveSharedResource item) async {
+    final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(s.t('Revoke share?', 'Cofnąć udostępnienie?')),
+        content: Text(
+          s.t(
+            'Remove "${item.displayName}" from Google Drive shares? Anyone with the link will no longer be able to open it.',
+            'Usunąć "${item.displayName}" z udostępnionych na Dysku Google? Osoby z linkiem nie będą mogły go już otworzyć.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancelLabel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.t('Revoke', 'Cofnij')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _revokingIds.add(item.fileId));
+    try {
+      await ref.read(shareServiceProvider).revokeDriveShare(item.fileId);
+      if (!mounted) return;
+      setState(() {
+        _revokingIds.remove(item.fileId);
+        _items = _items.where((e) => e.fileId != item.fileId).toList();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Revoked share for "${item.displayName}"',
+              'Cofnięto udostępnienie "${item.displayName}"',
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _revokingIds.remove(item.fileId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'Could not revoke share: $e',
+              'Nie udało się cofnąć udostępnienia: $e',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.share_outlined),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.t('Shared resources', 'Udostępnione zasoby'),
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: s.t('Refresh', 'Odśwież'),
+                    icon: const Icon(Icons.refresh),
+                    onPressed: _loading ? null : _load,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(color: colorScheme.error),
+                  ),
+                )
+              else if (_items.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    s.t(
+                      'No public Google Drive shares found. Share a song or playlist to see it listed here.',
+                      'Brak publicznych udostępnień na Dysku Google. Udostępnij piosenkę lub playlistę, aby zobaczyć ją tutaj.',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _items.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final entry = _items[index];
+                      final isRevoking = _revokingIds.contains(entry.fileId);
+                      final dateStr = _formatDate(entry.createdTime);
+                      final typeStr = _typeLabel(s, entry.shareType);
+                      final subtitle = dateStr.isNotEmpty
+                          ? '$typeStr · $dateStr'
+                          : typeStr;
+
+                      return ListTile(
+                        contentPadding: const EdgeInsets.only(
+                          left: 4,
+                          right: 0,
+                        ),
+                        leading: Icon(
+                          entry.shareType == 'playlist'
+                              ? Icons.queue_music
+                              : Icons.music_note_outlined,
+                          color: colorScheme.primary,
+                        ),
+                        title: Text(
+                          entry.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: ValueKey<String>(
+                                'copy_share_${entry.fileId}',
+                              ),
+                              tooltip: s.t('Copy link', 'Kopiuj link'),
+                              icon: const Icon(Icons.copy_outlined, size: 20),
+                              onPressed: isRevoking
+                                  ? null
+                                  : () {
+                                      unawaited(
+                                        Clipboard.setData(
+                                          ClipboardData(text: entry.shareUrl),
+                                        ),
+                                      );
+                                      ScaffoldMessenger.of(context)
+                                        ..hideCurrentSnackBar()
+                                        ..showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              s.t(
+                                                'Share link copied',
+                                                'Skopiowano link udostępniania',
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                    },
+                            ),
+                            IconButton(
+                              key: ValueKey<String>(
+                                'revoke_share_${entry.fileId}',
+                              ),
+                              tooltip: s.t(
+                                'Revoke share',
+                                'Cofnij udostępnienie',
+                              ),
+                              icon: isRevoking
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Icon(
+                                      Icons.delete_outline,
+                                      size: 20,
+                                      color: colorScheme.error,
+                                    ),
+                              onPressed: isRevoking
+                                  ? null
+                                  : () => unawaited(_confirmRevoke(entry)),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Creates a deterministic share link for a playlist and shows a copy dialog.

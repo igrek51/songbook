@@ -247,7 +247,7 @@ void main() {
       ))!;
       expect(nonCow.isError, isTrue);
 
-      // Drawer ends with the barely-visible "???" entry that opens Secret Commands dialog.
+      // Drawer ends with the barely-visible "???" entry that opens Secret dialog.
       await tester.scrollUntilVisible(
         find.text('???'),
         200,
@@ -259,7 +259,19 @@ void main() {
       expect(secretTileText.style?.color?.a, lessThan(0.25));
       await tester.tap(find.text('???'));
       await tester.pumpAndSettle();
-      expect(find.text('Secret Commands'), findsOneWidget);
+      expect(find.text('Secret'), findsOneWidget);
+      expect(find.textContaining('Type "help"'), findsNothing);
+      final cmdField = tester.widget<TextField>(find.byType(TextField));
+      expect(cmdField.decoration?.hintText, isNull);
+
+      // Running `help` omits hidden admin commands (login/logout/admin).
+      await tester.enterText(find.byType(TextField), 'help');
+      await tester.tap(find.widgetWithText(FilledButton, 'Run'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Available commands:'), findsOneWidget);
+      expect(find.textContaining('login <token>'), findsNothing);
+      expect(find.textContaining('- logout :'), findsNothing);
+      expect(find.textContaining('- admin :'), findsNothing);
 
       await tester.enterText(find.byType(TextField), 'Muuu');
       await tester.tap(find.widgetWithText(FilledButton, 'Run'));

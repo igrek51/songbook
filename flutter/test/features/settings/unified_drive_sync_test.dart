@@ -902,5 +902,59 @@ void main() {
         );
       },
     );
+
+    test(
+      'My Songs customSongsOrdering syncs across devices using LWW timestamp and updates sync fingerprint',
+      () {
+        final olderLocal = UserDataSnapshot(
+          settings: AppSettings(
+            customSongsOrdering: CustomSongsOrdering.sortByTitle,
+          ),
+          crossTrackSyncState: CrossTrackSyncState(
+            customSongsOrderingUpdatedAtMs: 1700000001000,
+          ),
+        );
+        final newerRemote = UserDataSnapshot(
+          settings: AppSettings(
+            customSongsOrdering: CustomSongsOrdering.sortByLatest,
+          ),
+          crossTrackSyncState: CrossTrackSyncState(
+            customSongsOrderingUpdatedAtMs: 1700000005000,
+          ),
+        );
+
+        expect(
+          PortableBackupService.computeSyncContentDigest(olderLocal),
+          isNot(
+            equals(
+              PortableBackupService.computeSyncContentDigest(newerRemote),
+            ),
+          ),
+        );
+
+        final mergedToNewer = PortableBackupService.mergeSnapshots(
+          olderLocal,
+          newerRemote,
+        );
+        expect(
+          mergedToNewer.settings.customSongsOrdering,
+          CustomSongsOrdering.sortByLatest,
+        );
+        expect(
+          mergedToNewer.crossTrackSyncState.customSongsOrderingUpdatedAtMs,
+          1700000005000,
+        );
+
+        // Older remote does NOT overwrite newer local ordering.
+        final mergedKeepLocal = PortableBackupService.mergeSnapshots(
+          newerRemote,
+          olderLocal,
+        );
+        expect(
+          mergedKeepLocal.settings.customSongsOrdering,
+          CustomSongsOrdering.sortByLatest,
+        );
+      },
+    );
   });
 }
