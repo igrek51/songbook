@@ -57,8 +57,66 @@ DEFAULT_ROUTES = [
 SEED_CATALOG_PATH = ROOT / "flutter" / "assets" / "seed" / "catalog.json.gz"
 
 
-def find_sample_song_route(lang: str = "en") -> tuple[str, str] | None:
+def find_song_route_by_query(
+    title_query: str,
+    artist_query: str | None = None,
+) -> str | None:
+    """Find a song route in the bundled seed catalog by title (and optional artist)."""
+    if not SEED_CATALOG_PATH.is_file():
+        return None
+    try:
+        with gzip.open(SEED_CATALOG_PATH, "rt", encoding="utf-8") as fh:
+            data = json.load(fh)
+        songs = data.get("songs") or []
+        artists_by_id = {
+            str(a.get("id")): str(a.get("name") or "").strip().lower()
+            for a in (data.get("artists") or [])
+            if isinstance(a, dict) and a.get("id")
+        }
+        want_title = title_query.strip().lower()
+        want_artist = artist_query.strip().lower() if artist_query else None
+        exact_match: str | None = None
+        partial_match: str | None = None
+        for song in songs:
+            if not isinstance(song, dict) or not song.get("id"):
+                continue
+            title = str(song.get("title") or "").strip().lower()
+            if want_title != title and want_title not in title:
+                continue
+            if want_artist:
+                artist_names: list[str] = []
+                for a in song.get("artists") or []:
+                    if isinstance(a, dict) and a.get("name"):
+                        artist_names.append(str(a["name"]).strip().lower())
+                for aid in song.get("artist_ids") or []:
+                    if str(aid) in artists_by_id:
+                        artist_names.append(artists_by_id[str(aid)])
+                if not any(want_artist in name for name in artist_names):
+                    continue
+            route = f"/app/#/song/public/{song['id']}"
+            if title == want_title:
+                exact_match = route
+                break
+            if partial_match is None:
+                partial_match = route
+        return exact_match or partial_match
+    except Exception:
+        return None
+
+
+def find_sample_song_route(
+    lang: str = "en",
+    song_title: str | None = None,
+    song_artist: str | None = None,
+) -> tuple[str, str] | None:
     """Pick a recognizable song with chords from the bundled seed catalog."""
+    if song_title:
+        matched = find_song_route_by_query(song_title, song_artist)
+        if matched:
+            return ("song_preview", matched)
+        raise RuntimeError(
+            f"Song not found in seed catalog: title={song_title!r}, artist={song_artist!r}"
+        )
     if not SEED_CATALOG_PATH.is_file():
         return None
     try:
@@ -68,6 +126,7 @@ def find_sample_song_route(lang: str = "en") -> tuple[str, str] | None:
         is_pl = lang.lower().startswith("pl")
         preferred_titles = (
             (
+                "mój przyjacielu",
                 "whisky",
                 "wehikuł czasu",
                 "autobiografia",
@@ -344,6 +403,22 @@ def main() -> int:
         action="store_true",
         help="Switch chords display style to Chords above before capturing screenshots",
     )
+    parser.add_argument(
+        "--song-title",
+        help="Override song title for song_preview / autoscroll screenshots",
+    )
+    parser.add_argument(
+        "--song-artist",
+        help="Optional artist filter for --song-title",
+    )
+    parser.add_argument(
+        "--transpose-song-title",
+        help="Optional separate song title for the transpose panel screenshot",
+    )
+    parser.add_argument(
+        "--transpose-song-artist",
+        help="Optional artist filter for --transpose-song-title",
+    )
     args = parser.parse_args()
 
     if not (WEB_BUILD_DIR / "index.html").is_file():
@@ -358,7 +433,23 @@ def main() -> int:
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     all_routes = list(DEFAULT_ROUTES)
-    sample_song = find_sample_song_route(args.lang)
+    sample_song = find_sample_song_route(
+        args.lang,
+        song_title=args.song_title,
+        song_artist=args.song_artist,
+    )
+    transpose_song_path: str | None = None
+    if args.transpose_song_title:
+        transpose_song_path = find_song_route_by_query(
+            args.transpose_song_title,
+            args.transpose_song_artist,
+        )
+        if not transpose_song_path:
+            print(
+                f"Transpose song not found: {args.transpose_song_title!r} ({args.transpose_song_artist!r})",
+                file=sys.stderr,
+            )
+            return 1
     if sample_song is not None:
         all_routes.insert(0, sample_song)
     routes = [r for r in all_routes if not args.only or r[0] == args.only]
@@ -515,7 +606,13 @@ def main() -> int:
                                     ("autoscroll", 73, 76),
                                     ("quick_settings", 366, 76),
                                 ):
-                                    cdp.call("Page.navigate", {"url": url}, verbose=verbose)
+                                    panel_url = (
+                                        f"http://127.0.0.1:{http_port}{transpose_song_path}"
+                                        if panel_name == "transpose"
+                                        and transpose_song_path is not None
+                                        else url
+                                    )
+                                    cdp.call("Page.navigate", {"url": panel_url}, verbose=verbose)
                                     time.sleep(args.wait_route)
                                     dispatch_tap(tap_x, tap_y)
                                     time.sleep(0.7)
