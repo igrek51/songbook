@@ -1014,18 +1014,23 @@ void main() {
         );
 
         // Backgrounding app must stop AudioRecord cleanly.
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
         await tester.pumpAndSettle();
-        expect(
-          fakeMic.stopped,
-          isTrue,
-          reason:
-              'started=${fakeMic.started}, stopped=${fakeMic.stopped}, lifecycle=${tester.binding.lifecycleState}, exc=${tester.takeException()}',
-        );
+        expect(fakeMic.stopped, isTrue);
         expect(fakeMic.started, isFalse);
 
         // Returning to foreground must automatically restart AudioRecord.
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
         await tester.pumpAndSettle();
         expect(fakeMic.started, isTrue);
 

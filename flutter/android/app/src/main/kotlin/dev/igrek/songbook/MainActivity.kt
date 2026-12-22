@@ -17,6 +17,7 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
@@ -26,6 +27,8 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.BasicMessageChannel
+import io.flutter.plugin.common.BinaryCodec
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -45,7 +48,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val METHOD_CHANNEL = "dev.igrek.songbook/platform"
         private const val EVENT_CHANNEL = "dev.igrek.songbook/platform_events"
-        private const val MIC_PCM_EVENT_CHANNEL = "dev.igrek.songbook/mic_pcm"
+        private const val MIC_PCM_CHANNEL = "dev.igrek.songbook/mic_pcm"
         private const val TUNER_LOG_TAG = "SongbookTuner"
 
         private const val REQ_PICK_SAF_FOLDER = 9101
@@ -58,9 +61,7 @@ class MainActivity : FlutterActivity() {
 
     private var eventSink: EventChannel.EventSink? = null
     @Volatile
-    private var micPcmSink: EventChannel.EventSink? = null
-    @Volatile
-    private var micSinkToken: Any? = null
+    private var micPcmChannel: BasicMessageChannel<ByteBuffer>? = null
     private var micSessionRunning: AtomicBoolean? = null
     private var micRecord: AudioRecord? = null
     private var micThread: Thread? = null
@@ -141,25 +142,14 @@ class MainActivity : FlutterActivity() {
                 }
             })
 
-        EventChannel(flutterEngine.dartExecutor.binaryMessenger, MIC_PCM_EVENT_CHANNEL)
-            .setStreamHandler(object : EventChannel.StreamHandler {
-                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                    micSinkToken = arguments
-                    micPcmSink = events
-                    Log.i(TUNER_LOG_TAG, "mic_pcm onListen token=$arguments sink=${events != null}")
-                }
-
-                override fun onCancel(arguments: Any?) {
-                    // Only clear the active sink if this cancel belongs to the
-                    // current subscription, preventing a stale cancel from
-                    // silencing a newly started tuner session.
-                    if (arguments == null || arguments == micSinkToken) {
-                        micPcmSink = null
-                        micSinkToken = null
-                    }
-                    Log.i(TUNER_LOG_TAG, "mic_pcm onCancel token=$arguments activeToken=$micSinkToken")
-                }
-            })
+        // Use a persistent BinaryCodec BasicMessageChannel for raw PCM hops
+        // instead of EventChannel so there is zero listen/cancel activeSink
+        // race and zero StandardMethodCodec envelope overhead.
+        micPcmChannel = BasicMessageChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            MIC_PCM_CHANNEL,
+            BinaryCodec.INSTANCE
+        )
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -688,10 +678,14 @@ class MainActivity : FlutterActivity() {
             micRecord = activeRecorder
             Log.i(
                 TUNER_LOG_TAG,
-                "AudioRecord started src=$chosenSource rate=$chosenRate hop=$hopSize sessionId=$sessionId sinkReady=${micPcmSink != null}"
+                "AudioRecord started src=$chosenSource rate=$chosenRate hop=$hopSize sessionId=$sessionId ns=${micNoiseSuppressor?.enabled} agc=${micAgc?.enabled} channelReady=${micPcmChannel != null}"
             )
 
             val thread = Thread({
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                } catch (_: Exception) {
+                }
                 val shortBuf = ShortArray(hopSize)
                 var framesSent = 0L
                 var lastLogNs = System.nanoTime()
@@ -704,30 +698,41 @@ class MainActivity : FlutterActivity() {
                         -1
                     }
                     if (read > 0) {
-                        val byteBuf = ByteBuffer.allocate(read * 2).order(ByteOrder.LITTLE_ENDIAN)
+                        // Flutter DartMessenger.send() reads directBuf.position()
+                        // as the payload length, so do NOT flip() or rewind().
+                        val directBuf = ByteBuffer.allocateDirect(read * 2)
+                            .order(ByteOrder.LITTLE_ENDIAN)
                         for (i in 0 until read) {
                             val s = shortBuf[i]
                             val absS = if (s == Short.MIN_VALUE) 32767 else kotlin.math.abs(s.toInt())
                             if (absS > maxPeak) maxPeak = absS
-                            byteBuf.putShort(s)
+                            directBuf.putShort(s)
                         }
-                        val bytes = byteBuf.array()
                         framesSent++
                         val nowNs = System.nanoTime()
                         if (framesSent == 1L || nowNs - lastLogNs >= 2_000_000_000L) {
                             lastLogNs = nowNs
+                            val silenced = try {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    activeRecorder.activeRecordingConfiguration?.isClientSilenced
+                                } else {
+                                    null
+                                }
+                            } catch (_: Exception) {
+                                null
+                            }
                             Log.i(
                                 TUNER_LOG_TAG,
-                                "PCM hop #$framesSent samples=$read peak=$maxPeak/32767 sink=${micPcmSink != null}"
+                                "PCM hop #$framesSent samples=$read bytes=${directBuf.position()} peak=$maxPeak/32767 silenced=$silenced channel=${micPcmChannel != null}"
                             )
                             maxPeak = 0
                         }
                         runOnUiThread {
                             if (!sessionFlag.get()) return@runOnUiThread
                             try {
-                                micPcmSink?.success(bytes)
+                                micPcmChannel?.send(directBuf)
                             } catch (e: Exception) {
-                                Log.w(TUNER_LOG_TAG, "micPcmSink.success failed: ${e.message}")
+                                Log.w(TUNER_LOG_TAG, "micPcmChannel.send failed: ${e.message}")
                             }
                         }
                     } else if (read < 0) {
@@ -753,6 +758,27 @@ class MainActivity : FlutterActivity() {
         micSessionRunning = null
         flag?.set(false)
 
+        val rec = micRecord
+        micRecord = null
+        if (rec != null) {
+            try {
+                rec.stop()
+            } catch (_: Exception) {
+            }
+        }
+
+        // Wait for capture thread to exit AudioRecord.read() before releasing
+        // native AudioRecord and AudioEffects.
+        val t = micThread
+        micThread = null
+        if (t != null && t !== Thread.currentThread()) {
+            try {
+                t.interrupt()
+                t.join(300L)
+            } catch (_: Exception) {
+            }
+        }
+
         val ns = micNoiseSuppressor
         micNoiseSuppressor = null
         try {
@@ -765,31 +791,16 @@ class MainActivity : FlutterActivity() {
             agc?.release()
         } catch (_: Exception) {
         }
-
-        val rec = micRecord
-        micRecord = null
         if (rec != null) {
             try {
-                rec.stop()
-            } catch (_: Exception) {
-            }
-            try {
                 rec.release()
-            } catch (_: Exception) {
-            }
-        }
-        val t = micThread
-        micThread = null
-        if (t != null && t !== Thread.currentThread()) {
-            try {
-                t.interrupt()
-                t.join(200L)
             } catch (_: Exception) {
             }
         }
     }
 
     override fun onDestroy() {
+        pendingMicResult = null
         stopMicCapture()
         stopActiveChordTrack()
         updateMediaSession(false)

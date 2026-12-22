@@ -7,17 +7,17 @@ import 'package:flutter/services.dart';
 import 'microphone_stream.dart';
 import 'platform_bridge_native.dart';
 
-const EventChannel _kMicPcmEventChannel = EventChannel(
-  'dev.igrek.songbook/mic_pcm',
-);
+const String _kMicPcmChannelName = 'dev.igrek.songbook/mic_pcm';
 
 /// Native microphone PCM capture for Android (`AudioRecord` via `MainActivity`
-/// MethodChannel + EventChannel) and Linux Desktop (`parec` / `arecord`).
+/// MethodChannel + zero-copy BinaryCodec BasicMessageChannel) and Linux Desktop
+/// (`parec` / `arecord`).
 class _NativeMicrophoneStream implements MicrophoneStream {
   final StreamController<MicrophoneAudioChunk> _controller =
       StreamController<MicrophoneAudioChunk>.broadcast();
 
-  StreamSubscription<Object?>? _androidSub;
+  bool _androidActive = false;
+  int _androidSampleRate = 44100;
   Process? _linuxProcess;
   StreamSubscription<List<int>>? _linuxStdoutSub;
   final List<int> _linuxByteRemainder = <int>[];
@@ -35,7 +35,13 @@ class _NativeMicrophoneStream implements MicrophoneStream {
   @override
   Future<MicrophoneStartResult> start({int windowSize = 4096}) async {
     final gen = ++_generation;
-    await _stopInternal(bumpGeneration: false);
+    // On Android, MainActivity.startMicCaptureInternal stops any previous
+    // AudioRecord atomically on the main thread, so skip a redundant
+    // stopMicCapture round-trip here.
+    await _stopInternal(
+      bumpGeneration: false,
+      invokeAndroidStop: !Platform.isAndroid,
+    );
     if (gen != _generation) {
       return const MicrophoneStartResult(status: MicrophoneStartStatus.error);
     }
@@ -57,27 +63,31 @@ class _NativeMicrophoneStream implements MicrophoneStream {
   }
 
   Future<MicrophoneStartResult> _startAndroid(int gen) async {
-    var activeSampleRate = 44100;
-    // Subscribe to the PCM EventChannel BEFORE invoking startMicCapture so
-    // MainActivity's micPcmSink is already attached before the first hop arrives
-    // and tagged with `gen` so stale cancels can never clear a newer session.
-    _androidSub = _kMicPcmEventChannel.receiveBroadcastStream(gen).listen(
-      (event) {
-        if (_controller.isClosed || gen != _generation) return;
-        if (event is Uint8List) {
-          final samples = _pcm16LeBytesToFloat32(event);
-          if (samples.isNotEmpty) {
-            _controller.add(
-              MicrophoneAudioChunk(
-                samples: samples,
-                sampleRate: activeSampleRate,
-                isFullWindow: false,
-              ),
-            );
-          }
+    _androidSampleRate = 44100;
+    _androidActive = true;
+    // Attach the binary PCM handler BEFORE invoking startMicCapture so zero
+    // hops are lost and no EventChannel listen/cancel handshake can race.
+    ServicesBinding.instance.defaultBinaryMessenger.setMessageHandler(
+      _kMicPcmChannelName,
+      (ByteData? message) async {
+        if (message == null ||
+            _controller.isClosed ||
+            !_androidActive ||
+            gen != _generation) {
+          return null;
         }
+        final samples = _pcm16LeByteDataToFloat32(message);
+        if (samples.isNotEmpty) {
+          _controller.add(
+            MicrophoneAudioChunk(
+              samples: samples,
+              sampleRate: _androidSampleRate,
+              isFullWindow: false,
+            ),
+          );
+        }
+        return null;
       },
-      onError: (Object _) {},
     );
 
     try {
@@ -87,37 +97,36 @@ class _NativeMicrophoneStream implements MicrophoneStream {
             'hopSize': 1024,
           });
       if (gen != _generation) {
-        await _androidSub?.cancel();
-        _androidSub = null;
-        try {
-          await kSongbookPlatformMethodChannel.invokeMethod<bool>(
-            'stopMicCapture',
-          );
-        } catch (_) {}
+        // Superseded by a stop() or a newer start(). Only ask native to stop
+        // if no newer session is active.
+        if (!_androidActive) {
+          try {
+            await kSongbookPlatformMethodChannel.invokeMethod<bool>(
+              'stopMicCapture',
+            );
+          } catch (_) {}
+        }
         return const MicrophoneStartResult(status: MicrophoneStartStatus.error);
       }
       final status = result?['status']?.toString() ?? 'error';
       if (status == 'denied') {
-        await _androidSub?.cancel();
-        _androidSub = null;
+        _clearAndroidHandlerIfCurrent(gen);
         return const MicrophoneStartResult(
           status: MicrophoneStartStatus.permissionDenied,
         );
       }
       if (status != 'started') {
-        await _androidSub?.cancel();
-        _androidSub = null;
+        _clearAndroidHandlerIfCurrent(gen);
         return MicrophoneStartResult(
           status: MicrophoneStartStatus.error,
           message: result?['message']?.toString(),
         );
       }
 
-      activeSampleRate = (result?['sampleRate'] as num?)?.toInt() ?? 44100;
+      _androidSampleRate = (result?['sampleRate'] as num?)?.toInt() ?? 44100;
       return const MicrophoneStartResult(status: MicrophoneStartStatus.started);
     } on PlatformException catch (e) {
-      await _androidSub?.cancel();
-      _androidSub = null;
+      _clearAndroidHandlerIfCurrent(gen);
       if (e.code == 'PERMISSION_DENIED') {
         return MicrophoneStartResult(
           status: MicrophoneStartStatus.permissionDenied,
@@ -129,13 +138,21 @@ class _NativeMicrophoneStream implements MicrophoneStream {
         message: e.message,
       );
     } catch (e) {
-      await _androidSub?.cancel();
-      _androidSub = null;
+      _clearAndroidHandlerIfCurrent(gen);
       return MicrophoneStartResult(
         status: MicrophoneStartStatus.error,
         message: e.toString(),
       );
     }
+  }
+
+  void _clearAndroidHandlerIfCurrent(int gen) {
+    if (gen != _generation) return;
+    _androidActive = false;
+    ServicesBinding.instance.defaultBinaryMessenger.setMessageHandler(
+      _kMicPcmChannelName,
+      null,
+    );
   }
 
   Future<MicrophoneStartResult> _startLinux(int gen) async {
@@ -193,7 +210,7 @@ class _NativeMicrophoneStream implements MicrophoneStream {
           _linuxByteRemainder.removeRange(0, hopBytes);
           _controller.add(
             MicrophoneAudioChunk(
-              samples: _pcm16LeBytesToFloat32(slice),
+              samples: _pcm16LeByteDataToFloat32(ByteData.sublistView(slice)),
               sampleRate: sampleRate,
               isFullWindow: false,
             ),
@@ -205,10 +222,9 @@ class _NativeMicrophoneStream implements MicrophoneStream {
     return const MicrophoneStartResult(status: MicrophoneStartStatus.started);
   }
 
-  static Float32List _pcm16LeBytesToFloat32(Uint8List bytes) {
-    final sampleCount = bytes.length ~/ 2;
+  static Float32List _pcm16LeByteDataToFloat32(ByteData bd) {
+    final sampleCount = bd.lengthInBytes ~/ 2;
     if (sampleCount <= 0) return Float32List(0);
-    final bd = ByteData.sublistView(bytes, 0, sampleCount * 2);
     final out = Float32List(sampleCount);
     for (var i = 0; i < sampleCount; i++) {
       out[i] = bd.getInt16(i * 2, Endian.little) / 32768.0;
@@ -219,12 +235,23 @@ class _NativeMicrophoneStream implements MicrophoneStream {
   @override
   Future<void> stop() => _stopInternal(bumpGeneration: true);
 
-  Future<void> _stopInternal({required bool bumpGeneration}) async {
+  Future<void> _stopInternal({
+    required bool bumpGeneration,
+    bool invokeAndroidStop = true,
+  }) async {
     if (bumpGeneration) {
       _generation++;
     }
-    await _androidSub?.cancel();
-    _androidSub = null;
+    final stopGen = _generation;
+    _androidActive = false;
+
+    if (Platform.isAndroid &&
+        !Platform.environment.containsKey('FLUTTER_TEST')) {
+      ServicesBinding.instance.defaultBinaryMessenger.setMessageHandler(
+        _kMicPcmChannelName,
+        null,
+      );
+    }
 
     await _linuxStdoutSub?.cancel();
     _linuxStdoutSub = null;
@@ -236,7 +263,9 @@ class _NativeMicrophoneStream implements MicrophoneStream {
       _linuxProcess = null;
     }
 
-    if (Platform.isAndroid &&
+    if (invokeAndroidStop &&
+        stopGen == _generation &&
+        Platform.isAndroid &&
         !Platform.environment.containsKey('FLUTTER_TEST')) {
       try {
         await kSongbookPlatformMethodChannel.invokeMethod<bool>(

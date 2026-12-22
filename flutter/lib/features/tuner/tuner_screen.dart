@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
+import '../../core/logging/app_log_buffer.dart';
 import '../../core/models/enums.dart';
 import '../../core/tuner/guitar_tuner_engine.dart';
 import '../../l10n/app_strings.dart';
@@ -71,6 +72,8 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
   bool _lifecyclePaused = false;
   bool _resumeMicOnForeground = false;
   bool _recordedTunerMilestone = false;
+  bool _loggedFirstChunk = false;
+  int _startAttemptId = 0;
   MicrophoneStartStatus? _errorStatus;
   String? _errorDetail;
 
@@ -99,7 +102,6 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    debugPrint('TUNER_LIFECYCLE state=$state listening=$_isListening starting=$_isStarting');
     // Release Android AudioRecord when backgrounded so Android 14+ does not
     // silence the recording session or invalidate the AudioFlinger port, then
     // cleanly restart when returning to the foreground.
@@ -121,6 +123,7 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
 
   @override
   void dispose() {
+    _startAttemptId++;
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScrollTick);
     _scrollController.dispose();
@@ -171,6 +174,8 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
 
   Future<void> _startListening() async {
     if (_isStarting) return;
+    final attempt = ++_startAttemptId;
+    _loggedFirstChunk = false;
     setState(() {
       _isStarting = true;
       _errorStatus = null;
@@ -183,11 +188,29 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
 
     try {
       final res = await mic.start(windowSize: _kTunerWindowSize);
-      if (!mounted) return;
+      if (!mounted || attempt != _startAttemptId) {
+        if (res.isStarted && _lifecyclePaused) {
+          unawaited(mic.stop());
+        }
+        return;
+      }
+      if (_lifecyclePaused) {
+        if (res.isStarted) {
+          unawaited(mic.stop());
+        }
+        setState(() {
+          _isListening = false;
+          _isStarting = false;
+          _resumeMicOnForeground = true;
+        });
+        return;
+      }
       if (res.isStarted) {
-        await _chunkSub?.cancel();
-        if (!mounted) return;
+        final prevSub = _chunkSub;
         _chunkSub = mic.chunks.listen(_onAudioChunk);
+        if (prevSub != null) {
+          unawaited(prevSub.cancel());
+        }
         setState(() {
           _isListening = true;
           _isStarting = false;
@@ -195,6 +218,10 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
           _errorDetail = null;
         });
       } else {
+        AppLogBuffer.instance.log(
+          'Tuner: microphone start failed (${res.status.name}) ${res.message ?? ''}',
+          level: 'WARN',
+        );
         setState(() {
           _isListening = false;
           _isStarting = false;
@@ -203,7 +230,8 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
         });
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || attempt != _startAttemptId) return;
+      AppLogBuffer.instance.error('Tuner: microphone start threw: $e');
       setState(() {
         _isListening = false;
         _isStarting = false;
@@ -214,14 +242,15 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
   }
 
   Future<void> _stopListening() async {
-    debugPrint('TUNER_STOP enter sub=${_chunkSub != null} mic=$_micStream');
+    _startAttemptId++;
     _isListening = false;
     _isStarting = false;
-    await _chunkSub?.cancel();
-    debugPrint('TUNER_STOP after cancel');
+    final sub = _chunkSub;
     _chunkSub = null;
+    if (sub != null) {
+      unawaited(sub.cancel());
+    }
     await _micStream.stop();
-    debugPrint('TUNER_STOP after mic.stop');
     _ringBuffer.reset();
     _tracker.reset();
     _scrollController.stop();
@@ -269,6 +298,12 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
       sumSq += v * v;
     }
     final rms = count > 0 ? math.sqrt(sumSq / count) : 0.0;
+    if (!_loggedFirstChunk) {
+      _loggedFirstChunk = true;
+      AppLogBuffer.instance.log(
+        'Tuner: first PCM chunk len=${chunk.samples.length}, sr=${chunk.sampleRate}, rms=${rms.toStringAsFixed(5)}',
+      );
+    }
     final targetLevel = rmsToMeterLevel(rms);
 
     final now = DateTime.now();
