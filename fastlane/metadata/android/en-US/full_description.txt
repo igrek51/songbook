@@ -1,13 +1,31 @@
-Songbook is a free, open-source song lyrics and chords viewer for guitar, ukulele, mandolin, piano, and singing.
+Songbook is a 100% free, ad-free, open-source song lyrics and chords viewer for guitar, ukulele, mandolin, piano, and singing. Built for practice, campfires, jam sessions, and live gigs - completely offline, with no subscriptions and no paywalls.
 
-Key features:
-- Offline song catalog with fast search across titles, artists, and lyrics, plus language filtering
-- Clean chord rendering (chords above lyrics, inline, aligned right, chords only, or lyrics only) and non-wrapping guitar tab sections
-- Instant transposition with per-song memory and multiple notations (English, German, Dutch, Solfege, Japanese)
-- Smooth autoscroll with eye-focus guide, volume key speed control, and headset media button support
-- Vector chord diagrams for guitar, ukulele, mandolin, and piano, plus a reverse fretboard chord detector
-- Strumming pattern viewer and beat playback
-- Personal songs organized in folders, full chord editor with 11 formatting tools, and local version history
-- CrossTrack for quick cross-device editing and SongCast for live shared setlists and synchronized scrolling
-- User-owned backups via portable JSON files, local/SAF folders, and Android v1 backup import
-- 100% free and open-source (GPL-3.0): zero ads, zero in-app purchases, zero analytics, and zero proprietary Google Play dependencies
+Play & perform cleanly:
+- Offline song catalog with instant search by title, artist, or lyrics fragment, plus language filters
+- Highlighted chords in 5 display styles: inline, chords above lyrics, aligned right, chords only, or lyrics only
+- Instant transposition to any key with automatic key detection, Capo indicator, and per-song key memory
+- Smooth hands-free autoscroll with fine speed control, eye-focus reading line, per-song speed memory, and fullscreen mode
+- Keep screen awake while playing; control scrolling with volume buttons, keyboard arrows, D-pad, headset button, or external pedal
+- 6 chord notations: English (Am Bb B C), German (a b H C / Fis), Dutch, Solfege (Do Re Mi), and Japanese
+
+Chord diagrams, detector & built-in tuner:
+- Interactive vector chord diagrams with multiple voicings for guitar, ukulele, mandolin, and piano
+- Tap any chord in a song or diagram to hear how it sounds on guitar
+- Reverse chord detector: tap frets on the fretboard or keys on a 2-octave piano to identify any chord
+- Real-time chromatic tuner with live pitch graph, cent accuracy, and Hz readout for any instrument or tuning
+- Strumming pattern guide with beat playback
+
+Play together with SongCast:
+- Start a live SongCast room and share your current song, transposition, slide lines, scrolling, and setlist queue with friends in real time
+- Everyone follows along on their own phone, tablet, or browser with their own preferred font size, instrument, and chord style
+
+Your own songs, playlists & cloud sync:
+- Organize personal songs in folders and create custom playlists and favorites
+- Built-in chord editor with auto-formatting tools, AI Composer prompts, local version history, and import from TXT, PDF, or ZIP
+- Automatic cloud backup and cross-device sync via your own Google Drive, plus portable JSON/ZIP export and local folder backup
+- Share custom songs and playlists with friends by link
+- Companion Web App (PWA) available at https://songbook.igrek.dev/app/
+
+100% free and open-source (GPL-3.0): zero ads, zero in-app purchases, zero tracking.
+Manual: https://igrek51.github.io/songbook
+Source code: https://github.com/igrek51/songbook

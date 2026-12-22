@@ -1,13 +1,33 @@
-Śpiewnik (Songbook) to darmowa, otwartoźródłowa aplikacja z tekstami piosenek i akordami na gitarę, ukulele, mandolinę, pianino oraz do wspólnego śpiewania.
+Śpiewnik (Songbook) to w 100% darmowa, otwartoźródłowa aplikacja bez reklam z tekstami piosenek i chwytami na gitarę, ukulele, mandolinę, pianino oraz do wspólnego śpiewania. Idealna na ognisko, próby, wspólne granie i występy na żywo - działa w pełni offline, bez abonamentów i ukrytych opłat.
 
-Najważniejsze funkcje:
-- Katalog piosenek działający offline z szybkim wyszukiwaniem po tytule, wykonawcy i tekście oraz filtrem języków
-- Czytelne wyświetlanie akordów (nad tekstem, w linii, z prawej, same akordy lub sam tekst) oraz obsługa tabulatur gitarowych
-- Błyskawiczna transpozycja z zapamiętywaniem ustawień dla piosenki i wieloma notacjami akordów
-- Płynne autoprzewijanie z regulacją prędkości przyciskami głośności oraz obsługą przycisku słuchawek
-- Wektorowe diagramy chwytów na gitarę, ukulele, mandolinę i pianino oraz wykrywacz akordów na gryfie
-- Podgląd i odtwarzanie wzorów bicia gitarowego
-- Własne piosenki w folderach, edytor akordów z narzędziami formatowania i lokalna historia wersji
-- CrossTrack do wygodnej edycji między urządzeniami oraz SongCast do wspólnego grania na żywo
-- Kopie zapasowe w otwartym formacie JSON, automatyczny zapis do wybranego folderu i import kopii ze starej wersji v1
-- W 100% darmowa i open-source (GPL-3.0): zero reklam, zero mikropłatności i zero zamkniętych bibliotek Google Play
+W bazie znajdziesz setki piosenek z akordami: polskie i zagraniczne hity rockowe, piosenki ogniskowe, harcerskie, turystyczne, szanty, ballady, kolędy i wiele innych - a katalog możesz dowolnie poszerzać o własne utwory.
+
+Czytaj i graj wygodnie:
+- Katalog piosenek działający offline z szybkim wyszukiwaniem po tytule, wykonawcy lub fragmencie tekstu oraz filtrowaniem języków
+- Czytelne, podświetlane akordy w 5 stylach wyświetlania: w linii, nad tekstem, wyrównane do prawej, same akordy lub sam tekst
+- Błyskawiczna transpozycja do dowolnej tonacji z rozpoznawaniem tonacji, obsługą kapodastra i zapamiętywaniem ustawień dla piosenki
+- Płynne autoprzewijanie tekstu z precyzyjną regulacją prędkości, linią prowadzącą wzrok, trybem pełnoekranowym i niegasnącym ekranem
+- Sterowanie bez odrywania rąk: przyciski głośności, strzałki klawiatury, D-pad, przycisk zestawu słuchawkowego lub zewnętrzny pedał
+- 6 notacji akordów: polska/niemiecka (a b H C / Fis), angielska (Am Bb B C), holenderska, solfeż (Do Re Mi) oraz japońska
+
+Diagramy chwytów, wykrywacz i stroik chromatyczny:
+- Interaktywne diagramy akordów w wielu układach na gitarę, ukulele, mandolinę i pianino
+- Odsłuch brzmienia akordu po kliknięciu w piosence lub w słowniku chwytów
+- Wykrywacz akordów: zaznacz progi na gryfie lub klawisze na pianinie, aby rozpoznać dowolny chwyt
+- Wbudowany stroik chromatyczny w czasie rzeczywistym z wykresem wysokości dźwięku (centy i Hz) do strojenia gitary i innych instrumentów
+- Wzory bicia gitarowego z podglądem i odsłuchem rytmu
+
+Wspólne granie na żywo (SongCast):
+- Utwórz pokój SongCast i udostępniaj znajomym bieżącą piosenkę, transpozycję, slajdy tekstu, przewijanie oraz kolejkę playlisty w czasie rzeczywistym
+- Każdy uczestnik śledzi utwór na swoim telefonie, tablecie lub w przeglądarce z własnym rozmiarem czcionki i stylem akordów
+
+Własne piosenki, playlisty i synchronizacja:
+- Dodawaj własne piosenki, porządkuj je w folderach oraz twórz playlisty i ulubione
+- Rozbudowany edytor akordów z narzędziami automatycznego formatowania, wsparciem AI Composer, historią wersji i importem z plików TXT, PDF oraz ZIP
+- Automatyczna kopia zapasowa i synchronizacja między urządzeniami na Twoim Dysku Google oraz eksport/import kopii JSON/ZIP i zapis w folderze lokalnym
+- Udostępnianie własnych piosenek i playlist znajomym przez link
+- Aplikacja webowa (PWA) dostępna pod adresem https://songbook.igrek.dev/app/
+
+W 100% darmowa i open-source (GPL-3.0): zero reklam, zero mikropłatności, zero śledzenia.
+Podręcznik: https://igrek51.github.io/songbook
+Kod źródłowy: https://github.com/igrek51/songbook

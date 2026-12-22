@@ -1,31 +1,45 @@
-Śpiewnik z tekstami piosenek i akordami do grania na gitarze i pianinie
+# Google Play Store Listing (Polski)
 
+## Tytuł aplikacji (maks. 30 znaków)
+Songbook: Śpiewnik i Chwyty na Gitarę
 
-Songbook to śpiewnik z tekstami piosenek i akordami do grania i śpiewania na gitarze i pianinie.
+## Krótki opis (maks. 80 znaków)
+Śpiewnik offline: chwyty, teksty, transpozycja, stroik, udostępnianie, własne piosenki. Bez reklam.
 
-Główne funkcje:
+## Pełny opis (maks. 4000 znaków)
+Śpiewnik (Songbook) to w 100% darmowa, otwartoźródłowa aplikacja bez reklam z tekstami piosenek i chwytami na gitarę, ukulele, mandolinę, pianino oraz do wspólnego śpiewania. Idealna na ognisko, próby, wspólne granie i występy na żywo - działa w pełni offline, bez abonamentów i ukrytych opłat.
 
-- Podświetlanie akordów w tekście piosenki
-- Transpozycja akordów (zmiana dowolnej piosenki na dowolną tonację)
-- Automatyczne przewijanie tekstu podczas grania
-- Dodawanie własnych piosenek z zaawansowanym edytorem akordów
-- Playlisty z piosenkami
-- Diagramy akordów dla gitary, ukulele, mandoliny oraz na pianino
-- Protokół Song Cast - Udostępnianie i wyświetlanie piosenek na wielu urządzeniach przez Internet
-- Wsparcie dla kilku notacji akordów: Niemiecka ("a b B H C d"), Angielska ("Am Bbm Bb B C Dm"), Solfeż ("Do Re Mi Fa"), Holenderska, Japońska
-- Rozpoznawanie tonacji piosenki
-- Automatyczne wykrywanie akordów
-- Wybór stylu wyświetlania akordów
-- Synchronizacja własnych piosenek i ustawień między wieloma urządzeniami, kopie zapasowe i odzyskiwanie wszystkich danych aplikacji
-- Edycja zsynchronizowanych piosenek w edytorze on-line
-- Udostępnianie piosenek przez link
-- Niegasnący wyświetlacz podczas grania
-- Import i Eksport piosenek z / do plików lub dysku Google
-- Sterowanie strzałkami klawiatury, D-pad, przyciskiem zestawu słuchawkowego lub zewnętrznym pedałem
+W bazie znajdziesz setki piosenek z akordami: polskie i zagraniczne hity rockowe, piosenki ogniskowe, harcerskie, turystyczne, szanty, ballady, kolędy i wiele innych - a katalog możesz dowolnie poszerzać o własne utwory.
 
-Songbook jest narzędziem skupionym na gitarzystach, pianistach i innych muzykach, ale również świetnie nadaje się do wyświetlania tekstów piosenek na urządzeniach mobilnych.
-Śpiewnik gitarowy posiada wiele piosenek z akordami, a w tym piosenki polskich artystów, piosenki ogniskowe, harcerskie, żołnierskie, polskie kolędy, szanty oraz wiele innych.
-Baza aplikacji może być łatwo rozszerzana o własne piosenki użytkowników.
+CZYTAJ I GRAJ WYGODNIE
+- Katalog piosenek działający offline z szybkim wyszukiwaniem po tytule, wykonawcy lub fragmencie tekstu oraz filtrowaniem języków
+- Czytelne, podświetlane akordy w 5 stylach wyświetlania: w linii, nad tekstem, wyrównane do prawej, same akordy lub sam tekst
+- Błyskawiczna transpozycja do dowolnej tonacji z rozpoznawaniem tonacji, obsługą kapodastra i zapamiętywaniem ustawień dla piosenki
+- Płynne autoprzewijanie tekstu z precyzyjną regulacją prędkości, linią prowadzącą wzrok, trybem pełnoekranowym i niegasnącym ekranem
+- Sterowanie bez odrywania rąk: przyciski głośności, strzałki klawiatury, D-pad, przycisk zestawu słuchawkowego lub zewnętrzny pedał
+- 6 notacji akordów: polska/niemiecka (a b H C / Fis), angielska (Am Bb B C), holenderska, solfeż (Do Re Mi) oraz japońska
 
-Sprawdź podręcznik dla użytkowników na https://igrek51.github.io/songbook
-oraz https://github.com/igrek51/songbook
+DIAGRAMY CHWYTÓW, WYKRYWACZ I STROIK CHROMATYCZNY
+- Interaktywne diagramy akordów w wielu układach na gitarę, ukulele, mandolinę i pianino
+- Odsłuch brzmienia akordu po kliknięciu w piosence lub w słowniku chwytów
+- Wykrywacz akordów: zaznacz progi na gryfie lub klawisze na pianinie, aby rozpoznać dowolny chwyt
+- Wbudowany stroik chromatyczny w czasie rzeczywistym z wykresem wysokości dźwięku (centy i Hz) do strojenia gitary i innych instrumentów
+- Wzory bicia gitarowego z podglądem i odsłuchem rytmu
+
+WSPÓLNE GRANIE NA ŻYWO (SONGCAST)
+- Utwórz pokój SongCast i udostępniaj znajomym bieżącą piosenkę, transpozycję, slajdy tekstu, przewijanie oraz kolejkę playlisty w czasie rzeczywistym
+- Każdy uczestnik śledzi utwór na swoim telefonie, tablecie lub w przeglądarce z własnym rozmiarem czcionki i stylem akordów
+
+WŁASNE PIOSENKI, PLAYLISTY I SYNCHRONIZACJA
+- Dodawaj własne piosenki, porządkuj je w folderach oraz twórz playlisty i ulubione
+- Rozbudowany edytor akordów z narzędziami automatycznego formatowania, wsparciem AI Composer, historią wersji i importem z plików TXT, PDF oraz ZIP
+- Automatyczna kopia zapasowa i synchronizacja między urządzeniami na Twoim Dysku Google oraz eksport/import kopii JSON/ZIP i zapis w folderze lokalnym
+- Udostępnianie własnych piosenek i playlist znajomym przez link
+- Dostępna także jako aplikacja webowa (PWA) w przeglądarce na komputerze i telefonie: https://songbook.igrek.dev/app/
+
+W 100% DARMOWA I OPEN SOURCE (GPL-3.0)
+- Zero reklam, zero mikropłatności, zero śledzenia
+- Działa na telefonach, tabletach, Android TV oraz w przeglądarce
+
+Podręcznik dla użytkowników: https://igrek51.github.io/songbook
+Kod źródłowy na GitHubie: https://github.com/igrek51/songbook
