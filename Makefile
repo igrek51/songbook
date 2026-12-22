@@ -1,7 +1,7 @@
 .PHONY: setup build test install app list-emulators start-emulator run-emulator \
 	fl-get fl-codegen fl-analyze fl-test fl-test-golden fl-web-run fl-web-build fl-web-serve \
 	fl-web-screenshots fl-web-sync-api fl-web-deploy fl-fdroid-check fl-seed-catalog \
-	fl-linux-run fl-linux-build fl-apk-debug fl-apk-release fl-apk-foss-release fl-apk-install \
+	fl-linux-run fl-linux-build fl-apk-debug fl-apk-release fl-apk-foss-release fl-aab-release fl-apk-install \
 	fl-android-deploy fl-android-run fl-android-run-debug fl-clean
 
 FLUTTER_DIR := flutter
@@ -120,6 +120,9 @@ fl-apk-release:
 
 fl-apk-foss-release:
 	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor foss
+
+fl-aab-release:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build appbundle --release --flavor play
 
 fl-apk-install:
 	$(ADB) install -r $(FLUTTER_DIR)/build/app/outputs/flutter-apk/app-play-release.apk
