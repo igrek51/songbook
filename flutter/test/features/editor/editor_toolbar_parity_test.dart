@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +14,17 @@ import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/admin/admin_proposal_editor_screen.dart';
 import 'package:songbook/features/admin/admin_service.dart';
 import 'package:songbook/platform/secure_kv.dart';
+
+class _SignedInAdminAuthNotifier extends AdminAuthNotifier {
+  @override
+  AdminAuthState build() => AdminAuthState(
+    tokenInfo: AdminTokenInfo(
+      id: 'admin-1',
+      name: 'Test Admin',
+      scopes: const ['songs:write', 'proposals:review'],
+    ),
+  );
+}
 
 class _NoopSeedLoader extends CatalogSeedLoader {
   _NoopSeedLoader(CatalogStore store) : super(catalogStore: store);
@@ -64,13 +76,205 @@ void main() {
     await tester.pumpAndSettle();
     expect(lyricsField.focusNode!.hasFocus, isFalse);
 
-    await tester.tap(find.byKey(const ValueKey<String>('editor_wrap_brackets_btn')));
+    final wrapBtn = find.byKey(const ValueKey<String>('editor_wrap_brackets_btn'));
+    await tester.ensureVisible(wrapBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(wrapBtn);
     await tester.pumpAndSettle();
 
     expect(lyricsField.controller!.text, 'Hello []world');
     expect(lyricsField.focusNode!.hasFocus, isTrue);
     expect(lyricsField.controller!.selection, const TextSelection.collapsed(offset: 7));
   });
+
+  testWidgets(
+    'My Songs editor toolbar has exact button order, horizontal scrolling, working Reformat/Select Line/Duplicate/Copy/Paste, and bottom validation banner visible above mobile keyboard',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      String clipboardText = '';
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            final args = call.arguments as Map<dynamic, dynamic>;
+            clipboardText = (args['text'] as String?) ?? '';
+            return null;
+          }
+          if (call.method == 'Clipboard.getData') {
+            return <String, dynamic>{'text': clipboardText};
+          }
+          return null;
+        },
+      );
+      addTearDown(() {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        );
+      });
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final router = createAppRouter(initialLocation: '/editor/new');
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Metadata button renamed to "Edit metadata"
+      expect(find.text('Edit metadata'), findsOneWidget);
+
+      // 2. Toolbar is horizontally scrollable and buttons appear in exact order
+      final scrollFinder = find.byKey(
+        const ValueKey<String>('editor_toolbar_scroll'),
+      );
+      expect(scrollFinder, findsOneWidget);
+      final scrollWidget = tester.widget<SingleChildScrollView>(scrollFinder);
+      expect(scrollWidget.scrollDirection, Axis.horizontal);
+
+      // AI Helper is hidden for regular (non-admin) users.
+      expect(
+        find.byKey(const ValueKey<String>('editor_ai_helper_btn')),
+        findsNothing,
+      );
+      expect(find.text('AI Helper'), findsNothing);
+
+      const expectedKeys = <String>[
+        'editor_undo_btn',
+        'editor_redo_btn',
+        'editor_tools_btn',
+        'editor_reformat_btn',
+        'editor_detect_inline_btn',
+        'editor_add_tab_btn',
+        'editor_wrap_brackets_btn',
+        'editor_open_bracket_btn',
+        'editor_cursor_left_btn',
+        'editor_cursor_right_btn',
+        'editor_select_line_btn',
+        'editor_duplicate_btn',
+        'editor_copy_btn',
+        'editor_paste_btn',
+      ];
+      double prevX = double.negativeInfinity;
+      for (final keyName in expectedKeys) {
+        final finder = find.byKey(ValueKey<String>(keyName));
+        expect(finder, findsOneWidget);
+        final x = tester.getTopLeft(finder).dx;
+        expect(
+          x,
+          greaterThan(prevX),
+          reason: '$keyName should be strictly to the right of previous button',
+        );
+        prevX = x;
+      }
+
+      // Helper to scroll horizontally to a toolbar button and tap it.
+      Future<void> tapToolbar(String keyName) async {
+        final finder = find.byKey(ValueKey<String>(keyName));
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      final lyricsFinder = find.byType(TextField);
+      final lyricsField = tester.widget<TextField>(lyricsFinder);
+      final ctrl = lyricsField.controller!;
+
+      // 3. Validation error bar appears BELOW lyrics editor without shifting its top edge,
+      // and stays visible above mobile virtual keyboard when viewInsets.bottom > 0.
+      await tester.enterText(lyricsFinder, '[Am]Good line');
+      await tester.pumpAndSettle();
+      final topBeforeError = tester.getTopLeft(lyricsFinder).dy;
+      await tester.enterText(lyricsFinder, '[Am]Good line\n[G broken');
+      await tester.pumpAndSettle();
+
+      final bannerFinder = find.byKey(
+        const ValueKey<String>('editor_validation_banner'),
+      );
+      expect(bannerFinder, findsOneWidget);
+      final topAfterError = tester.getTopLeft(lyricsFinder).dy;
+      expect(topAfterError, equals(topBeforeError));
+      expect(
+        tester.getTopLeft(bannerFinder).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(lyricsFinder).dy),
+      );
+
+      // Simulate mobile virtual keyboard (300px tall at bottom)
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+
+      final bannerRectWithKeyboard = tester.getRect(bannerFinder);
+      expect(bannerRectWithKeyboard.top, greaterThanOrEqualTo(0));
+      expect(bannerRectWithKeyboard.bottom, lessThanOrEqualTo(844 - 300 + 0.5));
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+
+      // 4. Reformat button cleans up whitespace & trailing spaces
+      await tester.enterText(lyricsFinder, '[Am]Hello   world   \n\n\n[G]Line two  ');
+      await tester.pumpAndSettle();
+      await tapToolbar('editor_reformat_btn');
+      expect(ctrl.text, '[Am]Hello world\n\n[G]Line two');
+
+      // 5. Select Line selects current line and expands to full lines on second tap
+      ctrl.value = const TextEditingValue(
+        text: 'First line\nSecond line\nThird line',
+        selection: TextSelection.collapsed(offset: 3),
+      );
+      await tester.pump();
+      await tapToolbar('editor_select_line_btn');
+      expect(ctrl.selection, const TextSelection(baseOffset: 0, extentOffset: 11));
+      await tapToolbar('editor_select_line_btn');
+      expect(ctrl.selection, const TextSelection(baseOffset: 0, extentOffset: 23));
+
+      // 6. Duplicate repeats selected lines below (and current line when collapsed)
+      await tapToolbar('editor_duplicate_btn');
+      expect(
+        ctrl.text,
+        'First line\nSecond line\nFirst line\nSecond line\nThird line',
+      );
+
+      ctrl.value = const TextEditingValue(
+        text: 'Alpha\nBeta',
+        selection: TextSelection.collapsed(offset: 2),
+      );
+      await tester.pump();
+      await tapToolbar('editor_duplicate_btn');
+      expect(ctrl.text, 'Alpha\nAlpha\nBeta');
+
+      // 7. Copy copies selection to clipboard & Paste inserts clipboard at cursor
+      ctrl.value = const TextEditingValue(
+        text: 'Hello [Am]world',
+        selection: TextSelection(baseOffset: 6, extentOffset: 10),
+      );
+      await tester.pump();
+      await tapToolbar('editor_copy_btn');
+      expect(clipboardText, '[Am]');
+
+      ctrl.selection = const TextSelection.collapsed(offset: 0);
+      await tester.pump();
+      await tapToolbar('editor_paste_btn');
+      expect(ctrl.text, '[Am]Hello [Am]world');
+    },
+  );
 
   testWidgets('AdminProposalEditorScreen has full My Songs editor tools including existing-chord quick insert chips', (
     tester,
@@ -135,5 +339,51 @@ void main() {
 
     // Missing artist creation prompt is still available via AdminArtistPicker!
     expect(find.textContaining('Create'), findsWidgets);
+  });
+
+  testWidgets('SongEditorScreen shows AI Helper button only when signed in as admin', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final db = SongbookDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final catalogStore = DriftCatalogStore(db);
+    final router = createAppRouter(initialLocation: '/editor/new');
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+          catalogSeedLoaderProvider.overrideWithValue(
+            _NoopSeedLoader(catalogStore),
+          ),
+          adminAuthProvider.overrideWith(_SignedInAdminAuthNotifier.new),
+          appRouterProvider.overrideWithValue(router),
+        ],
+        child: const SongbookApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final detectBtn = find.byKey(
+      const ValueKey<String>('editor_detect_inline_btn'),
+    );
+    final aiBtn = find.byKey(const ValueKey<String>('editor_ai_helper_btn'));
+    final tabBtn = find.byKey(const ValueKey<String>('editor_add_tab_btn'));
+    expect(aiBtn, findsOneWidget);
+    expect(
+      tester.getTopLeft(aiBtn).dx,
+      greaterThan(tester.getTopLeft(detectBtn).dx),
+    );
+    expect(
+      tester.getTopLeft(tabBtn).dx,
+      greaterThan(tester.getTopLeft(aiBtn).dx),
+    );
   });
 }

@@ -72,7 +72,7 @@ class SecretCommander {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) {
       return const SecretCommandResult(
-        message: 'Enter a command or type "help".',
+        message: 'Enter a command.',
         isError: true,
       );
     }
@@ -227,7 +227,7 @@ class SecretCommander {
 
       default:
         return SecretCommandResult(
-          message: 'Unknown command "$cmd". Type "help" for available commands.',
+          message: 'Unknown command "$cmd".',
           isError: true,
         );
     }

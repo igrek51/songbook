@@ -12,6 +12,7 @@ import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/chord_audio.dart';
 import '../account/account_screens.dart';
+import '../admin/admin_service.dart';
 import '../catalog/library_controller.dart';
 import '../preview/lyrics_canvas.dart';
 import '../preview/preview_panels.dart';
@@ -1203,6 +1204,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     final isSplitDesktop = width >= _splitPreviewBreakpoint;
     final colorScheme = Theme.of(context).colorScheme;
     final metadataParts = _metadataSummaryParts(s, library);
+    final isAdmin = ref.watch(adminAuthProvider.select((a) => a.isSignedIn));
 
     final editorPane = Column(
       children: [
@@ -1269,7 +1271,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  s.editLabel,
+                  s.t('Edit metadata', 'Edytuj metadane'),
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: colorScheme.primary,
                     fontWeight: FontWeight.w600,
@@ -1287,7 +1289,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         const Divider(height: 1),
         SongLyricsToolbar(
           session: _editorSession,
-          onOpenAiHelper: _showAiHelperSheet,
+          onOpenAiHelper: isAdmin ? _showAiHelperSheet : null,
+          showValidationBanner: false,
         ),
         const Divider(height: 1),
         Expanded(
@@ -1314,6 +1317,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
             ),
           ),
         ),
+        SongLyricsValidationBanner(session: _editorSession),
       ],
     );
 

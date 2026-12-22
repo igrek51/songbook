@@ -213,12 +213,12 @@ class AppStrings {
         'Filtry języków piosenek, szukanie w tekście, synchronizacja, losowanie',
       ),
       'backup' => _t(
-        'Account nickname, Cloud Backup, JSON & v1 .bak backup, folder sync',
-        'Nick konta, kopia w chmurze, kopia JSON i v1 .bak, folder lokalny',
+        'Account nickname, Cloud Sync & Backup, JSON & v1 .bak backup, folder sync',
+        'Nick konta, synchronizacja w chmurze, kopia JSON i v1 .bak, folder lokalny',
       ),
       'about' => _t(
-        'Chord format guide, keyboard shortcuts, changelog, version, admin',
-        'Poradnik formatowania, skróty klawiszowe, historia zmian, wersja, admin',
+        'Chord format guide, keyboard shortcuts, changelog, version, diagnostics',
+        'Poradnik formatowania, skróty klawiszowe, historia zmian, wersja, diagnostyka',
       ),
       _ => '',
     };

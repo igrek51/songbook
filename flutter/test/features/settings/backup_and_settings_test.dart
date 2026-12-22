@@ -647,7 +647,8 @@ void main() {
         await tester.tap(find.text('Sync & Data'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Cloud Backup'), findsOneWidget);
+        expect(find.text('Cloud Sync & Backup'), findsOneWidget);
+        expect(find.text('Cloud Backup'), findsNothing);
         expect(find.text('Google Drive (Songbook/ folder)'), findsNothing);
         expect(find.text('Cross-Device Editing'), findsNothing);
         expect(find.text('CrossTrack Sync'), findsNothing);
@@ -674,13 +675,22 @@ void main() {
         expect(await driveClient.isSignedIn(), isTrue);
         expect(find.text('Finish Google Drive sign-in'), findsNothing);
         expect(find.text('Sign in with Google'), findsNothing);
-        expect(
-          find.text('Automatic backup & sync'),
-          findsOneWidget,
+        expect(find.text('Cloud Sync & Backup'), findsOneWidget);
+        expect(find.text('Sync Data folder'), findsOneWidget);
+        expect(find.text('Sync custom songs after edits'), findsOneWidget);
+        expect(find.text('Sync settings automatically'), findsOneWidget);
+        final customSongsSwitch = tester.widget<SwitchListTile>(
+          find.byKey(const ValueKey<String>('cloud_sync_custom_songs_switch')),
         );
+        final autoSettingsSwitch = tester.widget<SwitchListTile>(
+          find.byKey(const ValueKey<String>('cloud_auto_sync_switch')),
+        );
+        expect(customSongsSwitch.value, isTrue);
+        expect(autoSettingsSwitch.value, isTrue);
+        expect(find.text('Import portable backup (JSON)'), findsNothing);
         expect(find.text('Connected to Google Drive.'), findsOneWidget);
 
-        // Tap "Open Songbook/" button next to Cloud Backup -> opens exact Drive folder URL.
+        // Tap "Sync Data folder" button next to Cloud Sync & Backup -> opens exact Drive folder URL.
         final openFolderBtn = find.byKey(
           const ValueKey<String>('open_drive_folder_btn'),
         );
@@ -728,7 +738,11 @@ void main() {
           const ValueKey<String>('settings_about_github_repo_tile'),
         );
         expect(repoTile, findsOneWidget);
-        expect(find.text('Source code (GitHub)'), findsOneWidget);
+        expect(
+          find.text('Source code (Free & Open-Source)'),
+          findsOneWidget,
+        );
+        expect(find.text('Free & Open-Source (GPL-3.0)'), findsNothing);
         expect(find.text('https://github.com/igrek51/songbook'), findsOneWidget);
         await tester.tap(repoTile);
         await tester.pumpAndSettle();
@@ -737,11 +751,13 @@ void main() {
           contains('https://github.com/igrek51/songbook'),
         );
 
-        // Non-Android / FOSS bridge hides "Rate the app" completely.
+        // Non-Android / FOSS bridge hides "Rate the app" completely, and About hides Admin tile.
         expect(
           find.byKey(const ValueKey<String>('settings_about_rate_app_tile')),
           findsNothing,
         );
+        expect(find.text('Open Admin Panel'), findsNothing);
+        expect(find.text('Admin login'), findsNothing);
       },
     );
 
@@ -998,7 +1014,26 @@ void main() {
 
         expect(await driveClient.isSignedIn(), isTrue);
         expect(find.text('Sync & Data'), findsOneWidget);
-        expect(find.text('Automatic backup & sync'), findsOneWidget);
+        expect(find.text('Sync custom songs after edits'), findsOneWidget);
+        expect(find.text('Sync settings automatically'), findsOneWidget);
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.byKey(
+                  const ValueKey<String>('cloud_sync_custom_songs_switch'),
+                ),
+              )
+              .value,
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.byKey(const ValueKey<String>('cloud_auto_sync_switch')),
+              )
+              .value,
+          isTrue,
+        );
         expect(find.text('Connected to Google Drive.'), findsOneWidget);
       },
     );

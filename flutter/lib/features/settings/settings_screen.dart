@@ -18,7 +18,6 @@ import '../../l10n/app_strings.dart';
 import '../../platform/drive_oauth_helper.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
-import '../admin/admin_service.dart';
 import '../cast/cast_service.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
@@ -52,7 +51,7 @@ enum _SettingsCategory {
   ),
   backup(
     title: 'Sync & Data',
-    subtitle: 'Nickname, Cloud Backup, JSON & v1 .bak backups, folder sync',
+    subtitle: 'Nickname, Cloud Sync & Backup, JSON & v1 .bak backups, folder sync',
     icon: Icons.cloud_sync_outlined,
   ),
   about(
@@ -294,14 +293,14 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   ),
   _SearchableSettingEntry(
     keyId: 'cloud_backup',
-    title: 'Cloud Backup (Google Drive)',
-    titlePl: 'Kopia w chmurze (Dysk Google)',
+    title: 'Cloud Sync & Backup (Google Drive)',
+    titlePl: 'Synchronizacja i kopia w chmurze (Dysk Google)',
     subtitle:
-        'Automatic backup and sync of custom songs, playlists, and favorites',
+        'Sync custom songs after edits and automatically sync settings, playlists, and favorites',
     subtitlePl:
-        'Automatyczna kopia i synchronizacja własnych piosenek, playlist i ulubionych',
+        'Synchronizuj własne piosenki po zmianach oraz ustawienia, playlisty i ulubione',
     keywords:
-        'cloud backup google drive sync auto automatic songbook folder crosstrack kopia chmura dysk synchronizacja',
+        'cloud sync backup google drive auto automatic songbook folder crosstrack custom songs settings kopia chmura dysk synchronizacja',
     category: _SettingsCategory.backup,
   ),
   _SearchableSettingEntry(
@@ -379,8 +378,8 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   ),
   _SearchableSettingEntry(
     keyId: 'source_code',
-    title: 'Source code (GitHub)',
-    titlePl: 'Kod źródłowy (GitHub)',
+    title: 'Source code (Free & Open-Source)',
+    titlePl: 'Kod źródłowy (Darmowa i otwarta)',
     subtitle: 'Songbook project on GitHub (github.com/igrek51/songbook)',
     subtitlePl: 'Projekt Songbook na GitHub (github.com/igrek51/songbook)',
     keywords: 'source code github repo repository songbook open source foss gpl kod źródłowy',
@@ -388,11 +387,11 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   ),
   _SearchableSettingEntry(
     keyId: 'admin_secret',
-    title: 'Admin login & diagnostics commands',
-    titlePl: 'Logowanie admina i komendy diagnostyczne',
-    subtitle: 'Sign in with a scoped admin token or run diagnostics commands',
-    subtitlePl: 'Zaloguj tokenem admina lub uruchom komendy diagnostyczne',
-    keywords: 'admin token login diagnostics secret commands console udid reset komendy logi',
+    title: 'Diagnostics commands',
+    titlePl: 'Komendy diagnostyczne',
+    subtitle: 'Run diagnostics and quick commands',
+    subtitlePl: 'Uruchom komendy diagnostyczne i szybkie polecenia',
+    keywords: 'diagnostics secret commands console udid reset komendy logi',
     category: _SettingsCategory.about,
   ),
 ];
@@ -2133,52 +2132,6 @@ class _BackupAccountSettingsBodyState
     }
   }
 
-  Future<void> _importPortableJsonDialog() async {
-    final s = AppStrings.of(context);
-    final result = await showDialog<({String raw, bool merge})>(
-      context: context,
-      builder: (dialogContext) => _ImportBackupDialog(
-        title: s.t('Import Portable JSON Backup', 'Importuj kopię JSON'),
-        hintText: s.t(
-          'Paste exported Songbook JSON backup...',
-          'Wklej wyeksportowaną kopię JSON z Songbooka...',
-        ),
-      ),
-    );
-    if (result == null || result.raw.trim().isEmpty || !mounted) return;
-    setState(() => _busy = true);
-    try {
-      final report = await ref
-          .read(portableBackupServiceProvider)
-          .importPortableBackupJson(result.raw, merge: result.merge);
-      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.t(
-              'Imported ${report.customSongsCount} custom songs, ${report.playlistsCount} playlists, ${report.favouritesCount} favorites.',
-              'Zaimportowano ${report.customSongsCount} własnych piosenek, ${report.playlistsCount} playlist, ${report.favouritesCount} ulubionych.',
-            ),
-          ),
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        final msg = _formatSettingsError(s, e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t('Import failed: $msg', 'Import nie powiódł się: $msg'),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _importLegacyV1Dialog() async {
     final s = AppStrings.of(context);
     final result = await showDialog<({String raw, bool merge})>(
@@ -2292,10 +2245,12 @@ class _BackupAccountSettingsBodyState
     }
     setState(() => _busy = true);
     try {
-      final raw = await ref
+      final report = await ref
           .read(driveBackupClientProvider)
-          .downloadBackupJson();
-      if (raw == null) {
+          .restoreFromDrive(
+            backupService: ref.read(portableBackupServiceProvider),
+          );
+      if (report == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -2310,9 +2265,6 @@ class _BackupAccountSettingsBodyState
         }
         return;
       }
-      final report = await ref
-          .read(portableBackupServiceProvider)
-          .importPortableBackupJson(raw, merge: true);
       await ref.read(libraryControllerProvider.notifier).reloadFromStore();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2500,11 +2452,9 @@ class _BackupAccountSettingsBodyState
           _driveSignedIn = loopbackOk;
         });
         if (loopbackOk) {
-          unawaited(
-            ref
-                .read(libraryControllerProvider.notifier)
-                .syncWithDriveNow(forcePull: true),
-          );
+          final notifier = ref.read(libraryControllerProvider.notifier);
+          await notifier.enableDriveAutoSyncDefaultsIfFirstSignIn();
+          unawaited(notifier.syncWithDriveNow(forcePull: true));
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -2619,11 +2569,9 @@ class _BackupAccountSettingsBodyState
           ),
         );
       } else {
-        unawaited(
-          ref
-              .read(libraryControllerProvider.notifier)
-              .syncWithDriveNow(forcePull: true),
-        );
+        final notifier = ref.read(libraryControllerProvider.notifier);
+        await notifier.enableDriveAutoSyncDefaultsIfFirstSignIn();
+        unawaited(notifier.syncWithDriveNow(forcePull: true));
       }
     } catch (e) {
       if (!mounted) return;
@@ -2724,7 +2672,10 @@ class _BackupAccountSettingsBodyState
                     children: [
                       Expanded(
                         child: Text(
-                          s.t('Cloud Backup', 'Kopia w chmurze'),
+                          s.t(
+                            'Cloud Sync & Backup',
+                            'Synchronizacja i kopia w chmurze',
+                          ),
                           style: Theme.of(context).textTheme.titleSmall
                               ?.copyWith(color: colorScheme.primary),
                         ),
@@ -2738,7 +2689,10 @@ class _BackupAccountSettingsBodyState
                           ),
                           icon: const Icon(Icons.open_in_new, size: 16),
                           label: Text(
-                            s.t('Backup folder', 'Folder kopii'),
+                            s.t(
+                              'Sync Data folder',
+                              'Folder danych synchronizacji',
+                            ),
                           ),
                         ),
                     ],
@@ -2822,17 +2776,43 @@ class _BackupAccountSettingsBodyState
                     ),
                 ] else ...[
                   SwitchListTile(
-                    key: const ValueKey<String>('cloud_auto_sync_switch'),
+                    key: const ValueKey<String>(
+                      'cloud_sync_custom_songs_switch',
+                    ),
                     title: Text(
                       s.t(
-                        'Automatic backup & sync',
-                        'Automatyczna kopia i synchronizacja',
+                        'Sync custom songs after edits',
+                        'Synchronizuj własne piosenki po zmianach',
                       ),
                     ),
                     subtitle: Text(
                       s.t(
-                        'Sync custom songs, playlists, and favorites to Google Drive after edits · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
-                        'Synchronizuj własne piosenki, playlisty i ulubione z Dyskiem Google po zmianach · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                        'Automatically sync custom songs across devices (songbook-custom-songs.json)',
+                        'Automatycznie synchronizuj własne piosenki między urządzeniami (songbook-custom-songs.json)',
+                      ),
+                    ),
+                    value: settings.keepCustomSongsInSync,
+                    onChanged: (v) => unawaited(
+                      ref
+                          .read(libraryControllerProvider.notifier)
+                          .updateSettings(
+                            settings.copyWith(keepCustomSongsInSync: v),
+                            triggerAutoBackup: false,
+                          ),
+                    ),
+                  ),
+                  SwitchListTile(
+                    key: const ValueKey<String>('cloud_auto_sync_switch'),
+                    title: Text(
+                      s.t(
+                        'Sync settings automatically',
+                        'Synchronizuj ustawienia automatycznie',
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.t(
+                        'Automatically back up and sync settings, favorites, playlists, and song preferences (songbook-settings.json)',
+                        'Automatycznie synchronizuj ustawienia, ulubione, playlisty i preferencje piosenek (songbook-settings.json)',
                       ),
                     ),
                     value: settings.syncBackupAutomatically,
@@ -2841,6 +2821,7 @@ class _BackupAccountSettingsBodyState
                           .read(libraryControllerProvider.notifier)
                           .updateSettings(
                             settings.copyWith(syncBackupAutomatically: v),
+                            triggerAutoBackup: false,
                           ),
                     ),
                   ),
@@ -2854,8 +2835,8 @@ class _BackupAccountSettingsBodyState
                     ),
                     subtitle: Text(
                       s.t(
-                        'Two-way per-song merge with Songbook/songbook-backup-v2.json · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
-                        'Dwukierunkowe łączenie piosenek z Songbook/songbook-backup-v2.json · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                        'Two-way merge of custom songs & settings files · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
+                        'Dwukierunkowe łączenie plików własnych piosenek i ustawień · ${_formatBackupTime(s, settings.lastDriveBackupTimestamp)}',
                       ),
                     ),
                     onTap: _busy ? null : _backupToDrive,
@@ -2944,17 +2925,6 @@ class _BackupAccountSettingsBodyState
             ),
             onTap: _importFromPickedFile,
           ),
-        ListTile(
-          leading: const Icon(Icons.file_upload_outlined),
-          title: Text(s.t('Import portable backup (JSON)', 'Importuj kopię (JSON)')),
-          subtitle: Text(
-            s.t(
-              'Paste & merge or restore from an exported backup',
-              'Wklej i połącz lub przywróć z wyeksportowanej kopii',
-            ),
-          ),
-          onTap: _importPortableJsonDialog,
-        ),
         ListTile(
           leading: const Icon(Icons.history_edu_outlined),
           title: Text(
@@ -3073,7 +3043,6 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
-    final isAdmin = ref.watch(adminAuthProvider.select((s) => s.isSignedIn));
     final inAppReviewSupported =
         ref.watch(inAppReviewSupportedProvider).value ?? false;
 
@@ -3199,7 +3168,10 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
             key: const ValueKey<String>('settings_about_github_repo_tile'),
             leading: const Icon(Icons.code),
             title: Text(
-              s.t('Source code (GitHub)', 'Kod źródłowy (GitHub)'),
+              s.t(
+                'Source code (Free & Open-Source)',
+                'Kod źródłowy (Darmowa i otwarta)',
+              ),
             ),
             subtitle: const Text('https://github.com/igrek51/songbook'),
             trailing: const Icon(Icons.open_in_new, size: 18),
@@ -3239,59 +3211,21 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
                 .openExternalUrl('https://songbook.igrek.dev/privacy'),
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.verified_outlined),
-          title: Text(
-            s.t('Free & Open-Source (GPL-3.0)', 'Darmowa i otwarta (GPL-3.0)'),
-          ),
-          subtitle: Text(
-            s.t(
-              'Zero ads, zero in-app purchases, zero analytics, and F-Droid ready.',
-              'Zero reklam, zero mikropłatności, zero analityki, zgodna z F-Droid.',
-            ),
-          ),
-        ),
         const Divider(),
         wrap(
           'admin_secret',
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.admin_panel_settings_outlined),
-                title: Text(
-                  isAdmin
-                      ? s.t('Open Admin Panel', 'Otwórz panel admina')
-                      : s.t('Admin login', 'Logowanie admina'),
-                ),
-                subtitle: Text(
-                  isAdmin
-                      ? s.t(
-                          'Signed in with scoped admin token',
-                          'Zalogowano tokenem administratora',
-                        )
-                      : s.t(
-                          'Sign in with a scoped token to review proposals and feedback',
-                          'Zaloguj się tokenem, aby przeglądać propozycje i wiadomości',
-                        ),
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => unawaited(context.push(AppRoutes.admin)),
+          ListTile(
+            leading: const Icon(Icons.terminal_outlined),
+            title: Text(
+              s.t('Diagnostics commands', 'Komendy diagnostyczne'),
+            ),
+            subtitle: Text(
+              s.t(
+                'Power-user diagnostics and quick commands',
+                'Diagnostyka i szybkie polecenia tekstowe',
               ),
-              ListTile(
-                leading: const Icon(Icons.terminal_outlined),
-                title: Text(
-                  s.t('Diagnostics commands', 'Komendy diagnostyczne'),
-                ),
-                subtitle: Text(
-                  s.t(
-                    'Power-user diagnostics and quick commands',
-                    'Diagnostyka i szybkie polecenia tekstowe',
-                  ),
-                ),
-                onTap: () => unawaited(showSecretCommandsDialog(context)),
-              ),
-            ],
+            ),
+            onTap: () => unawaited(showSecretCommandsDialog(context)),
           ),
         ),
       ],

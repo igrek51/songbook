@@ -372,11 +372,12 @@ void main() {
       );
       expect(fromScratch, contains('Song: Zegarek'));
       expect(fromScratch, contains('Artist: Test Band'));
-      expect(fromScratch, contains('Ultimate Guitar'));
-      expect(fromScratch, contains('spiewnik.wywrota.pl'));
+      expect(fromScratch, isNot(contains('Ultimate Guitar')));
+      expect(fromScratch, isNot(contains('spiewnik.wywrota.pl')));
       expect(fromScratch, contains("Oh can't you [C]see, you belong to [G]me"));
       expect(fromScratch, contains('ze[Am]garek'));
-      expect(fromScratch, contains('bez [G]gumy'));
+      expect(fromScratch, contains('("never [G]gonna", NEVER "never[G] gonna")'));
+      expect(fromScratch, isNot(contains('bez [G]gumy')));
       expect(fromScratch, contains('[Verse]'));
       expect(fromScratch, isNot(contains('Current lyrics / draft')));
 
@@ -389,6 +390,8 @@ void main() {
       );
       expect(withDraft, contains('Every Breath You Take'));
       expect(withDraft, contains('The Police'));
+      expect(withDraft, isNot(contains('Ultimate Guitar')));
+      expect(withDraft, isNot(contains('spiewnik.wywrota.pl')));
       expect(withDraft, contains('Current lyrics / draft to fix and format:'));
       expect(withDraft, contains('Every breath you take'));
       expect(withDraft, contains('fix typos or missing verses'));
@@ -399,7 +402,7 @@ void main() {
 Here is the song in Songbook format:
 ```text
 [Verse 1]
-Czy kocha[Am]łabyś mnie bez[G] gumy
+We are never[G] gonna give you up
 [Chorus]
 Oh can't you [C]see, you belong to [G]me
 [Zwrotka 2]
@@ -417,8 +420,8 @@ Hope this helps!
       expect(cleaned.formatted, isNot(contains('[Zwrotka 2]')));
       expect(cleaned.formatted, isNot(contains('Here is the song')));
       expect(cleaned.formatted, isNot(contains('Hope this helps')));
-      // Fixes trailing-word chord (`bez[G] gumy` -> `bez [G]gumy`) while preserving `ze[Am]garek`!
-      expect(cleaned.formatted, contains('bez [G]gumy'));
+      // Fixes trailing-word chord (`never[G] gonna` -> `never [G]gonna`) while preserving `ze[Am]garek`!
+      expect(cleaned.formatted, contains('never [G]gonna'));
       expect(cleaned.formatted, contains('ze[Am]garek'));
 
       // Auto-converts chords-above-lyrics fallback if the AI ignored inline rule.

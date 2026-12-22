@@ -183,7 +183,7 @@ void main() {
     expect(find.text('New Song'), findsOneWidget);
 
     // Edit title inside metadata sheet -> marks editor dirty.
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.text('Edit metadata'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Title'), 'Draft Song');
     await tester.tap(find.text('Done'));

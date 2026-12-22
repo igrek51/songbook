@@ -170,38 +170,66 @@ void main() {
         throw StateError('Unexpected API call: ${opts.path}');
       });
 
-      // Simulated Google Drive cloud state shared by Device 1 and Device 2.
-      String? storedDriveJson;
-      var driveVersion = 0;
-      var uploadCount = 0;
-      const backupFileId = 'drive-file-moved-99';
+      // Simulated Google Drive cloud state (2 separate files) shared by Device 1 and Device 2.
+      String? storedSongsJson;
+      String? storedSettingsJson;
+      var songsVersion = 0;
+      var settingsVersion = 0;
+      var songsUploadCount = 0;
+      var settingsUploadCount = 0;
+      const songsFileId = 'drive-songs-moved-99';
+      const settingsFileId = 'drive-settings-moved-99';
 
       final driveDio = Dio();
       driveDio.httpClientAdapter = _MockAdapter((opts) async {
         final path = opts.uri.path;
         final q = opts.queryParameters['q']?.toString() ?? '';
         // Direct file metadata or media read
-        if (path == '/drive/v3/files/$backupFileId' && opts.method == 'GET') {
+        if (path == '/drive/v3/files/$songsFileId' && opts.method == 'GET') {
           if (opts.queryParameters['alt'] == 'media') {
-            return (200, storedDriveJson ?? '');
+            return (200, storedSongsJson ?? '');
           }
-          if (storedDriveJson == null) return (404, {'error': 'not found'});
+          if (storedSongsJson == null) return (404, {'error': 'not found'});
           return (200, {
-            'id': backupFileId,
-            'name': 'Renamed_Backup.json',
-            'md5Checksum': 'md5-v$driveVersion',
+            'id': songsFileId,
+            'name': 'Renamed_Songs.json',
+            'md5Checksum': 'songs-md5-v$songsVersion',
+            'trashed': false,
+          });
+        }
+        if (path == '/drive/v3/files/$settingsFileId' && opts.method == 'GET') {
+          if (opts.queryParameters['alt'] == 'media') {
+            return (200, storedSettingsJson ?? '');
+          }
+          if (storedSettingsJson == null) return (404, {'error': 'not found'});
+          return (200, {
+            'id': settingsFileId,
+            'name': 'Renamed_Settings.json',
+            'md5Checksum': 'settings-md5-v$settingsVersion',
             'trashed': false,
           });
         }
         // Drive files list query (appProperties or name)
         if (path == '/drive/v3/files' && opts.method == 'GET') {
-          if (q.contains(kDriveRoleUnifiedBackup) && storedDriveJson != null) {
+          if (q.contains(kDriveRoleCustomSongs) && storedSongsJson != null) {
             return (200, {
               'files': [
                 {
-                  'id': backupFileId,
-                  'name': 'Renamed_Backup.json',
-                  'md5Checksum': 'md5-v$driveVersion',
+                  'id': songsFileId,
+                  'name': 'Renamed_Songs.json',
+                  'md5Checksum': 'songs-md5-v$songsVersion',
+                },
+              ],
+            });
+          }
+          if (q.contains(kDriveRoleSettingsBackup) &&
+              storedSettingsJson != null) {
+            return (200, {
+              'files': [
+                {
+                  'id': settingsFileId,
+                  'name': 'Renamed_Settings.json',
+                  'md5Checksum': 'settings-md5-v$settingsVersion',
                 },
               ],
             });
@@ -215,35 +243,58 @@ void main() {
           }
           return (200, {'files': <Object?>[]});
         }
-        // Multipart create backup file
+        // Multipart create file
         if (path == '/upload/drive/v3/files' && opts.method == 'POST') {
-          uploadCount++;
-          driveVersion++;
           final rawBody = opts.data.toString();
           final parts = rawBody.split('\r\n\r\n');
-          storedDriveJson = parts.last.split('\r\n--songbook_drive_boundary_v2--').first;
+          final jsonPart =
+              parts.last.split('\r\n--songbook_drive_boundary_v2--').first;
+          if (rawBody.contains(kDriveRoleCustomSongs)) {
+            songsUploadCount++;
+            songsVersion++;
+            storedSongsJson = jsonPart;
+            return (200, {
+              'id': songsFileId,
+              'name': kDriveCustomSongsFilename,
+              'md5Checksum': 'songs-md5-v$songsVersion',
+            });
+          }
+          settingsUploadCount++;
+          settingsVersion++;
+          storedSettingsJson = jsonPart;
           return (200, {
-            'id': backupFileId,
-            'name': kDriveBackupFilename,
-            'md5Checksum': 'md5-v$driveVersion',
+            'id': settingsFileId,
+            'name': kDriveSettingsFilename,
+            'md5Checksum': 'settings-md5-v$settingsVersion',
           });
         }
-        // Media patch existing backup file
-        if (path == '/upload/drive/v3/files/$backupFileId' &&
+        // Media patch existing file
+        if (path == '/upload/drive/v3/files/$songsFileId' &&
             opts.method == 'PATCH') {
-          uploadCount++;
-          driveVersion++;
-          storedDriveJson = opts.data.toString();
+          songsUploadCount++;
+          songsVersion++;
+          storedSongsJson = opts.data.toString();
           return (200, {
-            'id': backupFileId,
-            'name': 'Renamed_Backup.json',
-            'md5Checksum': 'md5-v$driveVersion',
+            'id': songsFileId,
+            'name': 'Renamed_Songs.json',
+            'md5Checksum': 'songs-md5-v$songsVersion',
+          });
+        }
+        if (path == '/upload/drive/v3/files/$settingsFileId' &&
+            opts.method == 'PATCH') {
+          settingsUploadCount++;
+          settingsVersion++;
+          storedSettingsJson = opts.data.toString();
+          return (200, {
+            'id': settingsFileId,
+            'name': 'Renamed_Settings.json',
+            'md5Checksum': 'settings-md5-v$settingsVersion',
           });
         }
         throw StateError('Unexpected Drive call: ${opts.method} ${opts.uri}');
       });
 
-      // Device 1: Sign in via stateless backend OAuth proxy & sync Song 1.
+      // Device 1: Sign in via stateless backend OAuth proxy & sync Song 1 + settings.
       final db1 = SongbookDatabase(NativeDatabase.memory());
       addTearDown(db1.close);
       final store1 = DriftUserDataStore(db1);
@@ -283,16 +334,18 @@ void main() {
       );
       final res1 = await client1.syncWithDriveNow(backupService: backup1);
       expect(res1.pushed, isTrue);
-      expect(uploadCount, 1);
+      expect(songsUploadCount, 1);
+      expect(settingsUploadCount, 1);
 
-      // Immediate second sync on Device 1 with no edits must skip upload!
+      // Immediate second sync on Device 1 with no edits must skip upload for BOTH files!
       final res1Again = await client1.syncWithDriveNow(backupService: backup1);
       expect(res1Again.upToDate, isTrue);
       expect(res1Again.pushed, isFalse);
-      expect(uploadCount, 1);
+      expect(songsUploadCount, 1);
+      expect(settingsUploadCount, 1);
 
-      // Device 2 (fresh Web browser): finds moved/renamed file via appProperties,
-      // pulls Phone Song, merges its own Web Song, and pushes merged result!
+      // Device 2 (fresh Web browser): finds moved/renamed files via appProperties,
+      // pulls Phone Song, merges its own Web Song, and pushes merged custom-songs file only!
       final db2 = SongbookDatabase(NativeDatabase.memory());
       addTearDown(db2.close);
       final store2 = DriftUserDataStore(db2);
@@ -320,17 +373,27 @@ void main() {
         catalogStore: DriftCatalogStore(db2),
         identityService: DeviceIdentityService(kv2),
       );
-      final res2 = await client2.syncWithDriveNow(backupService: backup2);
+      final res2 = await client2.syncWithDriveNow(
+        backupService: backup2,
+        scope: DriveSyncScope.customSongs,
+      );
       expect(res2.pulled, isTrue);
       expect(res2.pushed, isTrue);
+      expect(res2.syncedCustomSongs, isTrue);
+      expect(res2.syncedSettings, isFalse);
       expect(res2.customSongsCount, 2);
+      expect(songsUploadCount, 2);
+      expect(settingsUploadCount, 1);
       expect((await store2.getCustomSongs()).map((s) => s.id).toSet(), {
         'song-1',
         'song-2',
       });
 
-      // Device 1 syncs again -> immediately receives Web Song without uploading!
-      final res1Pull = await client1.syncWithDriveNow(backupService: backup1);
+      // Device 1 syncs custom songs again -> receives Web Song without uploading!
+      final res1Pull = await client1.syncWithDriveNow(
+        backupService: backup1,
+        scope: DriveSyncScope.customSongs,
+      );
       expect(res1Pull.pulled, isTrue);
       expect(res1Pull.pushed, isFalse);
       expect((await store1.getCustomSongs()).map((s) => s.id).toSet(), {
@@ -627,58 +690,118 @@ void main() {
           ],
         );
 
-        var cloudJson = jsonEncode(initialCloud.toJson());
-        var cloudMd5 = 'md5-v1';
-        var uploadCount = 0;
+        var cloudSongsJson = jsonEncode(
+          PortableBackupService.exportCustomSongsPayload(initialCloud),
+        );
+        var cloudSettingsJson = jsonEncode(
+          PortableBackupService.exportSettingsPayload(initialCloud),
+        );
+        var songsMd5 = 'songs-md5-v1';
+        var settingsMd5 = 'settings-md5-v1';
+        var songsUploadCount = 0;
+        var settingsUploadCount = 0;
 
         final driveDio = Dio();
         driveDio.httpClientAdapter = _MockAdapter((opts) async {
-          if (opts.path.contains('/upload/drive/v3/files/backup-file-1') &&
+          if (opts.path.contains('/upload/drive/v3/files/songs-file-1') &&
               opts.method == 'PATCH') {
-            uploadCount++;
-            cloudJson = opts.data as String;
-            cloudMd5 = 'md5-v${uploadCount + 1}';
+            songsUploadCount++;
+            cloudSongsJson = opts.data as String;
+            songsMd5 = 'songs-md5-v${songsUploadCount + 1}';
             return (
               200,
               {
-                'id': 'backup-file-1',
-                'name': kDriveBackupFilename,
+                'id': 'songs-file-1',
+                'name': kDriveCustomSongsFilename,
                 'mimeType': 'application/json',
-                'md5Checksum': cloudMd5,
+                'md5Checksum': songsMd5,
               },
             );
           }
-          if (opts.path.contains('/drive/v3/files/backup-file-1') &&
-              opts.queryParameters['alt'] == 'media') {
-            return (200, cloudJson);
-          }
-          if (opts.path.contains('/drive/v3/files/backup-file-1')) {
+          if (opts.path.contains('/upload/drive/v3/files/settings-file-1') &&
+              opts.method == 'PATCH') {
+            settingsUploadCount++;
+            cloudSettingsJson = opts.data as String;
+            settingsMd5 = 'settings-md5-v${settingsUploadCount + 1}';
             return (
               200,
               {
-                'id': 'backup-file-1',
-                'name': kDriveBackupFilename,
+                'id': 'settings-file-1',
+                'name': kDriveSettingsFilename,
                 'mimeType': 'application/json',
-                'md5Checksum': cloudMd5,
+                'md5Checksum': settingsMd5,
+              },
+            );
+          }
+          if (opts.path.contains('/drive/v3/files/songs-file-1') &&
+              opts.queryParameters['alt'] == 'media') {
+            return (200, cloudSongsJson);
+          }
+          if (opts.path.contains('/drive/v3/files/settings-file-1') &&
+              opts.queryParameters['alt'] == 'media') {
+            return (200, cloudSettingsJson);
+          }
+          if (opts.path.contains('/drive/v3/files/songs-file-1')) {
+            return (
+              200,
+              {
+                'id': 'songs-file-1',
+                'name': kDriveCustomSongsFilename,
+                'mimeType': 'application/json',
+                'md5Checksum': songsMd5,
+                'trashed': false,
+              },
+            );
+          }
+          if (opts.path.contains('/drive/v3/files/settings-file-1')) {
+            return (
+              200,
+              {
+                'id': 'settings-file-1',
+                'name': kDriveSettingsFilename,
+                'mimeType': 'application/json',
+                'md5Checksum': settingsMd5,
                 'trashed': false,
               },
             );
           }
           if (opts.path.contains('/drive/v3/files') && opts.method == 'GET') {
-            return (
-              200,
-              {
-                'files': [
-                  {
-                    'id': 'backup-file-1',
-                    'name': kDriveBackupFilename,
-                    'mimeType': 'application/json',
-                    'md5Checksum': cloudMd5,
-                    'trashed': false,
-                  },
-                ],
-              },
-            );
+            final q = (opts.queryParameters['q'] ?? '').toString();
+            if (q.contains(kDriveRoleCustomSongs) ||
+                q.contains(kDriveCustomSongsFilename)) {
+              return (
+                200,
+                {
+                  'files': [
+                    {
+                      'id': 'songs-file-1',
+                      'name': kDriveCustomSongsFilename,
+                      'mimeType': 'application/json',
+                      'md5Checksum': songsMd5,
+                      'trashed': false,
+                    },
+                  ],
+                },
+              );
+            }
+            if (q.contains(kDriveRoleSettingsBackup) ||
+                q.contains(kDriveSettingsFilename)) {
+              return (
+                200,
+                {
+                  'files': [
+                    {
+                      'id': 'settings-file-1',
+                      'name': kDriveSettingsFilename,
+                      'mimeType': 'application/json',
+                      'md5Checksum': settingsMd5,
+                      'trashed': false,
+                    },
+                  ],
+                },
+              );
+            }
+            return (200, {'files': <Object?>[]});
           }
           return (404, {'error': 'unexpected ${opts.method} ${opts.path}'});
         });
@@ -695,14 +818,15 @@ void main() {
         );
         addTearDown(driveClient.dispose);
 
-        // First sync: pulls cloud, merges both sides, and pushes merged result.
+        // First sync: pulls both cloud files, merges both sides, and pushes both merged files.
         final first = await driveClient.syncWithDriveNow(
           backupService: backupService,
         );
         expect(first.pulled, isTrue);
         expect(first.pushed, isTrue);
         expect(first.upToDate, isFalse);
-        expect(uploadCount, 1);
+        expect(songsUploadCount, 1);
+        expect(settingsUploadCount, 1);
 
         final localAfter = await userStore.exportSnapshot();
         final songsById = {for (final s in localAfter.customSongs) s.id: s};
@@ -748,23 +872,28 @@ void main() {
           {'pub-tweak-local', 'pub-tweak-cloud'},
         );
 
-        // Cloud JSON received the full merged collection too.
-        final uploadedSnap = UserDataSnapshot.fromJson(
-          (jsonDecode(cloudJson) as Map).map((k, v) => MapEntry(k.toString(), v)),
+        // Cloud custom-songs JSON received the full merged custom songs collection.
+        final uploadedSongsMap = (jsonDecode(cloudSongsJson) as Map).map(
+          (k, v) => MapEntry(k.toString(), v),
+        );
+        final uploadedSongsSnap = PortableBackupService.mergeCustomSongsPayload(
+          UserDataSnapshot(),
+          uploadedSongsMap,
         );
         expect(
-          uploadedSnap.customSongs.map((s) => s.id).toSet(),
+          uploadedSongsSnap.customSongs.map((s) => s.id).toSet(),
           songsById.keys,
         );
 
-        // Immediate second sync is a clean no-op (no redundant upload).
+        // Immediate second sync is a clean no-op (no redundant upload on either file).
         final second = await driveClient.syncWithDriveNow(
           backupService: backupService,
         );
         expect(second.upToDate, isTrue);
         expect(second.pulled, isFalse);
         expect(second.pushed, isFalse);
-        expect(uploadCount, 1);
+        expect(songsUploadCount, 1);
+        expect(settingsUploadCount, 1);
       },
     );
 

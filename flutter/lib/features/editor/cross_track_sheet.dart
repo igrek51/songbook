@@ -194,8 +194,8 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                         Text(
                           _driveSignedIn
                               ? s.t(
-                                  'Connected · Songbook/songbook-backup-v2.json · ${_formatLastSync(s, settings.lastDriveBackupTimestamp)}',
-                                  'Połączono · Songbook/songbook-backup-v2.json · ${_formatLastSync(s, settings.lastDriveBackupTimestamp)}',
+                                  'Connected · Songbook/songbook-custom-songs.json · ${_formatLastSync(s, settings.lastDriveBackupTimestamp)}',
+                                  'Połączono · Songbook/songbook-custom-songs.json · ${_formatLastSync(s, settings.lastDriveBackupTimestamp)}',
                                 )
                               : s.t(
                                   'Sync custom songs, playlists, and favorites permanently via your Google Drive without storing data on Songbook servers.',
@@ -232,8 +232,8 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                             dense: true,
                             title: Text(
                               s.t(
-                                'Auto-sync after edits',
-                                'Auto-synchronizacja po zmianach',
+                                'Sync custom songs after edits',
+                                'Synchronizuj własne piosenki po zmianach',
                               ),
                             ),
                             subtitle: Text(
@@ -242,14 +242,15 @@ class _CrossTrackSheetBodyState extends ConsumerState<_CrossTrackSheetBody> {
                                 'Automatyczna synchronizacja między urządzeniami',
                               ),
                             ),
-                            value: settings.syncBackupAutomatically,
+                            value: settings.keepCustomSongsInSync,
                             onChanged: (enabled) => unawaited(
                               ref
                                   .read(libraryControllerProvider.notifier)
                                   .updateSettings(
                                     settings.copyWith(
-                                      syncBackupAutomatically: enabled,
+                                      keepCustomSongsInSync: enabled,
                                     ),
+                                    triggerAutoBackup: false,
                                   ),
                             ),
                           ),

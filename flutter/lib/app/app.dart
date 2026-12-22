@@ -243,6 +243,7 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
     try {
       final libraryNotifier = ref.read(libraryControllerProvider.notifier);
       await libraryNotifier.initialized;
+      await libraryNotifier.enableDriveAutoSyncDefaultsIfFirstSignIn();
       await libraryNotifier.syncWithDriveNow(forcePull: true);
     } catch (e) {
       AppLogBuffer.instance.log(

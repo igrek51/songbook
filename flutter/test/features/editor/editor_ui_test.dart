@@ -13,7 +13,19 @@ import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/features/admin/admin_service.dart';
 import 'package:songbook/platform/secure_kv.dart';
+
+class _SignedInAdminAuthNotifier extends AdminAuthNotifier {
+  @override
+  AdminAuthState build() => AdminAuthState(
+    tokenInfo: AdminTokenInfo(
+      id: 'admin-1',
+      name: 'Test Admin',
+      scopes: const ['songs:write', 'proposals:review'],
+    ),
+  );
+}
 
 class _NoopSeedLoader extends CatalogSeedLoader {
   _NoopSeedLoader(CatalogStore store) : super(catalogStore: store);
@@ -26,6 +38,7 @@ Future<SongbookDatabase> _pumpEditorApp(
   WidgetTester tester, {
   String initialLocation = AppRoutes.customSongs,
   Size size = const Size(420, 844),
+  bool isAdmin = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -46,6 +59,8 @@ Future<SongbookDatabase> _pumpEditorApp(
         catalogSeedLoaderProvider.overrideWithValue(
           _NoopSeedLoader(catalogStore),
         ),
+        if (isAdmin)
+          adminAuthProvider.overrideWith(_SignedInAdminAuthNotifier.new),
         appRouterProvider.overrideWithValue(router),
       ],
       child: const SongbookApp(),
@@ -91,11 +106,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('New Song'), findsOneWidget);
 
-      // Title and Artist fields are hidden until pressing Edit on the metadata bar.
+      // Title and Artist fields are hidden until pressing Edit metadata on the metadata bar.
       expect(find.widgetWithText(TextField, 'Title'), findsNothing);
       expect(find.widgetWithText(TextField, 'Artist'), findsNothing);
 
-      await tester.tap(find.text('Edit'));
+      await tester.tap(find.text('Edit metadata'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'Title'),
@@ -120,7 +135,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Run Detect & Inline quick tool!
-      await tester.tap(find.text('Detect & Inline'));
+      final detectInlineBtn = find.text('Detect & Inline');
+      await tester.ensureVisible(detectInlineBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(detectInlineBtn);
       await tester.pumpAndSettle();
       expect(
         find.textContaining('[G]Every bre[Em]ath you take'),
@@ -138,15 +156,8 @@ void main() {
       await tester.tap(find.text('Align misplaced mid-word chords'));
       await tester.pumpAndSettle();
 
-      // Open AI Helper sheet and verify unified 2-tab layout.
-      await tester.ensureVisible(find.text('AI Helper'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('AI Helper'));
-      await tester.pumpAndSettle();
-      expect(find.text('AI Composer (Free)'), findsOneWidget);
-      expect(find.text('Gemini API (BYOK)'), findsOneWidget);
-      Navigator.of(tester.element(find.text('AI Chord Helper'))).pop();
-      await tester.pumpAndSettle();
+      // AI Helper is hidden for regular (non-admin) users.
+      expect(find.text('AI Helper'), findsNothing);
 
       // Save the new song.
       await tester.tap(find.text('Save'));
@@ -237,6 +248,7 @@ void main() {
         tester,
         initialLocation: '${AppRoutes.editor}/new',
         size: const Size(1100, 840),
+        isAdmin: true,
       );
 
       // Direct open has Home fallback button.
@@ -260,7 +272,7 @@ void main() {
         find.text('Add title, artist, key, capo, tempo...'),
         findsOneWidget,
       );
-      await tester.tap(find.text('Edit'));
+      await tester.tap(find.text('Edit metadata'));
       await tester.pumpAndSettle();
 
       // Verify Title, Artist, Key, and Capo inputs are present in metadata sheet.
@@ -359,7 +371,13 @@ void main() {
       await tester.tap(find.text('AI Helper'));
       await tester.pumpAndSettle();
       expect(find.text('AI Composer (Free)'), findsOneWidget);
-      expect(find.text('Paste'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Paste'),
+        ),
+        findsOneWidget,
+      );
       final applyBtn = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Apply & validate'),
       );

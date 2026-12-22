@@ -122,10 +122,11 @@ class LibraryController extends Notifier<LibraryState> {
   bool _initialized = false;
   final Completer<void> _initialLoadCompleter = Completer<void>();
   DebouncedSaver<String>? _autoBackupSaver;
-  DebouncedSaver<int>? _autoDriveSyncSaver;
+  DebouncedSaver<int>? _autoDriveCustomSongsSyncSaver;
+  DebouncedSaver<int>? _autoDriveSettingsSyncSaver;
   AppLifecycleListener? _lifecycleListener;
   DateTime? _lastAutoDriveSyncAt;
-  bool _driveSyncPendingRerun = false;
+  DriveSyncScope? _pendingDriveSyncScope;
 
   /// Completes once [loadInitial] has hydrated persisted library state.
   Future<void> get initialized => _initialLoadCompleter.future;
@@ -142,11 +143,19 @@ class LibraryController extends Notifier<LibraryState> {
           level: 'WARN',
         ),
       );
-      _autoDriveSyncSaver = DebouncedSaver<int>(
+      _autoDriveCustomSongsSyncSaver = DebouncedSaver<int>(
         delay: const Duration(seconds: 5),
-        onSave: (_) => _performDebouncedDriveSync(),
+        onSave: (_) => _performDebouncedDriveSync(DriveSyncScope.customSongs),
         onError: (e, _) => AppLogBuffer.instance.log(
-          'Auto Google Drive sync failed: $e',
+          'Auto Google Drive custom songs sync failed: $e',
+          level: 'WARN',
+        ),
+      );
+      _autoDriveSettingsSyncSaver = DebouncedSaver<int>(
+        delay: const Duration(seconds: 5),
+        onSave: (_) => _performDebouncedDriveSync(DriveSyncScope.settings),
+        onError: (e, _) => AppLogBuffer.instance.log(
+          'Auto Google Drive settings sync failed: $e',
           level: 'WARN',
         ),
       );
@@ -162,7 +171,8 @@ class LibraryController extends Notifier<LibraryState> {
       ref.onDispose(() {
         _lifecycleListener?.dispose();
         unawaited(_autoBackupSaver?.dispose(flushPending: false));
-        unawaited(_autoDriveSyncSaver?.dispose(flushPending: false));
+        unawaited(_autoDriveCustomSongsSyncSaver?.dispose(flushPending: false));
+        unawaited(_autoDriveSettingsSyncSaver?.dispose(flushPending: false));
       });
       Future<void>.microtask(loadInitial);
     }
@@ -171,10 +181,14 @@ class LibraryController extends Notifier<LibraryState> {
 
   void _flushPendingBackups() {
     unawaited(_autoBackupSaver?.flush());
-    unawaited(_autoDriveSyncSaver?.flush());
+    unawaited(_autoDriveCustomSongsSyncSaver?.flush());
+    unawaited(_autoDriveSettingsSyncSaver?.flush());
   }
 
-  void _scheduleAutoFolderBackup() {
+  void _scheduleAutoFolderBackup({
+    bool customSongsChanged = false,
+    bool settingsChanged = false,
+  }) {
     final settings = state.settings;
     final folderUri = settings.localBackupFolderUri;
     if (settings.autoBackupToLocalFolder &&
@@ -182,24 +196,55 @@ class LibraryController extends Notifier<LibraryState> {
         folderUri.trim().isNotEmpty) {
       _autoBackupSaver?.schedule(folderUri);
     }
-    if (settings.syncBackupAutomatically) {
-      _autoDriveSyncSaver?.schedule(DateTime.now().millisecondsSinceEpoch);
+    if (customSongsChanged && settings.keepCustomSongsInSync) {
+      _autoDriveCustomSongsSyncSaver?.schedule(
+        DateTime.now().millisecondsSinceEpoch,
+      );
+    }
+    if (settingsChanged && settings.syncBackupAutomatically) {
+      _autoDriveSettingsSyncSaver?.schedule(
+        DateTime.now().millisecondsSinceEpoch,
+      );
     }
   }
 
-  Future<void> _performDebouncedDriveSync() async {
-    if (!state.settings.syncBackupAutomatically) return;
+  Future<void> _performDebouncedDriveSync(DriveSyncScope scope) async {
+    final enabled = switch (scope) {
+      DriveSyncScope.customSongs => state.settings.keepCustomSongsInSync,
+      DriveSyncScope.settings => state.settings.syncBackupAutomatically,
+      DriveSyncScope.all =>
+        state.settings.keepCustomSongsInSync ||
+            state.settings.syncBackupAutomatically,
+    };
+    if (!enabled) return;
     final driveClient = ref.read(driveBackupClientProvider);
     if (!await driveClient.isSignedIn()) return;
-    await syncWithDriveNow(silent: true);
+    await syncWithDriveNow(silent: true, scope: scope);
   }
 
   /// Throttled background Google Drive sync used on startup and when opening
   /// My Songs so edits from other devices appear automatically.
   Future<DriveSyncResult?> syncDriveIfAutoEnabled({
     Duration throttle = const Duration(seconds: 15),
+    DriveSyncScope? scope,
   }) async {
-    if (!state.settings.syncBackupAutomatically) return null;
+    final syncSongs = state.settings.keepCustomSongsInSync;
+    final syncSettings = state.settings.syncBackupAutomatically;
+    final DriveSyncScope? effectiveScope;
+    if (scope == DriveSyncScope.customSongs) {
+      effectiveScope = syncSongs ? DriveSyncScope.customSongs : null;
+    } else if (scope == DriveSyncScope.settings) {
+      effectiveScope = syncSettings ? DriveSyncScope.settings : null;
+    } else if (syncSongs && syncSettings) {
+      effectiveScope = DriveSyncScope.all;
+    } else if (syncSongs) {
+      effectiveScope = DriveSyncScope.customSongs;
+    } else if (syncSettings) {
+      effectiveScope = DriveSyncScope.settings;
+    } else {
+      effectiveScope = null;
+    }
+    if (effectiveScope == null) return null;
     final driveClient = ref.read(driveBackupClientProvider);
     if (!await driveClient.isSignedIn()) return null;
     final now = DateTime.now();
@@ -208,17 +253,46 @@ class LibraryController extends Notifier<LibraryState> {
       return null;
     }
     _lastAutoDriveSyncAt = now;
-    return syncWithDriveNow(silent: true);
+    return syncWithDriveNow(silent: true, scope: effectiveScope);
+  }
+
+  static DriveSyncScope _mergePendingScopes(
+    DriveSyncScope? a,
+    DriveSyncScope b,
+  ) {
+    if (a == null || a == b) return b;
+    return DriveSyncScope.all;
+  }
+
+  /// Ensures both automatic Drive sync toggles are enabled the first time a
+  /// user connects Google Drive on this device (upgrading users who had older
+  /// persisted `false` defaults while signed out).
+  Future<void> enableDriveAutoSyncDefaultsIfFirstSignIn() async {
+    final s = state.settings;
+    if (s.lastDriveBackupTimestamp != 0) return;
+    if (s.keepCustomSongsInSync && s.syncBackupAutomatically) return;
+    await updateSettings(
+      s.copyWith(
+        keepCustomSongsInSync: true,
+        syncBackupAutomatically: true,
+      ),
+      triggerAutoBackup: false,
+    );
   }
 
   /// Runs an immediate two-way Google Drive sync (pull + per-item LWW CRDT
-  /// merge + push) and reloads the local library so changes appear right away.
+  /// merge + push) for [scope] (defaults to both custom songs and settings)
+  /// and reloads the local library so changes appear right away.
   Future<DriveSyncResult?> syncWithDriveNow({
     bool silent = false,
     bool forcePull = false,
+    DriveSyncScope scope = DriveSyncScope.all,
   }) async {
     if (state.isDriveSyncing) {
-      _driveSyncPendingRerun = true;
+      _pendingDriveSyncScope = _mergePendingScopes(
+        _pendingDriveSyncScope,
+        scope,
+      );
       return null;
     }
     state = state.copyWith(isDriveSyncing: true);
@@ -231,6 +305,7 @@ class LibraryController extends Notifier<LibraryState> {
         onSettingsUpdated: (next) =>
             updateSettings(next, triggerAutoBackup: false),
         forcePull: forcePull,
+        scope: scope,
       );
       _lastAutoDriveSyncAt = DateTime.now();
       await reloadFromStore();
@@ -242,9 +317,10 @@ class LibraryController extends Notifier<LibraryState> {
       return null;
     }
 
-    if (_driveSyncPendingRerun) {
-      _driveSyncPendingRerun = false;
-      unawaited(syncWithDriveNow(silent: true));
+    final pendingScope = _pendingDriveSyncScope;
+    if (pendingScope != null) {
+      _pendingDriveSyncScope = null;
+      unawaited(syncWithDriveNow(silent: true, scope: pendingScope));
     }
     return result;
   }
@@ -444,8 +520,25 @@ class LibraryController extends Notifier<LibraryState> {
     AppSettings next, {
     bool triggerAutoBackup = true,
   }) async {
-    final orderingChanged =
-        next.customSongsOrdering != state.settings.customSongsOrdering;
+    final prev = state.settings;
+    final orderingChanged = next.customSongsOrdering != prev.customSongsOrdering;
+    final foldersChanged = !listEquals(
+      next.customSongFolders,
+      prev.customSongFolders,
+    );
+    final customDomainChanged = orderingChanged || foldersChanged;
+    final settingsDomainChanged =
+        next.copyWith(
+          customSongsOrdering: prev.customSongsOrdering,
+          customSongFolders: prev.customSongFolders,
+          lastDriveBackupTimestamp: prev.lastDriveBackupTimestamp,
+          localBackupFolderUri: prev.localBackupFolderUri,
+          autoBackupToLocalFolder: prev.autoBackupToLocalFolder,
+          syncBackupAutomatically: prev.syncBackupAutomatically,
+          keepCustomSongsInSync: prev.keepCustomSongsInSync,
+        ) !=
+        prev;
+
     state = state.copyWith(settings: next);
     ref.read(themeModeProvider.notifier).syncFromPreference(next.colorScheme);
     ref
@@ -463,8 +556,14 @@ class LibraryController extends Notifier<LibraryState> {
         syncState.copyWith(customSongsOrderingUpdatedAtMs: nextTs),
       );
     }
+    if (triggerAutoBackup && settingsDomainChanged) {
+      await ref.read(driveBackupClientProvider).markLocalSettingsModified();
+    }
     if (triggerAutoBackup) {
-      _scheduleAutoFolderBackup();
+      _scheduleAutoFolderBackup(
+        customSongsChanged: customDomainChanged,
+        settingsChanged: settingsDomainChanged,
+      );
     }
   }
 
@@ -494,7 +593,7 @@ class LibraryController extends Notifier<LibraryState> {
     );
     final updated = await userStore.getFavourites();
     state = state.copyWith(favourites: updated);
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(settingsChanged: true);
   }
 
   Future<void> recordTweakUpdated(SongRef refItem) async {
@@ -508,7 +607,7 @@ class LibraryController extends Notifier<LibraryState> {
     await userStore.saveCrossTrackSyncState(
       syncState.copyWith(tweakUpdatedAtMs: updatedTweakTs),
     );
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(settingsChanged: true);
   }
 
   Future<void> recordSongOpen(SongRef refItem) async {
@@ -590,7 +689,7 @@ class LibraryController extends Notifier<LibraryState> {
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
     unawaited(recordRatingMilestone(RatingMilestones.playlistOrCast));
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(settingsChanged: true);
     return playlist;
   }
 
@@ -603,7 +702,7 @@ class LibraryController extends Notifier<LibraryState> {
     await _recordPlaylistUpdated(playlistId);
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(settingsChanged: true);
   }
 
   Future<void> deletePlaylist(String playlistId) async {
@@ -620,7 +719,7 @@ class LibraryController extends Notifier<LibraryState> {
     );
     final updated = await userStore.getPlaylists();
     state = state.copyWith(playlists: updated);
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(settingsChanged: true);
   }
 
   Future<void> reorderPlaylists(
@@ -639,7 +738,7 @@ class LibraryController extends Notifier<LibraryState> {
     await ref
         .read(userDataStoreProvider)
         .reorderPlaylists([for (final p in next) p.id]);
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(settingsChanged: true);
   }
 
   Future<void> setPlaylistSongs(String playlistId, List<SongRef> songs) async {
@@ -651,7 +750,7 @@ class LibraryController extends Notifier<LibraryState> {
     await _recordPlaylistUpdated(playlistId);
     final updated = await ref.read(userDataStoreProvider).getPlaylists();
     state = state.copyWith(playlists: updated);
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(settingsChanged: true);
   }
 
   Future<void> toggleSongInPlaylist(String playlistId, SongRef songRef) async {
@@ -802,7 +901,7 @@ class LibraryController extends Notifier<LibraryState> {
 
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(customSongsChanged: true);
     return toSave;
   }
 
@@ -836,7 +935,7 @@ class LibraryController extends Notifier<LibraryState> {
 
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(customSongsChanged: true);
     return ids.length;
   }
 
@@ -935,7 +1034,7 @@ class LibraryController extends Notifier<LibraryState> {
     );
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(customSongsChanged: true);
   }
 
   Future<void> deleteFolder(String folderName, {bool deleteSongs = false}) async {
@@ -972,7 +1071,7 @@ class LibraryController extends Notifier<LibraryState> {
     );
     final updated = await userStore.getCustomSongs();
     state = state.copyWith(customSongs: updated);
-    _scheduleAutoFolderBackup();
+    _scheduleAutoFolderBackup(customSongsChanged: true);
   }
 
   Future<int> importCustomSongs(List<CustomSong> songs) async {

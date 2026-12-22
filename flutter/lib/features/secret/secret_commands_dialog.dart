@@ -77,7 +77,7 @@ class _SecretCommandsDialogState extends ConsumerState<_SecretCommandsDialog> {
     final hasOutput = _output != null && _output!.isNotEmpty;
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: Text(s.t('Secret', 'Sekret')),
+      title: Text(s.t('Type a command', 'Wpisz komendę')),
       content: SizedBox(
         width: 600,
         child: Column(

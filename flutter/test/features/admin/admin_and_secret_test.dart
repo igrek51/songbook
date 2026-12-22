@@ -246,6 +246,14 @@ void main() {
         () => commander.execute(capturedRef!, 'more'),
       ))!;
       expect(nonCow.isError, isTrue);
+      expect(nonCow.message, 'Unknown command "more".');
+      expect(nonCow.message.toLowerCase(), isNot(contains('help')));
+
+      final emptyRes = (await tester.runAsync(
+        () => commander.execute(capturedRef!, '   '),
+      ))!;
+      expect(emptyRes.isError, isTrue);
+      expect(emptyRes.message.toLowerCase(), isNot(contains('help')));
 
       // Drawer ends with the barely-visible "???" entry that opens Secret dialog.
       await tester.scrollUntilVisible(
@@ -259,7 +267,7 @@ void main() {
       expect(secretTileText.style?.color?.a, lessThan(0.25));
       await tester.tap(find.text('???'));
       await tester.pumpAndSettle();
-      expect(find.text('Secret'), findsOneWidget);
+      expect(find.text('Type a command'), findsOneWidget);
       expect(find.textContaining('Type "help"'), findsNothing);
       final cmdField = tester.widget<TextField>(find.byType(TextField));
       expect(cmdField.decoration?.hintText, isNull);

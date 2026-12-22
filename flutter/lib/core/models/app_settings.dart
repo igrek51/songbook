@@ -37,10 +37,10 @@ class AppSettings {
     this.forceSharpNotes = false,
     this.songLyricsSearch = true,
     this.refreshCatalogOnStartup = true,
-    this.syncBackupAutomatically = false,
+    this.syncBackupAutomatically = true,
     this.autoBackupToLocalFolder = false,
     this.saveCustomSongsBackups = true,
-    this.keepCustomSongsInSync = false,
+    this.keepCustomSongsInSync = true,
     this.lastDriveBackupTimestamp = 0,
     this.localBackupFolderUri,
     this.ratingPromptShown = false,
@@ -292,7 +292,7 @@ class AppSettings {
       refreshCatalogOnStartup:
           (json['refresh_catalog_on_startup'] as bool?) ?? true,
       syncBackupAutomatically:
-          (json['sync_backup_automatically'] as bool?) ?? false,
+          (json['sync_backup_automatically'] as bool?) ?? true,
       autoBackupToLocalFolder:
           (json['auto_backup_to_local_folder'] as bool?) ??
           ((json['sync_backup_automatically'] as bool? ?? false) &&
@@ -301,7 +301,7 @@ class AppSettings {
       saveCustomSongsBackups:
           (json['save_custom_songs_backups'] as bool?) ?? true,
       keepCustomSongsInSync:
-          (json['keep_custom_songs_in_sync'] as bool?) ?? false,
+          (json['keep_custom_songs_in_sync'] as bool?) ?? true,
       lastDriveBackupTimestamp:
           (json['last_drive_backup_timestamp'] as num?)?.toInt() ?? 0,
       localBackupFolderUri: json['local_backup_folder_uri'] as String?,

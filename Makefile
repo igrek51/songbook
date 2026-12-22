@@ -27,7 +27,7 @@ mkdocs-local:
 	mkdocs serve
 
 mkdocs-push:
-	mkdocs gh-deploy --force --clean --remote-branch gh-pages --remote-name public --no-history --verbose
+	mkdocs gh-deploy --force --clean --remote-branch gh-pages --remote-name origin --no-history --verbose
 
 # Build a debug APK
 build:

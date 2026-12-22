@@ -94,7 +94,9 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     }
     if (driveSignedIn) {
       unawaited(
-        ref.read(libraryControllerProvider.notifier).syncDriveIfAutoEnabled(),
+        ref
+            .read(libraryControllerProvider.notifier)
+            .syncDriveIfAutoEnabled(scope: DriveSyncScope.customSongs),
       );
     }
   }

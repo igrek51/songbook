@@ -51,11 +51,11 @@ abstract final class AiChordHelper {
       ..writeln(
         hasDraft
             ? '- Use the existing draft below as a starting point: fix typos or missing verses in the lyrics, and add, verify, or fix the chords.'
-            : '- Search the web first for the full verified lyrics AND a high-rated chord chart (prefer Ultimate Guitar, spiewnik.wywrota.pl for Polish songs, Chordify, E-Chords, or Songsterr).',
+            : '- Search the web first for the full verified lyrics AND a high-rated chord chart.',
       );
     if (hasDraft) {
       buf.writeln(
-        '- Search the web if needed (Ultimate Guitar, spiewnik.wywrota.pl for Polish songs, Chordify, E-Chords, Songsterr) to verify lyrics and chords rather than guessing.',
+        '- Search the web if needed to verify lyrics and chords rather than guessing.',
       );
     }
     buf
@@ -79,7 +79,7 @@ abstract final class AiChordHelper {
         '- If a chord falls mid-word, split at a natural syllable boundary (e.g. "ze[Am]garek"), never awkwardly like "T[Am]he".',
       )
       ..writeln(
-        '- Attach chords to the FOLLOWING word, never glued to the end of the previous word ("bez [G]gumy", NEVER "bez[G] gumy").',
+        '- Attach chords to the FOLLOWING word, never glued to the end of the previous word ("never [G]gonna", NEVER "never[G] gonna").',
       )
       ..writeln(
         '- NEVER leave chords on separate lines above the lyrics.',
@@ -194,7 +194,7 @@ abstract final class AiChordHelper {
     cleaned = filteredLines.join('\n').trim();
 
     // 3. Fix chords accidentally glued to the end of the preceding word
-    //    (`bez[G] gumy` -> `bez [G]gumy`) without touching `ze[Am]garek`.
+    //    (`never[G] gonna` -> `never [G]gonna`) without touching `ze[Am]garek`.
     cleaned = cleaned
         .split('\n')
         .map((line) {

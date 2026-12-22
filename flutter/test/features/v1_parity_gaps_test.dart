@@ -217,7 +217,11 @@ ET
         if (opts.uri.path.contains('/drive/v3/files') && opts.method == 'GET') {
           final q = (opts.queryParameters['q'] ?? '').toString();
           if (q.contains(kDriveRoleUnifiedBackup) ||
-              q.contains(kDriveBackupFilename)) {
+              q.contains(kDriveRoleCustomSongs) ||
+              q.contains(kDriveRoleSettingsBackup) ||
+              q.contains(kDriveBackupFilename) ||
+              q.contains(kDriveCustomSongsFilename) ||
+              q.contains(kDriveSettingsFilename)) {
             return (200, {'files': <Object?>[]});
           }
           return (200, {
@@ -261,14 +265,16 @@ ET
         identityService: DeviceIdentityService(kv),
       );
 
-      var settings = AppSettings(syncBackupAutomatically: true);
+      var settings = AppSettings();
+      expect(settings.keepCustomSongsInSync, isTrue);
+      expect(settings.syncBackupAutomatically, isTrue);
       final didBackup1 = await client.performDailyAutoBackupIfDue(
         backupService: backupService,
         settings: settings,
         onSettingsUpdated: (next) async => settings = next,
       );
       expect(didBackup1, isTrue);
-      expect(uploadCount, 1);
+      expect(uploadCount, 2);
       expect(settings.lastDriveBackupTimestamp, greaterThan(0));
 
       // Second run on the same calendar day should be skipped.
@@ -278,7 +284,7 @@ ET
         onSettingsUpdated: (next) async => settings = next,
       );
       expect(didBackup2, isFalse);
-      expect(uploadCount, 1);
+      expect(uploadCount, 2);
     });
   });
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/chords/chords.dart';
@@ -447,6 +448,99 @@ class LyricsEditorSession {
     );
   }
 
+  void reformat() {
+    final t = transformer();
+    applyTextTransform(
+      (text) => t.reformatAndTrim(t.reformatAndTrim(text)),
+      restoreFocus: true,
+    );
+  }
+
+  void selectLine() {
+    applyBuffer(
+      transformer().selectNextLine(currentBuffer()),
+      recordUndo: false,
+      restoreFocus: true,
+    );
+  }
+
+  void duplicate() {
+    applyBuffer(
+      transformer().duplicateSelection(currentBuffer()),
+      restoreFocus: true,
+    );
+  }
+
+  Future<void> copySelection(BuildContext context) async {
+    final current = currentBuffer();
+    final len = current.text.length;
+    final a = current.selectionStart.clamp(0, len);
+    final b = current.selectionEnd.clamp(0, len);
+    final start = a <= b ? a : b;
+    final end = a <= b ? b : a;
+    if (start == end) {
+      focusNode.requestFocus();
+      if (context.mounted) {
+        final s = AppStrings.of(context);
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 2),
+              content: Text(
+                s.t('Select text to copy', 'Zaznacz tekst do skopiowania'),
+              ),
+            ),
+          );
+      }
+      return;
+    }
+    final selected = current.text.substring(start, end);
+    await Clipboard.setData(ClipboardData(text: selected));
+    if (isMounted != null && !isMounted!()) return;
+    focusNode.requestFocus();
+    if (context.mounted) {
+      final s = AppStrings.of(context);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              s.t('Copied to clipboard', 'Skopiowano do schowka'),
+            ),
+          ),
+        );
+    }
+  }
+
+  Future<void> pasteFromClipboard(BuildContext context) async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (isMounted != null && !isMounted!()) return;
+    final pasted = data?.text ?? '';
+    if (pasted.isEmpty) {
+      focusNode.requestFocus();
+      return;
+    }
+    final current = currentBuffer();
+    final len = current.text.length;
+    final a = current.selectionStart.clamp(0, len);
+    final b = current.selectionEnd.clamp(0, len);
+    final start = a <= b ? a : b;
+    final end = a <= b ? b : a;
+    final nextText =
+        '${current.text.substring(0, start)}$pasted${current.text.substring(end)}';
+    final nextOffset = start + pasted.length;
+    applyBuffer(
+      EditorBufferState(
+        text: nextText,
+        selectionStart: nextOffset,
+        selectionEnd: nextOffset,
+      ),
+      restoreFocus: true,
+    );
+  }
+
   void insertChordAtCursor(String chord) {
     final current = currentBuffer();
     final len = current.text.length;
@@ -856,27 +950,125 @@ class LyricsEditorSession {
   }
 }
 
-/// Shared full chord editor toolbar: action chips (`[ ]`, Undo/Redo, Detect & Inline,
-/// Tools, AI Helper, + Tab, `[`, cursor left/right), existing-chords quick-insert bar,
-/// and inline validation banner. Reused across My Songs, Admin Proposal Review,
-/// and Admin Official Song editors.
-class SongLyricsToolbar extends StatelessWidget {
-  const SongLyricsToolbar({
+/// Standalone inline validation banner for the lyrics editor. Placed below
+/// the text field so appearing/disappearing errors never shift the lyrics
+/// text, while staying docked above the mobile virtual keyboard.
+class SongLyricsValidationBanner extends StatelessWidget {
+  const SongLyricsValidationBanner({
     super.key,
     required this.session,
-    required this.onOpenAiHelper,
     this.enabled = true,
   });
 
   final LyricsEditorSession session;
-  final Future<void> Function() onOpenAiHelper;
   final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final issue = session.validationIssue;
+    if (issue == null) return const SizedBox.shrink();
+    final s = AppStrings.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+
+    return ExcludeFocus(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Divider(height: 1),
+          Material(
+            key: const ValueKey<String>('editor_validation_banner'),
+            color: colorScheme.errorContainer.withValues(alpha: 0.45),
+            child: SafeArea(
+              top: false,
+              bottom: !keyboardVisible,
+              child: InkWell(
+                onTap: enabled
+                    ? () => session.jumpToValidationIssue(issue)
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: colorScheme.error,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          LyricsEditorUtils.validationIssueMessage(
+                            s,
+                            issue,
+                            session.getNotation(),
+                          ),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                      if (issue.canAutoFix)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: enabled
+                              ? () => session.tryAutoFixValidation(context)
+                              : null,
+                          child: Text(s.t('Fix', 'Napraw')),
+                        )
+                      else
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: enabled
+                              ? () => session.tryAutoFixValidation(context)
+                              : null,
+                          child: Text(
+                            s.t(
+                              'Line ${issue.lineNumber}',
+                              'Linia ${issue.lineNumber}',
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared full chord editor toolbar: horizontally scrollable action strip in
+/// order (Undo, Redo, Tools, Reformat, Detect & Inline, AI Helper, + Tab,
+/// `[ ]`, `[`, cursor Left/Right, Select Line, Duplicate, Copy, Paste) plus
+/// existing-chords quick-insert bar and optional inline validation banner.
+/// Reused across My Songs, Admin Proposal Review, and Admin Official Song editors.
+class SongLyricsToolbar extends StatelessWidget {
+  const SongLyricsToolbar({
+    super.key,
+    required this.session,
+    this.onOpenAiHelper,
+    this.enabled = true,
+    this.showValidationBanner = true,
+  });
+
+  final LyricsEditorSession session;
+  final Future<void> Function()? onOpenAiHelper;
+  final bool enabled;
+  final bool showValidationBanner;
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
-    final issue = session.validationIssue;
     final detectedChords = session.detectedChords;
 
     return ExcludeFocus(
@@ -888,22 +1080,13 @@ class SongLyricsToolbar extends StatelessWidget {
             child: Stack(
               children: [
                 SingleChildScrollView(
+                  key: const ValueKey<String>('editor_toolbar_scroll'),
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.fromLTRB(8, 4, 24, 4),
                   child: Row(
                     children: [
-                      ActionChip(
-                        key: const ValueKey<String>('editor_wrap_brackets_btn'),
-                        label: const Text('[ ]'),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: s.t(
-                          'Wrap selection or insert chord brackets',
-                          'Owiń zaznaczenie lub wstaw nawiasy chwytu',
-                        ),
-                        onPressed: enabled ? session.wrapChord : null,
-                      ),
-                      const SizedBox(width: 4),
                       IconButton(
+                        key: const ValueKey<String>('editor_undo_btn'),
                         tooltip: s.t('Undo', 'Cofnij'),
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.undo, size: 20),
@@ -912,6 +1095,7 @@ class SongLyricsToolbar extends StatelessWidget {
                             : null,
                       ),
                       IconButton(
+                        key: const ValueKey<String>('editor_redo_btn'),
                         tooltip: s.t('Redo', 'Ponów'),
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.redo, size: 20),
@@ -921,17 +1105,7 @@ class SongLyricsToolbar extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       ActionChip(
-                        avatar: const Icon(Icons.auto_fix_high, size: 16),
-                        visualDensity: VisualDensity.compact,
-                        label: Text(s.t('Detect & Inline', 'Wykryj i wstaw')),
-                        onPressed: enabled
-                            ? () => session.applyTextTransform(
-                                session.transformer().detectAndMoveChordsAboveToInline,
-                              )
-                            : null,
-                      ),
-                      const SizedBox(width: 6),
-                      ActionChip(
+                        key: const ValueKey<String>('editor_tools_btn'),
                         avatar: const Icon(Icons.handyman_outlined, size: 16),
                         visualDensity: VisualDensity.compact,
                         label: Text(s.t('Tools', 'Narzędzia')),
@@ -943,15 +1117,46 @@ class SongLyricsToolbar extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       ActionChip(
-                        avatar: const Icon(Icons.auto_awesome, size: 16),
+                        key: const ValueKey<String>('editor_reformat_btn'),
+                        avatar: const Icon(
+                          Icons.cleaning_services_outlined,
+                          size: 16,
+                        ),
                         visualDensity: VisualDensity.compact,
-                        label: Text(s.t('AI Helper', 'Asystent AI')),
-                        onPressed: enabled
-                            ? () => unawaited(onOpenAiHelper())
-                            : null,
+                        tooltip: s.t(
+                          'Reformat & trim',
+                          'Przeformatuj i wyczyść',
+                        ),
+                        label: Text(s.t('Reformat', 'Przeformatuj')),
+                        onPressed: enabled ? session.reformat : null,
                       ),
                       const SizedBox(width: 6),
                       ActionChip(
+                        key: const ValueKey<String>('editor_detect_inline_btn'),
+                        avatar: const Icon(Icons.auto_fix_high, size: 16),
+                        visualDensity: VisualDensity.compact,
+                        label: Text(s.t('Detect & Inline', 'Wykryj i wstaw')),
+                        onPressed: enabled
+                            ? () => session.applyTextTransform(
+                                session.transformer().detectAndMoveChordsAboveToInline,
+                              )
+                            : null,
+                      ),
+                      if (onOpenAiHelper != null) ...[
+                        const SizedBox(width: 6),
+                        ActionChip(
+                          key: const ValueKey<String>('editor_ai_helper_btn'),
+                          avatar: const Icon(Icons.auto_awesome, size: 16),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(s.t('AI Helper', 'Asystent AI')),
+                          onPressed: enabled
+                              ? () => unawaited(onOpenAiHelper!())
+                              : null,
+                        ),
+                      ],
+                      const SizedBox(width: 6),
+                      ActionChip(
+                        key: const ValueKey<String>('editor_add_tab_btn'),
                         avatar: const Icon(Icons.table_rows_outlined, size: 16),
                         visualDensity: VisualDensity.compact,
                         label: Text(s.t('+ Tab', '+ Tab')),
@@ -959,6 +1164,18 @@ class SongLyricsToolbar extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       ActionChip(
+                        key: const ValueKey<String>('editor_wrap_brackets_btn'),
+                        label: const Text('[ ]'),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: s.t(
+                          'Wrap selection or insert chord brackets',
+                          'Owiń zaznaczenie lub wstaw nawiasy chwytu',
+                        ),
+                        onPressed: enabled ? session.wrapChord : null,
+                      ),
+                      const SizedBox(width: 6),
+                      ActionChip(
+                        key: const ValueKey<String>('editor_open_bracket_btn'),
                         label: const Text('['),
                         visualDensity: VisualDensity.compact,
                         tooltip: s.t(
@@ -969,6 +1186,7 @@ class SongLyricsToolbar extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       IconButton(
+                        key: const ValueKey<String>('editor_cursor_left_btn'),
                         tooltip: s.t('Cursor left', 'Kursor w lewo'),
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.chevron_left, size: 20),
@@ -977,10 +1195,67 @@ class SongLyricsToolbar extends StatelessWidget {
                             : null,
                       ),
                       IconButton(
+                        key: const ValueKey<String>('editor_cursor_right_btn'),
                         tooltip: s.t('Cursor right', 'Kursor w prawo'),
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.chevron_right, size: 20),
                         onPressed: enabled ? () => session.moveCursor(1) : null,
+                      ),
+                      const SizedBox(width: 4),
+                      ActionChip(
+                        key: const ValueKey<String>('editor_select_line_btn'),
+                        avatar: const Icon(Icons.select_all, size: 16),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: s.t(
+                          'Select current line or expand selection to full lines',
+                          'Zaznacz bieżącą linię lub rozszerz na pełne linie',
+                        ),
+                        label: Text(s.t('Select Line', 'Zaznacz linię')),
+                        onPressed: enabled ? session.selectLine : null,
+                      ),
+                      const SizedBox(width: 6),
+                      ActionChip(
+                        key: const ValueKey<String>('editor_duplicate_btn'),
+                        avatar: const Icon(
+                          Icons.control_point_duplicate,
+                          size: 16,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: s.t(
+                          'Repeat selected lines or current line below',
+                          'Powiel zaznaczone linie lub bieżącą linię poniżej',
+                        ),
+                        label: Text(s.t('Duplicate', 'Duplikuj')),
+                        onPressed: enabled ? session.duplicate : null,
+                      ),
+                      const SizedBox(width: 6),
+                      ActionChip(
+                        key: const ValueKey<String>('editor_copy_btn'),
+                        avatar: const Icon(Icons.content_copy, size: 16),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: s.t(
+                          'Copy selection to clipboard',
+                          'Kopiuj zaznaczenie do schowka',
+                        ),
+                        label: Text(s.t('Copy', 'Kopiuj')),
+                        onPressed: enabled
+                            ? () => unawaited(session.copySelection(context))
+                            : null,
+                      ),
+                      const SizedBox(width: 6),
+                      ActionChip(
+                        key: const ValueKey<String>('editor_paste_btn'),
+                        avatar: const Icon(Icons.content_paste, size: 16),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: s.t(
+                          'Paste from clipboard',
+                          'Wklej ze schowka',
+                        ),
+                        label: Text(s.t('Paste', 'Wklej')),
+                        onPressed: enabled
+                            ? () =>
+                                  unawaited(session.pasteFromClipboard(context))
+                            : null,
                       ),
                     ],
                   ),
@@ -1058,66 +1333,8 @@ class SongLyricsToolbar extends StatelessWidget {
               ),
             ),
           ],
-          if (issue != null)
-            Material(
-              color: colorScheme.errorContainer.withValues(alpha: 0.45),
-              child: InkWell(
-                onTap: enabled
-                    ? () => session.jumpToValidationIssue(issue)
-                    : null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        size: 18,
-                        color: colorScheme.error,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          LyricsEditorUtils.validationIssueMessage(
-                            s,
-                            issue,
-                            session.getNotation(),
-                          ),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                      if (issue.canAutoFix)
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          onPressed: enabled
-                              ? () => session.tryAutoFixValidation(context)
-                              : null,
-                          child: Text(s.t('Fix', 'Napraw')),
-                        )
-                      else
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          onPressed: enabled
-                              ? () => session.tryAutoFixValidation(context)
-                              : null,
-                          child: Text(
-                            s.t(
-                              'Line ${issue.lineNumber}',
-                              'Linia ${issue.lineNumber}',
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          if (showValidationBanner)
+            SongLyricsValidationBanner(session: session, enabled: enabled),
         ],
       ),
     );
