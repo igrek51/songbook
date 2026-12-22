@@ -1,6 +1,6 @@
 site_name: Songbook Manual
 site_description: Free, open-source song lyrics viewer with chords, transposition, autoscroll, chord diagrams, chromatic tuner, and SongCast for Web, Android, and Desktop.
-site_url: https://igrek51.github.io/android-songbook/
+site_url: https://igrek51.github.io/songbook/
 site_author: Ireneusz Szulc
 repo_name: igrek51/songbook
 repo_url: https://github.com/igrek51/songbook

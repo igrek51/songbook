@@ -22,7 +22,6 @@ import '../admin/admin_service.dart';
 import '../cast/cast_service.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
-import '../editor/drive_songs_sheet.dart';
 import '../preview/chord_diagrams_screen.dart';
 import '../preview/preview_panels.dart';
 import '../secret/secret_commands_dialog.dart';
@@ -2894,23 +2893,6 @@ class _BackupAccountSettingsBodyState
                     ),
                   ),
                   ListTile(
-                    leading: const Icon(Icons.edit_document),
-                    title: Text(
-                      s.t(
-                        'Browse & edit Drive songs',
-                        'Przeglądaj i edytuj piosenki z Dysku',
-                      ),
-                    ),
-                    subtitle: Text(
-                      s.t(
-                        'Open .txt / .cho files from Songbook/ and save in-place',
-                        'Otwieraj pliki .txt / .cho z Songbook/ i zapisuj bezpośrednio na Dysku',
-                      ),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => unawaited(showDriveSongsSheet(context, ref)),
-                  ),
-                  ListTile(
                     leading: const Icon(Icons.logout),
                     title: Text(
                       s.t('Disconnect Google Drive', 'Odłącz Dysk Google'),
@@ -3130,12 +3112,12 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
             title: Text(
               s.t('Songbook Manual', 'Podręcznik Songbooka'),
             ),
-            subtitle: const Text('https://igrek51.github.io/android-songbook/'),
+            subtitle: const Text('https://igrek51.github.io/songbook/'),
             trailing: const Icon(Icons.open_in_new, size: 18),
             onTap: () => unawaited(
               ref
                   .read(platformBridgeProvider)
-                  .openExternalUrl('https://igrek51.github.io/android-songbook/'),
+                  .openExternalUrl('https://igrek51.github.io/songbook/'),
             ),
           ),
         ),
@@ -3242,7 +3224,7 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
             ref
                 .read(platformBridgeProvider)
                 .openExternalUrl(
-                  'https://igrek51.github.io/android-songbook/CHANGELOG/',
+                  'https://igrek51.github.io/songbook/CHANGELOG/',
                 ),
           ),
         ),

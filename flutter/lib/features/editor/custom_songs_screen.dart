@@ -21,7 +21,6 @@ import '../catalog/string_simplifier.dart';
 import '../settings/backup_service.dart';
 import '../shares/share_screens.dart';
 import 'cross_track_sheet.dart';
-import 'drive_songs_sheet.dart';
 import 'song_editor_screen.dart';
 
 class CustomSongsScreen extends ConsumerStatefulWidget {
@@ -1068,12 +1067,10 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
           Material(
             color: colorScheme.surfaceContainerLow,
             child: InkWell(
-              onTap: _driveSignedIn
-                  ? () => unawaited(showDriveSongsSheet(context, ref))
-                  : () async {
-                      await showCrossTrackSheet(context, ref);
-                      await _refreshDriveStatus();
-                    },
+              onTap: () async {
+                await showCrossTrackSheet(context, ref);
+                await _refreshDriveStatus();
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -1409,8 +1406,6 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                         unawaited(_exportSongsAsZip(library.customSongs));
                       } else if (action == 'import') {
                         unawaited(_showImportDialog());
-                      } else if (action == 'drive') {
-                        unawaited(showDriveSongsSheet(context, ref));
                       } else if (action == 'tutorial') {
                         unawaited(context.push(AppRoutes.editorTutorial));
                       }
@@ -1478,21 +1473,6 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                               s.t(
                                 'Export all as ZIP (.zip)',
                                 'Eksportuj wszystko jako ZIP (.zip)',
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (ref.read(driveBackupClientProvider).isConfigured)
-                        PopupMenuItem(
-                          value: 'drive',
-                          child: ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.add_to_drive),
-                            title: Text(
-                              s.t(
-                                'Open from Google Drive',
-                                'Otwórz z Dysku Google',
                               ),
                             ),
                           ),

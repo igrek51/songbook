@@ -16,15 +16,15 @@ class WebviewLayoutController : InflatedLayout(
     private val builtInWebview: Boolean = false
 
     fun openUrlUserGuide() {
-        openUrl("https://igrek51.github.io/android-songbook/quick-guide/")
+        openUrl("https://igrek51.github.io/songbook/quick-guide/")
     }
 
     fun openUrlChordFormat() {
-        openUrl("https://igrek51.github.io/android-songbook/chord-format/")
+        openUrl("https://igrek51.github.io/songbook/chord-format/")
     }
 
     fun openChangelog() {
-        openUrl("https://igrek51.github.io/android-songbook/CHANGELOG/")
+        openUrl("https://igrek51.github.io/songbook/CHANGELOG/")
     }
 
     private fun openUrl(url: String) {

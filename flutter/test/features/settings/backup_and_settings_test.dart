@@ -701,14 +701,14 @@ void main() {
         expect(manualTile, findsOneWidget);
         expect(find.text('Songbook Manual'), findsOneWidget);
         expect(
-          find.text('https://igrek51.github.io/android-songbook/'),
+          find.text('https://igrek51.github.io/songbook/'),
           findsOneWidget,
         );
         await tester.tap(manualTile);
         await tester.pumpAndSettle();
         expect(
           fakeBridge.openedUrls,
-          contains('https://igrek51.github.io/android-songbook/'),
+          contains('https://igrek51.github.io/songbook/'),
         );
 
         final authorTile = find.byKey(

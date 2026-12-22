@@ -235,7 +235,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *Songbook Web UI* is available at [songbook.igrek.dev](https://songbook.igrek.dev/ui).
   Right now it only handles *Synchronize Sessions*.
 - Changelog can be opened from the *About* window
-  and is available at [Manual pages](https://igrek51.github.io/android-songbook/CHANGELOG/).
+  and is available at [Manual pages](https://igrek51.github.io/songbook/CHANGELOG/).
 - Runtime logs from the application can be browsed in the app by typing the secret command `logs`.
 - Copyright notices of the third-party libraries are linked in the *About* window.
 

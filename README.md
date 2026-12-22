@@ -2,14 +2,14 @@
 
 ![](./docs/gfx/banner.png)
 
-[![GitHub version (latest SemVer)](https://img.shields.io/github/v/tag/igrek51/android-songbook?label=GitHub&sort=semver)](https://github.com/igrek51/android-songbook)
-[![Github Pages](https://img.shields.io/badge/docs-github.io-blue)](https://igrek51.github.io/android-songbook)
+[![GitHub version (latest SemVer)](https://img.shields.io/github/v/tag/igrek51/songbook?label=GitHub&sort=semver)](https://github.com/igrek51/songbook)
+[![Github Pages](https://img.shields.io/badge/docs-github.io-blue)](https://igrek51.github.io/songbook)
 [![Google Play](https://img.shields.io/badge/Google%20Play-igrek.songbook-blue)](https://play.google.com/store/apps/details?id=igrek.songbook)
 
 <div align="center">
-    <a href="https://github.com/igrek51/android-songbook">GitHub</a>
+    <a href="https://github.com/igrek51/songbook">GitHub</a>
     -
-    <a href="https://igrek51.github.io/android-songbook">Documentation</a>
+    <a href="https://igrek51.github.io/songbook">Documentation</a>
     -
     <a href="https://play.google.com/store/apps/details?id=igrek.songbook">Google Play</a>
 </div>
@@ -60,7 +60,7 @@ It is available on **phones**, **tablets** and **TV** devices with **Android**.
 
 ## Manual
 
-Find out more user guides and manuals at [https://igrek51.github.io/android-songbook](https://igrek51.github.io/android-songbook).
+Find out more user guides and manuals at [https://igrek51.github.io/songbook](https://igrek51.github.io/songbook).
 
 ## About
 
