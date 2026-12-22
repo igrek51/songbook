@@ -38,7 +38,7 @@ Switch instruments anytime from the top selector, **Quick Settings**, or **Setti
 
 ## Interactive Chord Detector
 
-Open **Chord Diagrams** from the side drawer and switch to the **Detector** tab:
+Open **Chord Diagrams** from the side drawer (or tap the **Chord Detector** button directly inside the Song Preview Chord Diagrams panel) and switch to the **Detector** tab:
 
 - **Fretted instruments (Guitar, Ukulele, Mandolin)**: Tap finger positions on the interactive fretboard (with fret-window scrolling, Open all, and Mute all controls).
 - **Piano**: Tap notes on the 2-octave interactive keyboard.

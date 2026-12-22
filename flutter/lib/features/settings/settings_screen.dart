@@ -370,6 +370,15 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.about,
   ),
   _SearchableSettingEntry(
+    keyId: 'songbook_website',
+    title: 'Songbook website',
+    titlePl: 'Strona główna Songbooka',
+    subtitle: 'Landing page, downloads & web app (songbook.igrek.dev)',
+    subtitlePl: 'Strona główna, pobieranie i aplikacja webowa (songbook.igrek.dev)',
+    keywords: 'website homepage landing page web app download songbook.igrek.dev strona główna internetowa',
+    category: _SettingsCategory.about,
+  ),
+  _SearchableSettingEntry(
     keyId: 'author_info',
     title: 'Author: Ireneusz Szulc',
     titlePl: 'Autor: Ireneusz Szulc',
@@ -3384,6 +3393,23 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
               onTap: () => unawaited(openGooglePlayStoreRating(ref)),
             ),
           ),
+        wrap(
+          'songbook_website',
+          ListTile(
+            key: const ValueKey<String>('settings_about_website_tile'),
+            leading: const Icon(Icons.public_outlined),
+            title: Text(
+              s.t('Songbook website', 'Strona główna Songbooka'),
+            ),
+            subtitle: const Text('https://songbook.igrek.dev/'),
+            trailing: const Icon(Icons.open_in_new, size: 18),
+            onTap: () => unawaited(
+              ref
+                  .read(platformBridgeProvider)
+                  .openExternalUrl('https://songbook.igrek.dev/'),
+            ),
+          ),
+        ),
         wrap(
           'user_manual',
           ListTile(

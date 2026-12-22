@@ -702,9 +702,22 @@ void main() {
           contains('https://drive.google.com/drive/folders/songbook-folder-42'),
         );
 
-        // Open About category -> verify manual, author & GitHub repo links open externally.
+        // Open About category -> verify website, manual, author & GitHub repo links open externally.
         await tester.tap(find.text('About'));
         await tester.pumpAndSettle();
+        final websiteTile = find.byKey(
+          const ValueKey<String>('settings_about_website_tile'),
+        );
+        expect(websiteTile, findsOneWidget);
+        expect(find.text('Songbook website'), findsOneWidget);
+        expect(find.text('https://songbook.igrek.dev/'), findsOneWidget);
+        await tester.tap(websiteTile);
+        await tester.pumpAndSettle();
+        expect(
+          fakeBridge.openedUrls,
+          contains('https://songbook.igrek.dev/'),
+        );
+
         final manualTile = find.byKey(
           const ValueKey<String>('settings_about_manual_tile'),
         );

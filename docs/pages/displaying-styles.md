@@ -26,7 +26,7 @@ Oh can't you see, you belong to me
 How my poor heart aches, with every step you take
 ```
 
-### Chords inline
+### Chords inline (default)
 
 Chords stay inline with the words, highlighted in bold accent color:
 

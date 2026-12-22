@@ -18,10 +18,10 @@ Songbook runs everywhere from a single offline-first app: **Web (PWA)**, **Andro
 - **[Transpose & Capo](./transpose.md)** -- Shift any song to any key, see the detected musical key (`C / Am`), set a Capo reminder, and save preferences per song.
 - **[Autoscroll](./autoscroll.md)** -- Smooth hands-free scrolling with fine-grained speed control (`0.01` steps), eye-focus line, per-song speed memory, and hardware key / pedal controls.
 - **[Chord Diagrams & Detector](./chord-diagrams.md)** -- Interactive diagrams with multiple voicings and tap-to-play guitar audio for **Guitar**, **Ukulele**, **Mandolin**, and **Piano**, plus a reverse chord detector.
-- **[Chromatic Tuner](./chromatic-tuner.md)** -- Real-time microphone pitch graph with cent offset and notation-aware note names.
-- **[SongCast](./song-cast.md)** -- Share your live song, transposition, and scroll position with friends over WebSockets.
-- **[My Songs & Editor](./chords-editor.md)** -- Organize personal songs in folders, convert chords-above tabs with one tap, propose new songs or corrections to the community catalog, import `.txt` / `.pdf` / `.zip`, and sync automatically via [Google Drive Cloud Backup](./cloud-sync.md).
-- **[Share Songs & Playlists](./sharing-by-link.md)** -- Share songs and setlists by link without storing private songs on Songbook servers.
+- **[Chromatic Tuner](./chromatic-tuner.md)** -- Continuous logarithmic scrolling frequency graph with chromatic note labels, automatic adaptive noise filtering, and notation-aware note names.
+- **[SongCast](./song-cast.md)** -- Share your live song, playlist, transposition, and animated slides with friends over WebSockets.
+- **[My Songs & Editor](./chords-editor.md)** -- Organize personal songs in folders, convert chords-above tabs with one tap, propose new songs or corrections to the community catalog, import `.txt` / `.pdf` / `.zip`, and sync automatically via [Google Drive Cloud Sync & Backup](./cloud-sync.md).
+- **[Share Songs & Playlists](./sharing-by-link.md)** -- Share songs and setlists by revocable links without storing private songs on Songbook servers.
 
 ---
 

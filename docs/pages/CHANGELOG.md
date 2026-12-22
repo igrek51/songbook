@@ -7,18 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.0.0] - 2026
 ### Added
-- **Cross-platform Flutter v2 rewrite**: One unified offline-first app for **Web (PWA)**, **Android**, **Android TV**, and **Linux Desktop**.
-- **Chromatic Tuner**: Real-time microphone pitch graph (`-50¢` to `+50¢`) across all 12 notes with octave detection, Hz display, and notation-aware note names.
-- **Interactive Chord Detector**: Reverse-lookup chords on interactive Guitar, Ukulele, Mandolin fretboards and a 2-octave Piano keyboard.
-- **Tap-to-Play Chord Audio**: Tap any chord in Song Preview, Editor Preview, or Chord Diagrams to hear it strummed on acoustic guitar.
-- **Per-song Key & Capo Preferences**: Remember both transposition offset and Capo reminder per song directly from the Transpose panel.
-- **Cloud Backup (Google Drive)**: Automatic two-way LWW merge sync across Web, Android, and Desktop using your own `Songbook/songbook-backup-v2.json` file, plus direct Drive folder link and in-place `.txt`/`.cho` file editing.
-- **Stateless Link Sharing**: Share songs and playlists via Google Drive short links (`/s2/...`) or self-contained compressed `SB1` links without storing private data on Songbook servers.
-- **File-manager My Songs & AI Composer**: Folder organization, multi-select bulk ZIP export/import, local revision history, and AI Composer / Format prompt generator.
-- **Playlists & Pinned Favorites**: Dedicated Playlists tab with automatic pinned Favorites playlist and checkbox-based "Manage playlists" picker.
-- **My Proposals & Anonymous Feedback**: Track song proposals and missing song requests separately, plus anonymous 2-way feedback inbox.
-- **100% FOSS & F-Droid Compliant**: Removed AdMob, Firebase/Crashlytics, Google Play Billing, and proprietary Play Services SDKs.
-- **Material 3 Themes**: *Dark Side of the Moon* (Dark), *Whiter Shade of Pale* (Light), System, and Pure Black (AMOLED) themes, with full English and Polish localization.
+- **Cross-platform Flutter v2 rewrite**: One unified offline-first app for **Web (PWA)**, **Android**, **iOS** (installable PWA), **Android TV**, and **Linux Desktop**, bundled with a community-created offline catalog.
+- **Chromatic Tuner**: Real-time microphone pitch tracker across all 12 notes with automatic octave detection, continuous logarithmic-frequency scrolling plot (`-50¢` to `+50¢`) displaying chromatic note names while gliding between pitches, fully automatic adaptive noise-floor filtering (zero manual sensitivity presets), 0.5 s note-switch stability, and notation-aware note names.
+- **Interactive Chord Diagrams & Detector**: Multi-voicing chord diagrams with tap-to-play acoustic guitar audio for **Guitar**, **Ukulele**, **Mandolin**, and **Piano**, an interactive reverse **Chord Detector** (reachable directly from Song Preview's chord diagrams panel), and Horizontal/Vertical diagram orientation toggle.
+- **Per-Song Key, Capo & Autoscroll Preferences**: Remember transposition offset and Capo reminder (`Save preferred key for this song`) plus custom Autoscroll pace (`Save speed for this song`) per song.
+- **SongCast (Live Jam) Overhaul**: Real-time WebSocket rooms with multiple presenters, automatic playlist attachment integrated into the Song Preview bottom playlist bar, animated **Slides mode** (1/2/4/8 lines) with centered line-snap guide and spectator **Show chords** toggle, one-tap sync back to the presented song, quick **Restore room** card, live room chat, and auto-dismissing join/leave/song notifications.
+- **Cloud Sync & Backup (Google Drive)**: Split user-owned sync files (`Songbook/songbook-custom-songs.json` and `Songbook/songbook-settings.json`) with independent automatic sync toggles, safe two-way Last-Write-Wins merge with deletion tombstones and version history preservation, direct **Sync Data folder** shortcut, and **Shared resources** manager to inspect or revoke shared links.
+- **Stateless Link Sharing & Ephemeral Previews**: Share custom songs and custom playlists via Google Drive short links (`/s2/...`) or self-contained links without storing private data on Songbook servers; shared songs open in a full-featured Song Preview (`Ephemeral` source) with one-tap **Save a personal copy**.
+- **Fault-Tolerant Android v1 Migration & Recovery**: Automatic migration on upgrade leaving original v1 files intact, plus dedicated **Songbook v1 Data Recovery** tools (safe re-import, raw v1 ZIP extraction, daily backup restore, and legacy `.bak` Drive/file import).
+- **File-Manager My Songs & Upgraded Song Editor**: Folder organization with synced sorting order, multi-select bulk ZIP export/delete, local version history, horizontally scrollable editor toolbar (`Reformat`, `Detect & Inline`, `+ Tab`, `[ ]`, `[`, cursor nudges, `Select line`, `Duplicate`, `Delete`, `Copy`, `Paste`) with desktop scroll arrows, collapsible desktop preview pane, bottom validation bar, and automatic chords-above format warning.
+- **Playlists, Pinned Favorites & Smarter Random Song**: Dedicated Playlists tab with automatic pinned **Favorites**, toned playlist-count badge on Song Preview, unified vertical 3-dot menus, copyable Song Info fields (title, artist, song ID), and playlist-aware **Random song** picking.
+- **Community Proposals & Anonymous Feedback**: Pre-submission proposal checks (formatting, chord presence, unchanged-song detection, duplicate prevention, chords-above warning), **My Proposals** & **Missing Song Requests**, and anonymous 2-way **Feedback** inbox with version/platform context.
+- **Material 3 Themes & 100% FOSS Core**: *Dark Side of the Moon* (Dark, default), *Whiter Shade of Pale* (Light), System, and Pure Black (AMOLED) themes with segmented selectors, default inline chords, fullscreen notch/cutout safe padding, full English and Polish localization, and F-Droid compliant builds with zero ads, zero tracking, and zero Firebase/Crashlytics.
 
 ## [1.38.9] - 1922 - 2024-11-08
 ### Fixed

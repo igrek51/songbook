@@ -28,4 +28,4 @@ Use the **`-`** / **`+`** Capo controls in the Transpose panel to record a capo 
 
 ## Saving Per-Song Preferences
 
-Toggle **Save transposition for this song** inside the Transpose panel to remember both your transposition offset and Capo position for that specific song. The next time you open it, Songbook restores your saved key and capo automatically.
+Toggle **Save preferred key for this song** inside the Transpose panel to remember both your transposition offset and Capo position for that specific song. The next time you open it, Songbook restores your saved key and capo automatically.

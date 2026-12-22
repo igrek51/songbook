@@ -14,7 +14,7 @@ Songbook uses five bottom tabs on phones (or a left navigation rail on tablets a
 | **Playlists** | Custom setlists plus your pinned automatic **Favorites** playlist at the top. |
 | **History** | Recently opened songs and artists (automatically deduplicated so the latest visit stays at the top). |
 
-Open the **side drawer** for **Latest**, **Artists**, **Random**, **My Proposals**, **SongCast**, **Chord Diagrams**, **Chromatic Tuner**, **Settings**, and **Feedback**.
+Open the **side drawer** (or desktop quick icons on the navigation rail) for **Latest**, **Artists**, **Random**, **My Proposals**, **SongCast**, **Chord Diagrams**, **Chromatic Tuner**, **Settings**, and **Feedback**.
 
 <div class="sb-screenshot-grid" markdown>
 
@@ -43,11 +43,11 @@ Tap any song to open **Song Preview**. While a song is open, Songbook keeps the 
 
 - **Pinch** with two fingers to resize the font on the fly.
 - **Tap any chord** to hear it strummed on acoustic guitar and inspect its fingering diagram (both behaviors can be toggled in **Settings > Chords**).
-- **Tap the song title or artist** in the top bar to open Song Info (with clickable artist links and update date).
+- **Tap the song title or artist** in the top bar (or pick **Song info** from any song's 3-dot menu) to open Song Info with clickable artist links and quick copy buttons for title, artist, and song ID.
 - **Double-tap** the lyrics area to start or pause Autoscroll.
 - **Tap the lyrics area** while the Transpose or Autoscroll panel is open to dismiss the panel cleanly (active autoscrolling keeps running).
 
-Use the **top toolbar** below the header for 1-tap access to **Transpose**, **Autoscroll**, **Chord Diagrams**, **Quick Settings**, **Manage Playlists**, or **Fullscreen**. You can customize which shortcuts appear (or hide the bar by unselecting all) in **Settings > Display > Preview top bar shortcuts**.
+Use the **top toolbar** below the header for 1-tap access to **Transpose**, **Autoscroll**, **Chord Diagrams**, **Manage Playlists** (with a subtle badge showing how many playlists & Favorites include the song), **SongCast**, **Fullscreen**, **Quick Settings**, and **Random Song**. When playing inside a playlist, **Random Song** picks another song from the opened playlist by default (configurable in **Settings > Catalog > Random song**). You can customize which shortcuts appear in **Settings > Display > Preview top bar shortcuts**.
 
 [![Quick Settings](./assets/screenshots/quick-settings.png){ .sb-phone-shot }](./assets/screenshots/quick-settings.png)
 
@@ -57,10 +57,10 @@ Use the **top toolbar** below the header for 1-tap access to **Transpose**, **Au
 
 Open **Quick Settings** right from Song Preview, or visit **Settings** for full control:
 
-- **Themes**: *Dark Side of the Moon* (Dark), *Whiter Shade of Pale* (Light), System, plus **Pure Black (AMOLED)**.
-- **[Displaying Styles](./displaying-styles.md)**: Chords above lyrics, inline, aligned right, chords only, or lyrics only.
+- **Themes**: *Dark Side of the Moon* (Dark, default), *Whiter Shade of Pale* (Light), System, plus **Pure Black (AMOLED)** via the segmented Theme switcher.
+- **[Displaying Styles](./displaying-styles.md)**: Chords inline (default), chords above lyrics, aligned right, chords only, or lyrics only.
 - **[Chord Notations](./chord-notations.md)**: English (`B, F#`), German (`H, F#` / `H, Fis`), Dutch (`B, Fis`), Solfege (`Do-Re`), or Japanese.
-- **Language filter**: Remembered across Top, Search, and Catalog settings.
+- **Language filter & Catalog refresh**: Remembered across Top, Search, and Catalog settings, with an option in **Settings > Catalog** to refresh the catalog automatically on startup.
 
 [![Settings on Desktop](./assets/screenshots/settings-desktop.png){ .sb-desktop-shot }](./assets/screenshots/settings-desktop.png)
 
@@ -69,7 +69,7 @@ Open **Quick Settings** right from Song Preview, or visit **Settings** for full 
 ## 4. Keep Your Songs Everywhere
 
 1. Write or import personal songs in **[My Songs](./chords-editor.md)**.
-2. Connect **Google Drive** in **Settings > Sync & Data > Cloud Backup** to automatically sync custom songs, playlists, favorites, and per-song transposition/scroll tweaks across Android, Web, and Desktop.
+2. Connect **Google Drive** in **Settings > Sync & Data > Cloud Sync & Backup** to automatically sync custom songs (`songbook-custom-songs.json`) and settings, playlists, favorites, and per-song preferences (`songbook-settings.json`) across Android, iOS, Web, and Desktop.
 3. Prefer offline backups? Export a portable JSON backup, export songs as a `.zip` archive, or configure automatic **Local folder backup** (Android SAF / Linux).
 
 See [Cloud Backup & Sync](./cloud-sync.md) for details.

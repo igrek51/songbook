@@ -1,38 +1,55 @@
 # Cloud Backup & Sync
 
-Keep your custom songs, playlists, favorites, and per-song transposition/scroll tweaks synchronized across **Android**, **Web (PWA)**, and **Desktop** -- while staying 100% in control of your data.
+Keep your custom songs, playlists, favorites, and per-song transposition/scroll preferences synchronized across **Android**, **iOS**, **Web (PWA)**, and **Desktop**, while staying 100% in control of your data.
 
-## Google Drive Cloud Backup (Recommended)
+## Cloud Sync & Backup (Google Drive, Recommended)
 
-Songbook stores your backup directly inside **your own Google Drive** (`Songbook/songbook-backup-v2.json`) using minimal `drive.file` access (Songbook can only access files it creates, never the rest of your Drive).
+Songbook stores your cloud data directly inside **your own Google Drive** (`Songbook/` folder) using minimal `drive.file` access (Songbook can only access files it creates, never the rest of your Drive). Data is split into two files so frequent song edits sync fast and cleanly:
+
+- **`Songbook/songbook-custom-songs.json`**: Your custom songs, folders, and deletion tombstones for cross-device editing.
+- **`Songbook/songbook-settings.json`**: App settings, playlists, favorites, and per-song key/capo/speed preferences.
 
 ### Setup
 
-1. Open **Settings > Sync & Data > Cloud Backup**.
+1. Open **Settings > Sync & Data > Cloud Sync & Backup**.
 2. Tap **Sign in** with Google.
-3. Enable **Automatic backup & sync** to automatically sync changes after you edit songs, playlists, or favorites.
-4. Use **Backup folder** right next to **Cloud Backup** anytime to jump straight to your `Songbook/` folder in Google Drive.
+3. Both automatic sync toggles are enabled by default once signed in and can be adjusted independently:
+    - **Sync custom songs after edits**: Syncs custom song edits across devices automatically.
+    - **Sync settings automatically**: Backs up and syncs settings, playlists, favorites, and song preferences automatically after changes.
+4. Tap **Sync with Google Drive now** anytime to reconcile both files immediately, or tap **Sync Data folder** to open your `Songbook/` folder in Google Drive.
 
 ### Safe Two-Way Merge (No Data Loss)
 
 When syncing across multiple devices (including your very first sync on a device that already has local songs):
 
-- Songbook fetches the latest cloud backup first and **merges** it with local data rather than blindly overwriting.
+- Songbook fetches the latest cloud files first and **merges** them with local data rather than blindly overwriting.
 - Songs created independently on different devices are combined into one unified library.
-- If the same song was edited on two devices before syncing, **Last-Write-Wins** keeps the newest edit and preserves the other version inside the song's **version history** so nothing is ever lost.
+- If the same song was edited on two devices before syncing, **Last-Write-Wins** keeps the newest edit and preserves the other version inside the song's **version history** so nothing is lost.
 - Deletions are tracked with tombstones so deleted songs stay deleted across devices.
 
-### Direct Drive Song Files
+### Managing Shared Resources
 
-From **Settings > Sync & Data > Cloud Backup > Browse & edit Drive songs**, you can also open standalone `.txt` / `.cho` files from your `Songbook/` Drive folder and save edits back in-place.
+Under **Settings > Sync & Data > Shared resources**, you can review every song or playlist you have shared via Google Drive (with creation date, type, and title) and **revoke** public access at any time.
 
 ---
 
-## Offline Backups & v1 Migration
+## Offline Backups & Local Folder Sync
 
-Prefer keeping everything offline without a Google account? Songbook gives you three local options under **Settings > Sync & Data**:
+Prefer keeping everything offline without a Google account? Songbook provides local options under **Settings > Sync & Data**:
 
-- **Portable JSON backup**: Export or import a single `songbook-backup.json` file (with merge or full restore mode).
-- **Local folder auto-backup** (Android SAF / Linux): Pick a local folder (such as a Syncthing or Nextcloud synced directory) to keep `songbook-backup-v2.json` automatically updated.
-- **Bulk ZIP export/import**: In **My Songs**, select songs to export/import plain `"Artist - Title.txt"` files in a `.zip` archive.
-- **Migrate from Android v1 (`.bak`)**: Import your legacy Songbook v1 `.bak` backup file directly in **Settings > Sync & Data > Import legacy Android v1 backup (.bak)** to bring over all custom songs, playlists, favorites, and transpositions.
+- **Portable JSON backup**: Export `songbook-backup.json` containing all custom songs, playlists, favorites, and settings, or import a `.json` / `.bak` backup file to merge into your library.
+- **Automatic local folder backup** (Android SAF / Linux): Pick a local folder (such as a Syncthing or Nextcloud synced directory) to keep automatic backups updated locally.
+- **Bulk ZIP export/import**: In **My Songs**, select songs to export or import plain `"Artist - Title.txt"` files in a `.zip` archive.
+
+---
+
+## Android v1 Migration & Data Recovery
+
+Upgrading from legacy **Songbook v1** on Android automatically migrates your custom songs, playlists, favorites, and transpositions on first launch while **leaving the original v1 files intact** on your device.
+
+If you ever need to recover or re-import v1 data, open **Settings > Sync & Data > Songbook v1 Data Recovery** (shown automatically whenever v1 files or backups are detected):
+
+- **Re-import from Songbook v1 (safe merge)**: Re-runs migration and merges any missing songs, playlists, or favorites without overwriting newer v2 edits.
+- **Extract original v1 files (ZIP)**: Saves the untouched raw v1 JSON and backup files out of app storage as `songbook-v1-raw-files.zip`.
+- **Restore from v1 daily backup**: Browse and restore any daily custom-song snapshot left by Songbook v1.
+- **Import legacy v1 backup (`.bak`)**: Import a local `.bak` file manually, or restore a legacy `songbook-backup.bak` found in your Google Drive.

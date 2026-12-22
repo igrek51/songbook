@@ -13,7 +13,7 @@ Play hands-free from start to finish with smooth automatic scrolling and speed c
 ## Speed & Fine Tuning
 
 - Drag the **speed slider** or tap **`-`** / **`+`** to adjust speed in fine **`0.01`** steps.
-- Toggle **Save speed per song** in the Autoscroll panel to remember a custom pace for that individual song.
+- Toggle **Save speed for this song** in the Autoscroll panel to remember a custom pace for that individual song.
 - While Autoscroll is active, manual scrolling up or down can automatically adjust the speed to match your playing tempo (configurable in **Settings > Controls**).
 
 ## Eye-Focus Zone & Initial Delay
