@@ -1,24 +1,29 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
 import '../../core/models/enums.dart';
 import '../../l10n/app_strings.dart';
+import '../../platform/platform_bridge.dart';
 import '../preview/preview_panels.dart';
 
 /// Interactive chord formatting guide using "Every Breath You Take" to explain
 /// why inline `[chord]` placement works across all screen sizes and display styles.
-class EditorTutorialScreen extends StatefulWidget {
+class EditorTutorialScreen extends ConsumerStatefulWidget {
   const EditorTutorialScreen({super.key});
 
   @override
-  State<EditorTutorialScreen> createState() => _EditorTutorialScreenState();
+  ConsumerState<EditorTutorialScreen> createState() =>
+      _EditorTutorialScreenState();
 }
 
-class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
+class _EditorTutorialScreenState extends ConsumerState<EditorTutorialScreen> {
+  static const String _chordFormatDocsUrl =
+      'https://igrek51.github.io/songbook/chord-format/';
   ChordsDisplayStyle _previewStyle = ChordsDisplayStyle.chordsInline;
 
   static const String _goodExample = kExampleSongSnippet;
@@ -364,6 +369,46 @@ class _EditorTutorialScreenState extends State<EditorTutorialScreen> {
             text: s.t(
               'Pasted a chords-above song? Use the "Detect & Inline" tool in the editor to convert it in one tap.',
               'Wklejono piosenkę z chwytami nad tekstem? Użyj narzędzia "Wykryj i wstaw" w edytorze, aby przekonwertować ją jednym stuknięciem.',
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            key: const ValueKey<String>('tutorial_docs_link_card'),
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: Icon(
+                Icons.menu_book_outlined,
+                color: colorScheme.primary,
+              ),
+              title: Text(
+                s.t(
+                  'Full Chord Format Specification',
+                  'Pełna specyfikacja formatu chwytów',
+                ),
+              ),
+              subtitle: const Text(_chordFormatDocsUrl),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () async {
+                final opened = await ref
+                    .read(platformBridgeProvider)
+                    .openExternalUrl(_chordFormatDocsUrl);
+                if (!opened && context.mounted) {
+                  await Clipboard.setData(
+                    const ClipboardData(text: _chordFormatDocsUrl),
+                  );
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        s.t(
+                          'Link copied to clipboard',
+                          'Skopiowano link do schowka',
+                        ),
+                      ),
+                    ),
+                  );
+                }
+              },
             ),
           ),
         ],

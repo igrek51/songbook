@@ -1689,8 +1689,8 @@ class _CatalogSettingsBody extends ConsumerWidget {
         SwitchListTile(
           title: Text(
             s.t(
-              'Pick from playlists and favorites only',
-              'Losuj tylko z playlist i ulubionych',
+              'Pick from your playlists and favorites only',
+              'Losuj tylko z Twoich playlist i ulubionych',
             ),
           ),
           value: settings.randomPlaylistSongs,

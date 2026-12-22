@@ -959,7 +959,7 @@ void main() {
       // Open Autoscroll panel: fine-step buttons & updated wording present.
       await tester.tap(find.byTooltip('Autoscroll'));
       await tester.pumpAndSettle();
-      expect(find.text('Save speed per song'), findsOneWidget);
+      expect(find.text('Save speed for this song'), findsOneWidget);
       expect(find.byTooltip('Slower (-0.01)'), findsOneWidget);
       expect(find.byTooltip('Faster (+0.01)'), findsOneWidget);
 

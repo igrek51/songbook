@@ -672,8 +672,8 @@ class AutoscrollDockedPanel extends StatelessWidget {
                       Expanded(
                         child: Text(
                           s.t(
-                            'Save speed per song',
-                            'Zapisuj prędkość dla każdej piosenki',
+                            'Save speed for this song',
+                            'Zapisz prędkość dla tej piosenki',
                           ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,

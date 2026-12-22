@@ -239,6 +239,22 @@ void main() {
     await tester.tap(copyBtn);
     await tester.pumpAndSettle();
     expect(find.text('Example copied to clipboard'), findsOneWidget);
+
+    // Full specification link card points to https://igrek51.github.io/songbook/chord-format/.
+    final docsLinkCard = find.byKey(
+      const ValueKey<String>('tutorial_docs_link_card'),
+    );
+    await tester.scrollUntilVisible(
+      docsLinkCard,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(docsLinkCard);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('https://igrek51.github.io/songbook/chord-format/'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

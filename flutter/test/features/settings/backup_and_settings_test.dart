@@ -390,13 +390,13 @@ void main() {
       expect(AppSettings().randomFromOpenedPlaylist, isTrue);
 
       await tester.scrollUntilVisible(
-        find.text('Pick from playlists and favorites only'),
+        find.text('Pick from your playlists and favorites only'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('Pick from playlists and favorites only'),
+        find.text('Pick from your playlists and favorites only'),
         findsOneWidget,
       );
       expect(find.text('Pick from favourites only'), findsNothing);

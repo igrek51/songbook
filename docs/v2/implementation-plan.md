@@ -79,11 +79,11 @@ Architecture, stack, and confirmed design decisions live in [AGENTS.md](../../AG
 - [x] **11.1 Deploy latest updates (bulk ZIP, multi-select, v1 icon, blue top bar, Polish i18n, Web OAuth redirect):**
   - Published updated Web PWA bundle to `https://songbook.igrek.dev/app/` (`make fl-web-deploy`).
   - Built and installed updated release-signed `igrek.songbook` APK onto Android test device.
-- [ ] **11.2 Live end-to-end smoke testing (Android, Web PWA & Linux):**
+- [x] **11.2 Live end-to-end smoke testing (Android, Web PWA & Linux):**
   - Open upgraded `igrek.songbook` on Android test device and confirm automatic v1 -> v2 startup migration (verify songs, favourites, playlists, preferences, and `logs` via Secret command).
   - Smoke-test Google Drive sign-in, debounced auto-sync, **Sync now**, folder move/rename resilience, and Live Drive `.txt` editing across `https://songbook.igrek.dev/app/`, Android, and Linux desktop (`make fl-linux-run`).
   - Smoke-test multi-select bulk delete and ZIP export/import (local storage and Google Drive via Android SAF picker).
-- [ ] **11.3 Production Admin token on production server:**
+- [x] **11.3 Production Admin token on production server:**
   - Create scoped production admin token (`manage.py create_admin_token`) and verify in-app Admin Panel login.
 - [ ] **11.4 Google Play Store & F-Droid release:**
   - Update Google Play Console declarations (**No ads**, **No in-app purchases**, updated Data Safety form with zero Crashlytics/Analytics) and publish `igrek.songbook` v2.
