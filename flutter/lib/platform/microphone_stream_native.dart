@@ -21,23 +21,34 @@ class _NativeMicrophoneStream implements MicrophoneStream {
   Process? _linuxProcess;
   StreamSubscription<List<int>>? _linuxStdoutSub;
   final List<int> _linuxByteRemainder = <int>[];
+  int _generation = 0;
 
   @override
   Stream<MicrophoneAudioChunk> get chunks => _controller.stream;
 
   @override
+  bool get isAudioSuspended => false;
+
+  @override
+  Future<void> resumeAudio() async {}
+
+  @override
   Future<MicrophoneStartResult> start({int windowSize = 4096}) async {
-    await stop();
+    final gen = ++_generation;
+    await _stopInternal(bumpGeneration: false);
+    if (gen != _generation) {
+      return const MicrophoneStartResult(status: MicrophoneStartStatus.error);
+    }
 
     if (Platform.environment.containsKey('FLUTTER_TEST')) {
       return const MicrophoneStartResult(status: MicrophoneStartStatus.started);
     }
 
     if (Platform.isAndroid) {
-      return _startAndroid();
+      return _startAndroid(gen);
     }
     if (Platform.isLinux) {
-      return _startLinux();
+      return _startLinux(gen);
     }
     return const MicrophoneStartResult(
       status: MicrophoneStartStatus.unsupported,
@@ -45,13 +56,21 @@ class _NativeMicrophoneStream implements MicrophoneStream {
     );
   }
 
-  Future<MicrophoneStartResult> _startAndroid() async {
+  Future<MicrophoneStartResult> _startAndroid(int gen) async {
     try {
       final result = await kSongbookPlatformMethodChannel
           .invokeMethod<Map<Object?, Object?>>('startMicCapture', {
             'sampleRate': 44100,
             'hopSize': 1024,
           });
+      if (gen != _generation) {
+        try {
+          await kSongbookPlatformMethodChannel.invokeMethod<bool>(
+            'stopMicCapture',
+          );
+        } catch (_) {}
+        return const MicrophoneStartResult(status: MicrophoneStartStatus.error);
+      }
       final status = result?['status']?.toString() ?? 'error';
       if (status == 'denied') {
         return const MicrophoneStartResult(
@@ -104,7 +123,7 @@ class _NativeMicrophoneStream implements MicrophoneStream {
     }
   }
 
-  Future<MicrophoneStartResult> _startLinux() async {
+  Future<MicrophoneStartResult> _startLinux(int gen) async {
     const sampleRate = 44100;
     const hopSamples = 1024;
     const hopBytes = hopSamples * 2;
@@ -138,6 +157,13 @@ class _NativeMicrophoneStream implements MicrophoneStream {
           message: 'No Linux audio capture utility (parec / arecord) found.',
         );
       }
+    }
+
+    if (gen != _generation) {
+      try {
+        proc.kill();
+      } catch (_) {}
+      return const MicrophoneStartResult(status: MicrophoneStartStatus.error);
     }
 
     _linuxProcess = proc;
@@ -176,7 +202,12 @@ class _NativeMicrophoneStream implements MicrophoneStream {
   }
 
   @override
-  Future<void> stop() async {
+  Future<void> stop() => _stopInternal(bumpGeneration: true);
+
+  Future<void> _stopInternal({required bool bumpGeneration}) async {
+    if (bumpGeneration) {
+      _generation++;
+    }
     await _androidSub?.cancel();
     _androidSub = null;
 

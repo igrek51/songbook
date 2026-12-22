@@ -62,7 +62,6 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
   String? _errorDetail;
 
   TunerReading? _latestReading;
-  TunerSensitivity _sensitivity = TunerSensitivity.normal;
   double _inputLevel = 0.0;
   int _latestTickMs = 0;
   int _lastPitchTickMs = 0;
@@ -101,24 +100,34 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
     _ringBuffer.reset();
     _tracker.reset();
 
-    final res = await mic.start(windowSize: _kTunerWindowSize);
-    if (!mounted) return;
-    if (res.isStarted) {
-      await _chunkSub?.cancel();
+    try {
+      final res = await mic.start(windowSize: _kTunerWindowSize);
       if (!mounted) return;
-      _chunkSub = mic.chunks.listen(_onAudioChunk);
-      setState(() {
-        _isListening = true;
-        _isStarting = false;
-        _errorStatus = null;
-        _errorDetail = null;
-      });
-    } else {
+      if (res.isStarted) {
+        await _chunkSub?.cancel();
+        if (!mounted) return;
+        _chunkSub = mic.chunks.listen(_onAudioChunk);
+        setState(() {
+          _isListening = true;
+          _isStarting = false;
+          _errorStatus = null;
+          _errorDetail = null;
+        });
+      } else {
+        setState(() {
+          _isListening = false;
+          _isStarting = false;
+          _errorStatus = res.status;
+          _errorDetail = res.message;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isListening = false;
         _isStarting = false;
-        _errorStatus = res.status;
-        _errorDetail = res.message;
+        _errorStatus = MicrophoneStartStatus.error;
+        _errorDetail = e.toString();
       });
     }
   }
@@ -168,7 +177,12 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
 
     TunerReading? reading;
     if (window != null && window.length >= _kTunerWindowSize) {
-      reading = _tracker.processWindow(window, chunk.sampleRate, now: now);
+      try {
+        reading = _tracker.processWindow(window, chunk.sampleRate, now: now);
+      } catch (_) {
+        // Keep the VU input meter responsive even if a malformed audio frame arrives.
+        reading = null;
+      }
     }
 
     if (reading != null) {
@@ -212,10 +226,11 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
       _history.removeAt(0);
     }
 
-    // Hold last reading briefly (550 ms) during soft decay dips so readout stays legible.
+    // Hold last reading across brief decay dips and the 0.5 s note-switch
+    // confirmation window so the display transitions cleanly without blinking.
     final effectiveReading =
         reading ??
-        ((_latestReading != null && nowMs - _lastPitchTickMs < 550)
+        ((_latestReading != null && nowMs - _lastPitchTickMs < 750)
             ? _latestReading
             : null);
 
@@ -225,22 +240,6 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
       _inputLevel = _inputLevel + alpha * (targetLevel - _inputLevel);
       _latestReading = effectiveReading;
     });
-  }
-
-  void _setSensitivity(TunerSensitivity value) {
-    if (_sensitivity == value) return;
-    _tracker.sensitivity = value;
-    setState(() {
-      _sensitivity = value;
-    });
-  }
-
-  String _sensitivityShortLabel(AppStrings s, TunerSensitivity value) {
-    return switch (value) {
-      TunerSensitivity.low => s.t('Low', 'Niska'),
-      TunerSensitivity.normal => s.t('Normal', 'Normalna'),
-      TunerSensitivity.high => s.t('High', 'Wysoka'),
-    };
   }
 
   @override
@@ -262,49 +261,6 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
               ),
         title: Text(s.drawerTuner),
         actions: [
-          PopupMenuButton<TunerSensitivity>(
-            key: const ValueKey<String>('tuner_sensitivity_menu'),
-            tooltip: s.t('Microphone sensitivity', 'Czułość mikrofonu'),
-            initialValue: _sensitivity,
-            onSelected: _setSensitivity,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.tune, size: 18),
-                  const SizedBox(width: 4),
-                  Text(
-                    _sensitivityShortLabel(s, _sensitivity),
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                ],
-              ),
-            ),
-            itemBuilder: (context) => [
-              CheckedPopupMenuItem<TunerSensitivity>(
-                value: TunerSensitivity.low,
-                checked: _sensitivity == TunerSensitivity.low,
-                child: Text(
-                  s.t('Low · Noisy room', 'Niska · Głośne otoczenie'),
-                ),
-              ),
-              CheckedPopupMenuItem<TunerSensitivity>(
-                value: TunerSensitivity.normal,
-                checked: _sensitivity == TunerSensitivity.normal,
-                child: Text(
-                  s.t('Normal · Recommended', 'Normalna · Zalecana'),
-                ),
-              ),
-              CheckedPopupMenuItem<TunerSensitivity>(
-                value: TunerSensitivity.high,
-                checked: _sensitivity == TunerSensitivity.high,
-                child: Text(
-                  s.t('High · Quiet instrument', 'Wysoka · Cichy instrument'),
-                ),
-              ),
-            ],
-          ),
           IconButton(
             key: const ValueKey<String>('tuner_mic_toggle'),
             tooltip: _isListening
@@ -335,14 +291,22 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
             )
           : SafeArea(
               top: false,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: _buildPlotSection(
-                  context,
-                  s: s,
-                  notation: settings.chordsNotation,
-                  forceSharps: settings.forceSharpNotes,
-                  reading: reading,
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (_) {
+                  if (_micStream.isAudioSuspended) {
+                    unawaited(_micStream.resumeAudio());
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: _buildPlotSection(
+                    context,
+                    s: s,
+                    notation: settings.chordsNotation,
+                    forceSharps: settings.forceSharpNotes,
+                    reading: reading,
+                  ),
                 ),
               ),
             ),
@@ -426,11 +390,20 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
     final isInTune = reading?.isInTune ?? false;
     final targetNote = reading?.targetNote;
 
+    final isSuspended = _isListening && _micStream.isAudioSuspended;
     final Color statusColor;
     final String guidanceText;
     if (!_isListening) {
       statusColor = colorScheme.outline;
-      guidanceText = s.t('Microphone paused', 'Mikrofon wstrzymany');
+      guidanceText = _isStarting
+          ? s.t('Starting microphone...', 'Uruchamianie mikrofonu...')
+          : s.t('Microphone paused', 'Mikrofon wstrzymany');
+    } else if (isSuspended) {
+      statusColor = colorScheme.primary;
+      guidanceText = s.t(
+        'Tap anywhere to activate audio',
+        'Dotknij ekranu, aby aktywować audio',
+      );
     } else if (cents == null) {
       statusColor = colorScheme.onSurfaceVariant;
       guidanceText = s.t('Play any note', 'Zagraj dowolny dźwięk');
@@ -452,9 +425,10 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
     final noteLabel = targetNote != null
         ? targetNote.formatScientific(notation, forceSharps: forceSharps)
         : '--';
-    final centsLabel = cents == null
+    final int? roundedCents = cents?.round();
+    final centsLabel = roundedCents == null
         ? '--'
-        : '${cents >= 0 ? '+' : ''}${cents.round()}¢';
+        : (roundedCents > 0 ? '+$roundedCents¢' : '$roundedCents¢');
     final liveFreqLabel = reading != null
         ? '${reading.frequencyHz.toStringAsFixed(1)} Hz'
         : '-- Hz';
@@ -599,6 +573,24 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
               ),
             ),
           ),
+          if (isSuspended)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+              child: FilledButton.tonalIcon(
+                key: const ValueKey<String>('tuner_resume_audio_btn'),
+                onPressed: () {
+                  unawaited(
+                    _micStream.resumeAudio().then((_) {
+                      if (mounted) setState(() {});
+                    }),
+                  );
+                },
+                icon: const Icon(Icons.mic),
+                label: Text(
+                  s.t('Tap to activate microphone', 'Dotknij, aby aktywować mikrofon'),
+                ),
+              ),
+            ),
           const SizedBox(height: 6),
           // Full-area horizontal moving pitch deviation graph
           Expanded(
@@ -735,15 +727,25 @@ class _TunerPitchPlotPainter extends CustomPainter {
     // Sharp (top) / Flat (bottom) axis indicators.
     _drawCenteredText(
       canvas,
-      '♯',
+      '#',
       Offset(10, yForCents(50.0)),
-      TextStyle(fontSize: 13, color: labelColor.withValues(alpha: 0.7)),
+      TextStyle(
+        fontSize: 12,
+        fontFamily: 'RobotoMono',
+        fontWeight: FontWeight.w600,
+        color: labelColor.withValues(alpha: 0.7),
+      ),
     );
     _drawCenteredText(
       canvas,
-      '♭',
+      'b',
       Offset(10, yForCents(-50.0)),
-      TextStyle(fontSize: 13, color: labelColor.withValues(alpha: 0.7)),
+      TextStyle(
+        fontSize: 12,
+        fontFamily: 'RobotoMono',
+        fontWeight: FontWeight.w600,
+        color: labelColor.withValues(alpha: 0.7),
+      ),
     );
 
     // 3. Scrolling vertical time gridlines (every 600 ms, moving right -> left).

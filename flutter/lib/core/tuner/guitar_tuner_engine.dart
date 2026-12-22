@@ -5,75 +5,6 @@ import '../chords/model/note.dart';
 import '../chords/syntax/chord_names.dart';
 import '../models/enums.dart';
 
-/// Sensitivity / noise-rejection profile for [GuitarTunerTracker].
-enum TunerSensitivity {
-  /// Strongest noise gate and strictest onset confirmation for noisy rooms.
-  low(
-    minOnsetRms: 0.011,
-    minSustainRms: 0.0055,
-    onsetSnrFactor: 3.6,
-    sustainSnrFactor: 2.1,
-    onsetClarity: 0.85,
-    sustainClarity: 0.78,
-    onsetCmndf: 0.14,
-    sustainCmndf: 0.21,
-    onsetConfirmFrames: 4,
-    octaveConfirmFrames: 6,
-  ),
-
-  /// Balanced automatic noise rejection for typical rooms and instruments.
-  normal(
-    minOnsetRms: 0.0038,
-    minSustainRms: 0.0022,
-    onsetSnrFactor: 2.7,
-    sustainSnrFactor: 1.65,
-    onsetClarity: 0.80,
-    sustainClarity: 0.72,
-    onsetCmndf: 0.18,
-    sustainCmndf: 0.26,
-    onsetConfirmFrames: 3,
-    octaveConfirmFrames: 5,
-  ),
-
-  /// Higher sensitivity for very soft acoustic instruments in quiet rooms.
-  high(
-    minOnsetRms: 0.0022,
-    minSustainRms: 0.0014,
-    onsetSnrFactor: 2.0,
-    sustainSnrFactor: 1.35,
-    onsetClarity: 0.74,
-    sustainClarity: 0.66,
-    onsetCmndf: 0.23,
-    sustainCmndf: 0.31,
-    onsetConfirmFrames: 2,
-    octaveConfirmFrames: 4,
-  );
-
-  const TunerSensitivity({
-    required this.minOnsetRms,
-    required this.minSustainRms,
-    required this.onsetSnrFactor,
-    required this.sustainSnrFactor,
-    required this.onsetClarity,
-    required this.sustainClarity,
-    required this.onsetCmndf,
-    required this.sustainCmndf,
-    required this.onsetConfirmFrames,
-    required this.octaveConfirmFrames,
-  });
-
-  final double minOnsetRms;
-  final double minSustainRms;
-  final double onsetSnrFactor;
-  final double sustainSnrFactor;
-  final double onsetClarity;
-  final double sustainClarity;
-  final double onsetCmndf;
-  final double sustainCmndf;
-  final int onsetConfirmFrames;
-  final int octaveConfirmFrames;
-}
-
 /// A single chromatic equal-temperament pitch (A4 = 440 Hz) with automatic
 /// octave detection and notation-aware formatting.
 class ChromaticNote {
@@ -134,6 +65,7 @@ class PitchFrameResult {
     required this.rms,
     this.filteredRms = 0.0,
     this.cmndf = 1.0,
+    this.spectralFlatness = 1.0,
   });
 
   /// Detected fundamental frequency in Hz, or `null` if unpitched/silent.
@@ -142,15 +74,19 @@ class PitchFrameResult {
   /// Normalized periodicity clarity in `[0, 1]` from NSDF peak height.
   final double clarity;
 
-  /// Raw wideband root-mean-square signal amplitude in `[0, 1]`.
+  /// Raw wideband root-mean-square signal amplitude in `[0, 1+]`.
   final double rms;
 
-  /// Bandpass-filtered in-band RMS amplitude (`34-1800 Hz`) in `[0, 1]`.
+  /// Bandpass-filtered in-band RMS amplitude (`36-1800 Hz`).
   final double filteredRms;
 
   /// YIN Cumulative Mean Normalized Difference Function value at the detected
-  /// period (`0.0` = perfectly periodic, `>= 0.25` = noisy/unpitched).
+  /// period (`0.0` = perfectly periodic, `>= 0.30` = noisy/unpitched).
   final double cmndf;
+
+  /// Wiener entropy / spectral flatness in `(0, 1]` across `40-1800 Hz`:
+  /// near `0.0` for tonal musical notes, `> 0.30` for broadband room noise.
+  final double spectralFlatness;
 
   bool get hasPitch => frequencyHz != null;
 }
@@ -183,23 +119,29 @@ class TunerReading {
   final double inTuneHoldProgress;
 }
 
-/// Fast, pure-Dart chromatic pitch detector combining:
-/// - 4th-order cascaded Butterworth bandpass pre-filtering (`34-1800 Hz`)
-/// - FFT-accelerated McLeod Pitch Method (MPM) NSDF peak picking (`k = 0.91`)
+/// Scale-invariant, pure-Dart chromatic pitch detector combining:
+/// - 2nd-order Butterworth HPF (`36 Hz`, fast settling inside the 512-sample
+///   margin) + 4th-order cascaded Butterworth LPF (`1800 Hz`, -24 dB/oct)
+/// - FFT-accelerated McLeod Pitch Method (MPM) NSDF peak picking (`k = 0.87`)
+///   with strict interior local-maximum validation
 /// - Exact YIN Cumulative Mean Normalized Difference Function (CMNDF)
 ///   cross-validation (reusing the same FFT correlation at zero extra FFT cost)
+/// - Spectral Flatness (Wiener entropy) tonality gate computed directly from
+///   the same FFT spectrum to separate musical harmonics from broadband noise
+///   even on very quiet microphones (`-72 dBFS`)
 /// - Bass fundamental guard (anti-octave-up on weak-fundamental low strings)
-/// - 50/60 Hz mains hum and sub-bass rumble rejection
+/// - Sub-bass rumble and 50/60 Hz mains hum suppression
 /// - Parabolic sub-sample interpolation for sub-cent precision
 class GuitarPitchDetector {
   GuitarPitchDetector({
     this.windowSize = 4096,
     this.minFrequencyHz = 38.0,
     this.maxFrequencyHz = 1400.0,
-    this.rmsThreshold = 0.0025,
-    this.clarityThreshold = 0.78,
-    this.cmndfThreshold = 0.20,
-    this.mpmCutoff = 0.91,
+    this.rmsThreshold = 0.00025,
+    this.clarityThreshold = 0.72,
+    this.cmndfThreshold = 0.26,
+    this.spectralFlatnessThreshold = 0.24,
+    this.mpmCutoff = 0.87,
   }) : assert(
          windowSize >= 1024 && (windowSize & (windowSize - 1)) == 0,
          'windowSize must be a power of 2 >= 1024',
@@ -225,6 +167,7 @@ class GuitarPitchDetector {
   final double rmsThreshold;
   final double clarityThreshold;
   final double cmndfThreshold;
+  final double spectralFlatnessThreshold;
   final double mpmCutoff;
 
   final int _halfWindow;
@@ -271,10 +214,10 @@ class GuitarPitchDetector {
     if (_cachedSampleRate == sampleRate) return;
     _cachedSampleRate = sampleRate;
 
-    // Cascaded 2nd-order Butterworth High-Pass at 34 Hz (4th-order total,
-    // -24 dB/oct): strips DC/handling thumps and sub-bass rumble while passing
+    // 2nd-order Butterworth High-Pass at 36 Hz: settles cleanly inside the
+    // 512-sample settle margin while stripping DC/handling thumps and passing
     // bass E1 (41.2 Hz) and guitar low E2 (82.4 Hz) cleanly.
-    const hpCutoff = 34.0;
+    const hpCutoff = 36.0;
     final hpW0 = 2.0 * math.pi * hpCutoff / sampleRate;
     final hpCos = math.cos(hpW0);
     final hpAlpha = math.sin(hpW0) / math.sqrt2;
@@ -287,7 +230,8 @@ class GuitarPitchDetector {
 
     // Cascaded 2nd-order Butterworth Low-Pass at 1800 Hz (4th-order total,
     // -24 dB/oct): strongly attenuates fan whine, speech sibilance, and pick
-    // scrape while supporting musical fundamentals up to 1.4 kHz.
+    // scrape while settling in < 20 samples and supporting fundamentals up to
+    // 1.4 kHz.
     final lpCutoff = math.min(1800.0, sampleRate * 0.40);
     final lpW0 = 2.0 * math.pi * lpCutoff / sampleRate;
     final lpCos = math.cos(lpW0);
@@ -310,6 +254,7 @@ class GuitarPitchDetector {
     double? rmsOverrideThreshold,
     double? clarityOverrideThreshold,
     double? cmndfOverrideThreshold,
+    double? flatnessOverrideThreshold,
   }) {
     final n = windowSize;
     if (samples.length < n || sampleRate <= 0) {
@@ -331,22 +276,19 @@ class GuitarPitchDetector {
       sumSqRaw += v * v;
     }
     final rawRms = math.sqrt(sumSqRaw / n);
-    if (rawRms < 1e-6) {
+    if (!rawRms.isFinite || rawRms < 1e-6) {
       return PitchFrameResult(
         frequencyHz: null,
         clarity: 0,
-        rms: rawRms,
-        filteredRms: rawRms,
+        rms: rawRms.isFinite ? rawRms : 0.0,
+        filteredRms: rawRms.isFinite ? rawRms : 0.0,
       );
     }
 
-    // 2. 4th-order Butterworth bandpass filter (34 Hz HPF -> 1800 Hz LPF) with
-    //    brief 32-sample edge taper to avoid step transient at buffer start.
-    //    Always run filtering when signal is non-silent so callers receive an
-    //    accurate in-band filteredRms for adaptive noise-floor tracking.
+    // 2. Bandpass filter (2nd-order 36 Hz HPF -> 4th-order 1800 Hz LPF) with a
+    //    smooth 32-sample half-Hann entry taper to avoid step transients.
     _ensureFilterCoefficients(sampleRate);
-    var hp1X1 = 0.0, hp1X2 = 0.0, hp1Y1 = 0.0, hp1Y2 = 0.0;
-    var hp2X1 = 0.0, hp2X2 = 0.0, hp2Y1 = 0.0, hp2Y2 = 0.0;
+    var hpX1 = 0.0, hpX2 = 0.0, hpY1 = 0.0, hpY2 = 0.0;
     var lp1X1 = 0.0, lp1X2 = 0.0, lp1Y1 = 0.0, lp1Y2 = 0.0;
     var lp2X1 = 0.0, lp2X2 = 0.0, lp2Y1 = 0.0, lp2Y2 = 0.0;
     const taperLen = 32;
@@ -355,46 +297,31 @@ class GuitarPitchDetector {
     for (var i = 0; i < n; i++) {
       var x = samples[startOffset + i] - mean;
       if (i < taperLen) {
-        x *= i / taperLen;
+        x *= 0.5 * (1.0 - math.cos(math.pi * i / taperLen));
       }
 
-      // HPF stage 1
-      final hp1Y =
+      final hpY =
           _hpB0 * x +
-          _hpB1 * hp1X1 +
-          _hpB2 * hp1X2 -
-          _hpA1 * hp1Y1 -
-          _hpA2 * hp1Y2;
-      hp1X2 = hp1X1;
-      hp1X1 = x;
-      hp1Y2 = hp1Y1;
-      hp1Y1 = hp1Y;
+          _hpB1 * hpX1 +
+          _hpB2 * hpX2 -
+          _hpA1 * hpY1 -
+          _hpA2 * hpY2;
+      hpX2 = hpX1;
+      hpX1 = x;
+      hpY2 = hpY1;
+      hpY1 = hpY;
 
-      // HPF stage 2
-      final hp2Y =
-          _hpB0 * hp1Y +
-          _hpB1 * hp2X1 +
-          _hpB2 * hp2X2 -
-          _hpA1 * hp2Y1 -
-          _hpA2 * hp2Y2;
-      hp2X2 = hp2X1;
-      hp2X1 = hp1Y;
-      hp2Y2 = hp2Y1;
-      hp2Y1 = hp2Y;
-
-      // LPF stage 1
       final lp1Y =
-          _lpB0 * hp2Y +
+          _lpB0 * hpY +
           _lpB1 * lp1X1 +
           _lpB2 * lp1X2 -
           _lpA1 * lp1Y1 -
           _lpA2 * lp1Y2;
       lp1X2 = lp1X1;
-      lp1X1 = hp2Y;
+      lp1X1 = hpY;
       lp1Y2 = lp1Y1;
       lp1Y1 = lp1Y;
 
-      // LPF stage 2
       final lp2Y =
           _lpB0 * lp1Y +
           _lpB1 * lp2X1 +
@@ -413,20 +340,21 @@ class GuitarPitchDetector {
     // Measure in-band RMS over the steady-state portion (after filter settle).
     final settle = n >> 3;
     final steadyLen = n - settle;
-    final steadyEnergy = _prefixSq[n] - _prefixSq[settle];
+    final steadyEnergy = math.max(0.0, _prefixSq[n] - _prefixSq[settle]);
     final filteredRms = math.sqrt(steadyEnergy / steadyLen);
 
     final gate = rmsOverrideThreshold ?? rmsThreshold;
-    // Reject if in-band energy is below gate OR signal is overwhelmingly
-    // out-of-band noise (e.g., high-frequency hiss or desk thump).
-    if (filteredRms < gate * 0.75 ||
+    // Reject digital silence, below-gate frames, or signals dominated by
+    // out-of-band noise (e.g., ultrasonic hiss or sub-bass thump).
+    if (!filteredRms.isFinite ||
+        filteredRms < gate * 0.70 ||
         rawRms < gate ||
-        filteredRms < rawRms * 0.16) {
+        filteredRms < rawRms * 0.14) {
       return PitchFrameResult(
         frequencyHz: null,
         clarity: 0,
         rms: rawRms,
-        filteredRms: filteredRms,
+        filteredRms: filteredRms.isFinite ? filteredRms : 0.0,
       );
     }
 
@@ -455,6 +383,38 @@ class GuitarPitchDetector {
     _fft(_aRe, _aIm, inverse: false);
     _fft(_bRe, _bIm, inverse: false);
 
+    // 3b. Compute scale-invariant Spectral Flatness (Wiener entropy) across
+    //     40-1800 Hz directly from the FFT spectrum of _b (zero extra FFTs!).
+    //     Tonal notes have narrow harmonic spikes (flatness ~0.001-0.15);
+    //     room/fan/pink/white noise has a broad flat spectrum (~0.30-0.85).
+    final binMin = math.max(2, (40.0 * n / sampleRate).floor());
+    final binMax = math.min((n >> 1) - 1, (1800.0 * n / sampleRate).ceil());
+    var logPowerSum = 0.0;
+    var linearPowerSum = 0.0;
+    var binCount = 0;
+    for (var k = binMin; k <= binMax; k++) {
+      final p = _bRe[k] * _bRe[k] + _bIm[k] * _bIm[k];
+      linearPowerSum += p;
+      logPowerSum += math.log(p + 1e-18);
+      binCount++;
+    }
+    final meanPower = binCount > 0 ? linearPowerSum / binCount : 0.0;
+    final spectralFlatness = (binCount > 0 && meanPower > 1e-18)
+        ? (math.exp(logPowerSum / binCount) / meanPower).clamp(0.0, 1.0)
+        : 1.0;
+
+    final reqFlatness =
+        flatnessOverrideThreshold ?? spectralFlatnessThreshold;
+    if (spectralFlatness > reqFlatness) {
+      return PitchFrameResult(
+        frequencyHz: null,
+        clarity: 0,
+        rms: rawRms,
+        filteredRms: filteredRms,
+        spectralFlatness: spectralFlatness,
+      );
+    }
+
     // C[k] = conj(A[k]) * B[k]
     for (var k = 0; k < n; k++) {
       final ar = _aRe[k];
@@ -468,15 +428,17 @@ class GuitarPitchDetector {
 
     // 4. Compute both MPM NSDF(tau) and YIN CMNDF(tau) in one linear pass.
     //    d(tau) = m(tau) - 2*r(tau), cmndf(tau) = d(tau) * tau / sum_{j=1..tau} d(j).
-    final eHead = _prefixSq[settle + corrW] - _prefixSq[settle];
+    final eHead = math.max(0.0, _prefixSq[settle + corrW] - _prefixSq[settle]);
     final invN = 1.0 / n;
     _nsdf[0] = 1.0;
     _cmndf[0] = 1.0;
     var runningDiffSum = 0.0;
     for (var tau = 1; tau < corrW; tau++) {
       final r = _aRe[tau] * invN;
-      final eShift =
-          _prefixSq[settle + corrW + tau] - _prefixSq[settle + tau];
+      final eShift = math.max(
+        0.0,
+        _prefixSq[settle + corrW + tau] - _prefixSq[settle + tau],
+      );
       final m = eHead + eShift;
       final nsdfVal = m > 1e-12 ? (2.0 * r / m).clamp(-1.0, 1.0) : 0.0;
       _nsdf[tau] = nsdfVal;
@@ -499,10 +461,12 @@ class GuitarPitchDetector {
         clarity: 0,
         rms: rawRms,
         filteredRms: filteredRms,
+        spectralFlatness: spectralFlatness,
       );
     }
 
-    // 6. MPM key-maximum peak picking (positive lobes after first zero crossing).
+    // 6. MPM key-maximum peak picking (strict interior local maxima inside
+    //    positive lobes after the first zero crossing).
     final peakLags = <int>[];
     final peakVals = <double>[];
 
@@ -528,7 +492,15 @@ class GuitarPitchDetector {
         }
         tau++;
       }
-      if (bestLag >= minLag && bestLag <= maxLag && bestVal > 0.0) {
+      final isLocalMax =
+          bestLag >= minLag &&
+          bestLag <= maxLag &&
+          bestLag > 1 &&
+          bestLag < corrW - 1 &&
+          bestVal > 0.0 &&
+          bestVal >= _nsdf[bestLag - 1] &&
+          bestVal >= _nsdf[bestLag + 1];
+      if (isLocalMax) {
         peakLags.add(bestLag);
         peakVals.add(bestVal);
       }
@@ -540,6 +512,7 @@ class GuitarPitchDetector {
         clarity: 0,
         rms: rawRms,
         filteredRms: filteredRms,
+        spectralFlatness: spectralFlatness,
       );
     }
 
@@ -556,6 +529,7 @@ class GuitarPitchDetector {
         clarity: nMax,
         rms: rawRms,
         filteredRms: filteredRms,
+        spectralFlatness: spectralFlatness,
       );
     }
 
@@ -573,6 +547,7 @@ class GuitarPitchDetector {
         clarity: nMax,
         rms: rawRms,
         filteredRms: filteredRms,
+        spectralFlatness: spectralFlatness,
       );
     }
 
@@ -580,8 +555,10 @@ class GuitarPitchDetector {
     var chosenVal = peakVals[chosenIndex];
 
     // 7. Bass fundamental guard (anti-octave-up error on low E2 / A2 / bass):
-    //    If a phone mic attenuates the fundamental so the 2nd harmonic nearly
-    //    matches it, NSDF(2 * tau) will still be strictly higher than NSDF(tau).
+    //    If a phone/laptop mic attenuates the fundamental so the 2nd harmonic
+    //    nearly matches it, NSDF(2 * tau) exceeds NSDF(tau) AND the spectrum
+    //    contains genuine energy at the sub-fundamental (f/2) or its 3rd
+    //    harmonic (1.5 * f), unlike a true mid-range note in colored noise.
     for (var pass = 0; pass < 2; pass++) {
       final doubled = chosenLag * 2;
       if (doubled > maxLag) break;
@@ -597,18 +574,25 @@ class GuitarPitchDetector {
           bestDoubleLag = lag;
         }
       }
-      if (bestDoubleLag >= 0 && bestDoubleVal > chosenVal + 0.02) {
-        chosenLag = bestDoubleLag;
-        chosenVal = bestDoubleVal;
-      } else {
-        break;
+      if (bestDoubleLag >= 0 && bestDoubleVal > chosenVal + 0.022) {
+        final oddEnergy =
+            _bandPeakPower(candidateFreq, sampleRate) +
+            _bandPeakPower(candidateFreq * 3.0, sampleRate);
+        final evenEnergy =
+            _bandPeakPower(candidateFreq * 2.0, sampleRate) +
+            _bandPeakPower(candidateFreq * 4.0, sampleRate);
+        if (evenEnergy <= 1e-18 || oddEnergy >= evenEnergy * 0.03) {
+          chosenLag = bestDoubleLag;
+          chosenVal = bestDoubleVal;
+          continue;
+        }
       }
+      break;
     }
 
-    // 8. YIN CMNDF cross-validation: reject colored room noise, fans, and
-    //    low-frequency rumble that may produce a moderate NSDF lobe without a
-    //    sharp cumulative-mean-normalized difference trough.
-    final chosenCmndf = _cmndf[chosenLag];
+    // 8. YIN CMNDF cross-validation (check ±1 sample neighborhood around NSDF
+    //    peak to account for minor envelope tilt between NSDF max and CMNDF min).
+    final chosenCmndf = _localMinCmndf(chosenLag, corrW);
     if (chosenVal < reqClarity || chosenCmndf > reqCmndf) {
       return PitchFrameResult(
         frequencyHz: null,
@@ -616,56 +600,61 @@ class GuitarPitchDetector {
         rms: rawRms,
         filteredRms: filteredRms,
         cmndf: chosenCmndf,
+        spectralFlatness: spectralFlatness,
       );
     }
 
     // 9. Parabolic interpolation around chosenLag for sub-cent precision.
     final refinedLag = _parabolicInterpolate(chosenLag);
-    if (refinedLag <= 0) {
+    if (!refinedLag.isFinite || refinedLag <= 0) {
       return PitchFrameResult(
         frequencyHz: null,
         clarity: chosenVal,
         rms: rawRms,
         filteredRms: filteredRms,
         cmndf: chosenCmndf,
+        spectralFlatness: spectralFlatness,
       );
     }
     final freq = sampleRate / refinedLag;
-    if (freq < minHz || freq > maxHz) {
+    if (!freq.isFinite || freq < minHz || freq > maxHz) {
       return PitchFrameResult(
         frequencyHz: null,
         clarity: chosenVal,
         rms: rawRms,
         filteredRms: filteredRms,
         cmndf: chosenCmndf,
+        spectralFlatness: spectralFlatness,
       );
     }
 
     // 10. Sub-bass rumble & 50/60 Hz AC mains hum guard:
     //     Below 65 Hz (sub-guitar range), require very clean periodicity so
-    //     HVAC/room rumble does not trigger false bass notes. Dead-zones right
-    //     on 50.0 Hz / 60.0 Hz (between equal-temperament semitones) require
-    //     significantly higher amplitude to suppress electrical hum.
+    //     HVAC/room rumble does not trigger false bass notes. Narrow dead-zones
+    //     right on 50.0 Hz / 60.0 Hz (between equal-temperament semitones)
+    //     require strong harmonic overtones (not a lone pure mains sine wave).
     if (freq < 65.0) {
-      if (chosenVal < math.max(reqClarity, 0.88) ||
-          chosenCmndf > math.min(reqCmndf, 0.12)) {
+      if (chosenVal < math.max(reqClarity, 0.86) ||
+          chosenCmndf > math.min(reqCmndf, 0.14)) {
         return PitchFrameResult(
           frequencyHz: null,
           clarity: chosenVal,
           rms: rawRms,
           filteredRms: filteredRms,
           cmndf: chosenCmndf,
+          spectralFlatness: spectralFlatness,
         );
       }
       final isMainsHumZone =
           (freq - 50.0).abs() < 0.65 || (freq - 60.0).abs() < 0.65;
-      if (isMainsHumZone && filteredRms < math.max(gate * 4.0, 0.025)) {
+      if (isMainsHumZone && filteredRms < math.max(gate * 8.0, 0.025)) {
         return PitchFrameResult(
           frequencyHz: null,
           clarity: chosenVal,
           rms: rawRms,
           filteredRms: filteredRms,
           cmndf: chosenCmndf,
+          spectralFlatness: spectralFlatness,
         );
       }
     }
@@ -676,7 +665,28 @@ class GuitarPitchDetector {
       rms: rawRms,
       filteredRms: filteredRms,
       cmndf: chosenCmndf,
+      spectralFlatness: spectralFlatness,
     );
+  }
+
+  double _bandPeakPower(double freqHz, int sampleRate) {
+    final centerBin = (freqHz * windowSize / sampleRate).round();
+    final half = windowSize >> 1;
+    final lo = math.max(1, centerBin - 2);
+    final hi = math.min(half - 1, centerBin + 2);
+    var best = 0.0;
+    for (var k = lo; k <= hi; k++) {
+      final p = _bRe[k] * _bRe[k] + _bIm[k] * _bIm[k];
+      if (p > best) best = p;
+    }
+    return best;
+  }
+
+  double _localMinCmndf(int lag, int corrW) {
+    var best = _cmndf[lag];
+    if (lag > 1 && _cmndf[lag - 1] < best) best = _cmndf[lag - 1];
+    if (lag + 1 < corrW && _cmndf[lag + 1] < best) best = _cmndf[lag + 1];
+    return best;
   }
 
   double _parabolicInterpolate(int lag) {
@@ -795,18 +805,28 @@ class TunerAudioRingBuffer {
   }
 }
 
-/// Adaptive velocity-sensitive low-pass filter (Casiez et al., CHI 2012):
-/// heavy damping when holding a steady pitch, low latency when turning a peg.
+/// Adaptive velocity-sensitive low-pass filter tuned for musical pitch
+/// tracking: heavily damps oscillatory jitter (`dCutoff = 0.45 Hz` cancels
+/// alternating wobble so `dxHat` stays near 0), while smoothly following
+/// genuine directional tuning-peg turns.
 class _OneEuroFilter {
-  static const double _minCutoff = 0.85;
-  static const double _beta = 0.055;
-  static const double _dCutoff = 1.0;
+  static const double _minCutoff = 0.42;
+  static const double _beta = 0.018;
+  static const double _dCutoff = 0.45;
+  static const double _microDeadbandCents = 0.8;
 
   double? _xPrev;
   double _dxPrev = 0.0;
 
+  double? get value => _xPrev;
+
   void reset() {
     _xPrev = null;
+    _dxPrev = 0.0;
+  }
+
+  void seed(double initial) {
+    _xPrev = initial;
     _dxPrev = 0.0;
   }
 
@@ -829,11 +849,21 @@ class _OneEuroFilter {
     _dxPrev = dxHat;
 
     final cutoff = _minCutoff + _beta * dxHat.abs();
-    final a = _alpha(cutoff, dt);
+    var a = _alpha(cutoff, dt);
+    if ((x - prev).abs() < _microDeadbandCents) {
+      a *= 0.5;
+    }
     final xHat = prev + a * (x - prev);
     _xPrev = xHat;
     return xHat;
   }
+}
+
+class _TimedCandidate {
+  const _TimedCandidate({required this.clockMs, required this.hz});
+
+  final double clockMs;
+  final double hz;
 }
 
 /// Computes signed pitch deviation in cents (`+100` = 1 semitone sharp, `-100` = 1 semitone flat).
@@ -861,52 +891,88 @@ ChromaticNote nearestChromaticNote(double frequencyHz) {
   );
 }
 
-/// Converts raw linear RMS amplitude in `[0, 1]` to a responsive logarithmic
-/// VU level in `[0, 1]` spanning `-60 dBFS .. -10 dBFS`.
+/// Converts raw linear RMS amplitude to a responsive logarithmic VU level in
+/// `[0, 1]` spanning `-72 dBFS .. -12 dBFS`, so both quiet unamplified laptop
+/// microphones and loud mobile microphones visibly move the loudness bar.
 double rmsToMeterLevel(double rms) {
-  if (rms <= 1e-6) return 0.0;
+  if (!rms.isFinite || rms <= 1e-6) return 0.0;
   final db = 20.0 * (math.log(rms) / math.ln10);
-  return ((db + 60.0) / 50.0).clamp(0.0, 1.0);
+  return ((db + 72.0) / 60.0).clamp(0.0, 1.0);
 }
 
-/// Stateful real-time chromatic tuner tracker:
-/// - Adaptive ambient noise-floor gate that automatically suppresses steady
-///   room noise, fans, and Android mic preamp gain
-/// - Multi-frame onset confirmation to ignore pick transients, clicks, and
-///   ambient noise bursts
-/// - Octave & harmonic jump guard during string decay
-/// - Semitone boundary hysteresis (`±62¢`) to prevent oscillation between notes
-/// - 5-frame median spike rejection + One-Euro adaptive low-pass smoothing
-/// - In-tune hold progress (`±5 cents` sustained for ~0.45s)
+/// Fully automatic, adaptive real-time chromatic tuner tracker (zero manual
+/// sensitivity settings required):
+/// - Self-calibrating ambient noise-floor tracker (`-72 dBFS` to `-22 dBFS`)
+///   that detects whisper-quiet acoustic strings in quiet rooms and
+///   automatically raises the gate in noisy rooms
+/// - Triple-lock tonality gating (MPM NSDF + YIN CMNDF + Spectral Flatness)
+///   so broadband room noise, fans, and speech never trigger false pitches
+/// - Time-windowed onset confirmation from silence (`120 ms`) to reject clicks
+///   and pick-attack transients
+/// - Minimum **0.5 s (`noteSwitchDuration`)** stability window before switching
+///   from an active/recently-held note to any different note (tolerating natural
+///   acoustic decay once the new note starts ringing)
+/// - Semitone boundary hysteresis (`±65¢`) to prevent oscillation between notes
+/// - Slew-limited 7-frame median spike rejection + low-jitter One-Euro filter
+/// - In-tune hold progress (`±5 cents` sustained for ~0.45 s)
 class GuitarTunerTracker {
   GuitarTunerTracker({
     GuitarPitchDetector? detector,
-    this.sensitivity = TunerSensitivity.normal,
+    this.noteSwitchDuration = const Duration(milliseconds: 500),
+    this.noteHoldDuration = const Duration(milliseconds: 1200),
     this.inTuneToleranceCents = 5.0,
     this.inTuneHoldDuration = const Duration(milliseconds: 450),
   }) : detector = detector ?? GuitarPitchDetector();
 
   final GuitarPitchDetector detector;
-  TunerSensitivity sensitivity;
+
+  /// Minimum continuous stability window required before switching from an
+  /// active (or recently held) note to a different pitch.
+  final Duration noteSwitchDuration;
+
+  /// Grace window during which a silent/decaying active note remains locked so
+  /// brief pauses cannot bypass [noteSwitchDuration].
+  final Duration noteHoldDuration;
+
   final double inTuneToleranceCents;
   final Duration inTuneHoldDuration;
 
-  static const int _medianWindowSize = 5;
-  static const int _maxCoastFrames = 4;
-  static const double _semitoneHysteresisCents = 62.0;
-  static const double _candidateConsistencyCents = 35.0;
+  // Adaptive DSP thresholds (no manual sensitivity presets needed).
+  static const double _minAbsoluteOnsetRms = 0.00025; // -72 dBFS
+  static const double _minAbsoluteSustainRms = 0.00018; // -75 dBFS
+  static const double _onsetSnrFactor = 1.9; // +5.6 dB above ambient floor
+  static const double _sustainSnrFactor = 1.25; // +2.0 dB during natural decay
+  static const double _onsetClarity = 0.72;
+  static const double _sustainClarity = 0.62;
+  static const double _onsetCmndf = 0.26;
+  static const double _sustainCmndf = 0.36;
+  static const double _onsetFlatness = 0.22;
+  static const double _sustainFlatness = 0.32;
+
+  static const int _onsetConfirmMs = 120;
+  static const int _minOnsetFrames = 4;
+  static const int _medianWindowSize = 7;
+  static const int _maxSwitchMisses = 6;
+  static const double _semitoneHysteresisCents = 65.0;
+  static const double _candidateConsistencyCents = 42.0;
+  static const double _maxSingleFrameJumpCents = 25.0;
 
   ChromaticNote? _activeNote;
-  final List<double> _onsetCandidatesHz = <double>[];
-  final List<double> _pendingSwitchHz = <double>[];
+  double _lastActiveClockMs = -1e9;
+
+  final List<_TimedCandidate> _onsetCandidates = <_TimedCandidate>[];
+  final List<_TimedCandidate> _pendingSwitch = <_TimedCandidate>[];
+  int _pendingSwitchMisses = 0;
+
   final List<double> _recentCents = <double>[];
   final _OneEuroFilter _centsFilter = _OneEuroFilter();
 
-  int _missedFrames = 0;
-  double _noiseFloorRms = 0.0010;
+  double _noiseFloorRms = 0.00025;
+  int _consecutiveUnpitched = 0;
   int _unpitchedFrames = 0;
+  double _clockMs = 0.0;
   DateTime? _lastFrameTs;
-  DateTime? _inTuneSince;
+  double? _inTuneSinceClockMs;
 
   ChromaticNote? get activeNote => _activeNote;
 
@@ -916,18 +982,21 @@ class GuitarTunerTracker {
   void reset() {
     _resetSmoothing();
     _activeNote = null;
-    _onsetCandidatesHz.clear();
-    _pendingSwitchHz.clear();
-    _missedFrames = 0;
-    _noiseFloorRms = 0.0010;
+    _lastActiveClockMs = -1e9;
+    _onsetCandidates.clear();
+    _pendingSwitch.clear();
+    _pendingSwitchMisses = 0;
+    _noiseFloorRms = 0.00025;
+    _consecutiveUnpitched = 0;
     _unpitchedFrames = 0;
+    _clockMs = 0.0;
     _lastFrameTs = null;
   }
 
   void _resetSmoothing() {
     _recentCents.clear();
     _centsFilter.reset();
-    _inTuneSince = null;
+    _inTuneSinceClockMs = null;
   }
 
   static double _median(List<double> values) {
@@ -946,28 +1015,35 @@ class GuitarTunerTracker {
 
   void _updateNoiseFloor(PitchFrameResult frame) {
     final fRms = frame.filteredRms;
+    if (!fRms.isFinite) return;
     if (!frame.hasPitch) {
+      _consecutiveUnpitched++;
       if (fRms < _noiseFloorRms) {
-        _noiseFloorRms += 0.16 * (fRms - _noiseFloorRms);
-      } else {
-        // Track steady room noise upward without letting a single loud clap
-        // spike the floor for seconds.
-        final cap = math.max(0.05, _noiseFloorRms * 3.0);
+        // Adapt downward rapidly whenever room drops quieter.
+        _noiseFloorRms += 0.25 * (fRms - _noiseFloorRms);
+      } else if (_consecutiveUnpitched >= 6) {
+        // Only adapt upward after >= 6 consecutive unpitched frames (~140 ms)
+        // so loud pick-attack transients (2-4 frames) or claps never spike the
+        // ambient floor and blind the tuner to quieter strings.
+        final cap = math.min(0.06, _noiseFloorRms * 2.5 + 0.0015);
         final target = math.min(fRms, cap);
-        final alpha = _unpitchedFrames < 10 ? 0.28 : 0.045;
+        final alpha = _unpitchedFrames < 18 ? 0.24 : 0.06;
         _noiseFloorRms += alpha * (target - _noiseFloorRms);
       }
-      _noiseFloorRms = _noiseFloorRms.clamp(0.0004, 0.06);
+      _noiseFloorRms = _noiseFloorRms.clamp(0.00012, 0.08);
       _unpitchedFrames++;
-    } else if (fRms < _noiseFloorRms) {
-      _noiseFloorRms =
-          (_noiseFloorRms + 0.08 * (fRms - _noiseFloorRms)).clamp(0.0004, 0.06);
+    } else {
+      _consecutiveUnpitched = 0;
+      if (fRms < _noiseFloorRms) {
+        _noiseFloorRms = (_noiseFloorRms + 0.12 * (fRms - _noiseFloorRms))
+            .clamp(0.00012, 0.08);
+      }
     }
   }
 
   /// Processes a full window of PCM samples and returns a [TunerReading] when
   /// a stable musical pitch is confirmed, or `null` during silence, noise, or
-  /// unconfirmed transients.
+  /// unconfirmed transients/switches.
   TunerReading? processWindow(
     Float32List samples,
     int sampleRate, {
@@ -978,86 +1054,143 @@ class GuitarTunerTracker {
     double dtSeconds = defaultDt;
     if (_lastFrameTs != null) {
       final diffSec = ts.difference(_lastFrameTs!).inMicroseconds / 1e6;
-      if (diffSec >= 0.005 && diffSec <= 0.4) {
+      if (diffSec >= 0.005 && diffSec <= 1.0) {
         dtSeconds = diffSec;
       }
     }
     _lastFrameTs = ts;
+    _clockMs += dtSeconds * 1000.0;
 
-    final preset = sensitivity;
+    // Release an active note only after true silence exceeds noteHoldDuration
+    // so brief decay dips cannot bypass the 0.5 s note-switch window.
+    if (_activeNote != null &&
+        _clockMs - _lastActiveClockMs > noteHoldDuration.inMilliseconds) {
+      _activeNote = null;
+      _pendingSwitch.clear();
+      _pendingSwitchMisses = 0;
+      _resetSmoothing();
+    }
+
     final onsetRmsGate = math.max(
-      preset.minOnsetRms,
-      _noiseFloorRms * preset.onsetSnrFactor,
+      _minAbsoluteOnsetRms,
+      _noiseFloorRms * _onsetSnrFactor,
     );
     final sustainRmsGate = math.max(
-      preset.minSustainRms,
-      _noiseFloorRms * preset.sustainSnrFactor,
+      _minAbsoluteSustainRms,
+      _noiseFloorRms * _sustainSnrFactor,
     );
 
-    final isLocked = _activeNote != null;
+    // Use sustain thresholds when actively tracking a note OR when already
+    // confirming an in-progress onset/note-switch so natural acoustic string
+    // decay (e.g. A2 / E4 dropping 7x in 0.5 s) does not drop mid-confirmation.
+    final isActivelySustaining =
+        (_activeNote != null && (_clockMs - _lastActiveClockMs) <= 260.0) ||
+        _onsetCandidates.isNotEmpty ||
+        _pendingSwitch.isNotEmpty;
+
     final frame = detector.analyzeWindow(
       samples,
       sampleRate,
-      rmsOverrideThreshold: isLocked ? sustainRmsGate : onsetRmsGate,
-      clarityOverrideThreshold: isLocked
-          ? preset.sustainClarity
-          : preset.onsetClarity,
-      cmndfOverrideThreshold: isLocked
-          ? preset.sustainCmndf
-          : preset.onsetCmndf,
+      rmsOverrideThreshold: isActivelySustaining
+          ? sustainRmsGate
+          : onsetRmsGate,
+      clarityOverrideThreshold: isActivelySustaining
+          ? _sustainClarity
+          : _onsetClarity,
+      cmndfOverrideThreshold: isActivelySustaining
+          ? _sustainCmndf
+          : _onsetCmndf,
+      flatnessOverrideThreshold: isActivelySustaining
+          ? _sustainFlatness
+          : _onsetFlatness,
     );
 
     _updateNoiseFloor(frame);
 
     if (!frame.hasPitch) {
-      _onsetCandidatesHz.clear();
-      _pendingSwitchHz.clear();
-      if (_activeNote != null) {
-        _missedFrames++;
-        if (_missedFrames >= _maxCoastFrames) {
-          _activeNote = null;
-          _missedFrames = 0;
-          _resetSmoothing();
+      if (_onsetCandidates.isNotEmpty) {
+        // Allow a single noisy frame during onset without discarding all progress.
+        if (_clockMs - _onsetCandidates.last.clockMs > 80.0) {
+          _onsetCandidates.clear();
         }
+      }
+      if (_pendingSwitch.isNotEmpty) {
+        _pendingSwitchMisses++;
+        if (_pendingSwitchMisses >= _maxSwitchMisses) {
+          _pendingSwitch.clear();
+          _pendingSwitchMisses = 0;
+        }
+      }
+      if (_activeNote != null && (_clockMs - _lastActiveClockMs) > 260.0) {
+        _inTuneSinceClockMs = null;
       }
       return null;
     }
 
     final freq = frame.frequencyHz!;
-    _missedFrames = 0;
 
-    // 1. IDLE -> Require consecutive mutually-consistent frames before locking
-    //    onto a brand-new note (eliminates pick-attack chaos & noise bursts).
+    // 1. IDLE (true silence) -> Require consistent frames spanning
+    //    _onsetConfirmMs before locking onto the first note.
     if (_activeNote == null) {
-      if (_onsetCandidatesHz.isNotEmpty &&
-          centsBetween(freq, _onsetCandidatesHz.last).abs() >
-              _candidateConsistencyCents) {
-        _onsetCandidatesHz.clear();
+      if (_onsetCandidates.isEmpty) {
+        // Starting a fresh candidate requires full onset quality & SNR.
+        if (frame.filteredRms < onsetRmsGate ||
+            frame.clarity < _onsetClarity ||
+            frame.cmndf > _onsetCmndf ||
+            frame.spectralFlatness > _onsetFlatness) {
+          return null;
+        }
+      } else {
+        final anchorHz = _onsetCandidates[_onsetCandidates.length ~/ 2].hz;
+        if (centsBetween(freq, anchorHz).abs() > _candidateConsistencyCents) {
+          _onsetCandidates.clear();
+          if (frame.filteredRms < onsetRmsGate ||
+              frame.clarity < _onsetClarity ||
+              frame.cmndf > _onsetCmndf ||
+              frame.spectralFlatness > _onsetFlatness) {
+            return null;
+          }
+        }
       }
-      _onsetCandidatesHz.add(freq);
-      if (_onsetCandidatesHz.length < preset.onsetConfirmFrames) {
+
+      _onsetCandidates.add(_TimedCandidate(clockMs: _clockMs, hz: freq));
+      final spanMs = _clockMs - _onsetCandidates.first.clockMs;
+      if (_onsetCandidates.length < _minOnsetFrames ||
+          spanMs < _onsetConfirmMs) {
         return null;
       }
 
-      final confirmedHz = _median(_onsetCandidatesHz);
+      // Use the settled latter half of the onset buffer to avoid sharp
+      // initial pluck-tension excursion biasing the opening reading.
+      final settleStart = _onsetCandidates.length ~/ 2;
+      final settledHz = _onsetCandidates
+          .sublist(settleStart)
+          .map((c) => c.hz)
+          .toList(growable: false);
+      final confirmedHz = _median(settledHz);
       final target = nearestChromaticNote(confirmedHz);
       _activeNote = target;
+      _lastActiveClockMs = _clockMs;
       _resetSmoothing();
-      for (var i = 0; i < _onsetCandidatesHz.length - 1; i++) {
-        _recentCents.add(centsBetween(_onsetCandidatesHz[i], target.frequencyHz));
+      for (var i = 0; i < settledHz.length - 1; i++) {
+        _recentCents.add(centsBetween(settledHz[i], target.frequencyHz));
+        if (_recentCents.length > _medianWindowSize) {
+          _recentCents.removeAt(0);
+        }
       }
-      _onsetCandidatesHz.clear();
+      _centsFilter.seed(centsBetween(confirmedHz, target.frequencyHz));
+      _onsetCandidates.clear();
+
       return _emitReading(
         target: target,
         rawCents: centsBetween(freq, target.frequencyHz),
         dtSeconds: dtSeconds,
         frame: frame,
-        ts: ts,
       );
     }
 
-    // 2. LOCKED -> Check whether the pitch stays on the active note or is a
-    //    confirmed transition to a new note.
+    // 2. LOCKED -> Stay on the current note unless a different note persists
+    //    consistently for at least [noteSwitchDuration] (default 0.5 s).
     final current = _activeNote!;
     final candidate = nearestChromaticNote(freq);
     final signedCentsFromCurrent = centsBetween(freq, current.frequencyHz);
@@ -1065,73 +1198,102 @@ class GuitarTunerTracker {
 
     if (candidate.midiNote == current.midiNote ||
         distFromCurrent <= _semitoneHysteresisCents) {
-      _pendingSwitchHz.clear();
+      _pendingSwitch.clear();
+      _pendingSwitchMisses = 0;
+      _lastActiveClockMs = _clockMs;
       return _emitReading(
         target: current,
         rawCents: signedCentsFromCurrent,
         dtSeconds: dtSeconds,
         frame: frame,
-        ts: ts,
       );
     }
 
-    // Distant or adjacent-semitone pitch change: require multi-frame
-    // confirmation (stricter for octave/harmonic jumps during string decay).
+    // Different note detected: enforce a resilient rolling >= 0.5 s consensus
+    // window so 1-2 isolated noisy/octave glitch frames during a real string
+    // pluck do not reset switch progress, while short glitches (< 0.5 s) or
+    // wandering room chatter can never trigger a switch.
     final isHarmonic = _isHarmonicJump(signedCentsFromCurrent);
     final isAdjacent = distFromCurrent <= 160.0;
-    final int requiredFrames;
-    final double requiredClarity;
-    final double requiredRms;
+    final double requiredDurationMs = isHarmonic
+        ? math.max(noteSwitchDuration.inMilliseconds.toDouble(), 600.0)
+        : noteSwitchDuration.inMilliseconds.toDouble();
 
-    if (isHarmonic) {
-      requiredFrames = preset.octaveConfirmFrames;
-      requiredClarity = math.max(preset.onsetClarity, 0.84);
-      requiredRms = onsetRmsGate;
-    } else if (isAdjacent) {
-      requiredFrames = math.max(2, preset.onsetConfirmFrames - 1);
-      requiredClarity = preset.sustainClarity;
-      requiredRms = sustainRmsGate;
-    } else {
-      requiredFrames = preset.onsetConfirmFrames;
-      requiredClarity = preset.onsetClarity;
-      requiredRms = onsetRmsGate;
-    }
+    final isStartingSwitch = _pendingSwitch.isEmpty;
+    final double requiredClarity = isHarmonic
+        ? (isStartingSwitch ? 0.80 : 0.70)
+        : (isStartingSwitch && !isAdjacent ? _onsetClarity : _sustainClarity);
+    final double requiredRms = (isStartingSwitch && !isAdjacent)
+        ? onsetRmsGate
+        : sustainRmsGate;
 
     if (frame.clarity < requiredClarity || frame.filteredRms < requiredRms) {
-      // Weak decay harmonic or noisy outlier: ignore without breaking lock.
-      _pendingSwitchHz.clear();
+      _pendingSwitchMisses++;
+      if (_pendingSwitchMisses >= _maxSwitchMisses) {
+        _pendingSwitch.clear();
+        _pendingSwitchMisses = 0;
+      }
       return null;
     }
 
-    if (_pendingSwitchHz.isNotEmpty &&
-        centsBetween(freq, _pendingSwitchHz.last).abs() >
-            _candidateConsistencyCents) {
-      _pendingSwitchHz.clear();
+    // Prune candidates older than the rolling switch window (+150 ms slack).
+    final windowCutoffMs = _clockMs - requiredDurationMs - 150.0;
+    while (_pendingSwitch.isNotEmpty &&
+        _pendingSwitch.first.clockMs < windowCutoffMs) {
+      _pendingSwitch.removeAt(0);
     }
-    _pendingSwitchHz.add(freq);
 
-    if (_pendingSwitchHz.length < requiredFrames) {
+    _pendingSwitchMisses = 0;
+    _pendingSwitch.add(_TimedCandidate(clockMs: _clockMs, hz: freq));
+
+    // Gather all candidates in the rolling window matching the current pitch
+    // cluster (within ±42 cents), ignoring isolated outlier/octave glitch frames.
+    final cluster = <_TimedCandidate>[];
+    for (final c in _pendingSwitch) {
+      if (centsBetween(c.hz, freq).abs() <= _candidateConsistencyCents) {
+        cluster.add(c);
+      }
+    }
+
+    final clusterSpanMs = cluster.isEmpty
+        ? 0.0
+        : (cluster.last.clockMs - cluster.first.clockMs);
+    final hasConsensus =
+        cluster.length >= 4 &&
+        clusterSpanMs >= requiredDurationMs &&
+        cluster.length * 2 >= _pendingSwitch.length;
+
+    if (!hasConsensus) {
       return null;
     }
 
-    final confirmedHz = _median(_pendingSwitchHz);
+    // Switch confirmed after >= 0.5 s of dominant steady candidate pitch!
+    final tailStart = math.max(0, cluster.length - _medianWindowSize);
+    final tailHz = cluster
+        .sublist(tailStart)
+        .map((c) => c.hz)
+        .toList(growable: false);
+    final confirmedHz = _median(tailHz);
     final newTarget = nearestChromaticNote(confirmedHz);
     _activeNote = newTarget;
+    _lastActiveClockMs = _clockMs;
+    _pendingSwitch.clear();
+    _pendingSwitchMisses = 0;
     _resetSmoothing();
-    for (var i = 0; i < _pendingSwitchHz.length - 1; i++) {
-      _recentCents.add(centsBetween(_pendingSwitchHz[i], newTarget.frequencyHz));
+
+    for (var i = 0; i < tailHz.length - 1; i++) {
+      _recentCents.add(centsBetween(tailHz[i], newTarget.frequencyHz));
       if (_recentCents.length > _medianWindowSize) {
         _recentCents.removeAt(0);
       }
     }
-    _pendingSwitchHz.clear();
+    _centsFilter.seed(centsBetween(confirmedHz, newTarget.frequencyHz));
 
     return _emitReading(
       target: newTarget,
       rawCents: centsBetween(freq, newTarget.frequencyHz),
       dtSeconds: dtSeconds,
       frame: frame,
-      ts: ts,
     );
   }
 
@@ -1140,9 +1302,16 @@ class GuitarTunerTracker {
     required double rawCents,
     required double dtSeconds,
     required PitchFrameResult frame,
-    required DateTime ts,
   }) {
-    _recentCents.add(rawCents);
+    final prevSmoothed = _centsFilter.value;
+    final guardedCents = prevSmoothed == null
+        ? rawCents
+        : rawCents.clamp(
+            prevSmoothed - _maxSingleFrameJumpCents,
+            prevSmoothed + _maxSingleFrameJumpCents,
+          );
+
+    _recentCents.add(guardedCents);
     while (_recentCents.length > _medianWindowSize) {
       _recentCents.removeAt(0);
     }
@@ -1154,14 +1323,14 @@ class GuitarTunerTracker {
     final isInTune = smoothed.abs() <= inTuneToleranceCents;
     var holdProgress = 0.0;
     if (isInTune) {
-      _inTuneSince ??= ts;
-      final elapsedMs = ts.difference(_inTuneSince!).inMilliseconds;
+      _inTuneSinceClockMs ??= _clockMs;
+      final elapsedMs = _clockMs - _inTuneSinceClockMs!;
       holdProgress = (elapsedMs / inTuneHoldDuration.inMilliseconds).clamp(
         0.0,
         1.0,
       );
     } else {
-      _inTuneSince = null;
+      _inTuneSinceClockMs = null;
     }
 
     return TunerReading(

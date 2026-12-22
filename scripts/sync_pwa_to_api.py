@@ -107,6 +107,7 @@ def main() -> int:
         for rel in (
             "sqlite3.wasm",
             "drift_worker.js",
+            "tuner_worklet.js",
             "assets/FontManifest.json",
             "assets/AssetManifest.json",
             "assets/AssetManifest.bin",

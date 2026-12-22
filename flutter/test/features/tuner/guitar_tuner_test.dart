@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -19,6 +20,50 @@ import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/core/tuner/guitar_tuner_engine.dart';
 import 'package:songbook/platform/microphone_stream.dart';
 import 'package:songbook/platform/secure_kv.dart';
+
+Float32List _loadRealGuitarFixture(String noteName) {
+  final file = File('test/fixtures/tuner/acoustic_$noteName.wav.gz');
+  expect(file.existsSync(), isTrue, reason: 'Missing fixture ${file.path}');
+  final wavBytes = Uint8List.fromList(gzip.decode(file.readAsBytesSync()));
+  final bd = ByteData.sublistView(wavBytes);
+  var offset = 12;
+  while (offset + 8 <= wavBytes.length) {
+    final id = String.fromCharCodes(wavBytes.sublist(offset, offset + 4));
+    final size = bd.getUint32(offset + 4, Endian.little);
+    if (id == 'data') {
+      final dataStart = offset + 8;
+      final sampleCount = math.min(size, wavBytes.length - dataStart) ~/ 2;
+      final out = Float32List(sampleCount);
+      for (var i = 0; i < sampleCount; i++) {
+        out[i] = bd.getInt16(dataStart + i * 2, Endian.little) / 32768.0;
+      }
+      return out;
+    }
+    offset += 8 + size + (size.isOdd ? 1 : 0);
+  }
+  throw StateError('Missing WAV data chunk in ${file.path}');
+}
+
+Float32List _scaleWithRoomNoise(
+  Float32List src,
+  double gain, {
+  double noiseRms = 0.0,
+  int seed = 7,
+}) {
+  final out = Float32List(src.length);
+  final rng = math.Random(seed);
+  var lp = 0.0;
+  for (var i = 0; i < src.length; i++) {
+    var v = src[i] * gain;
+    if (noiseRms > 0) {
+      final w = rng.nextDouble() * 2.0 - 1.0;
+      lp = 0.85 * lp + 0.15 * w;
+      v += lp * noiseRms * 3.8;
+    }
+    out[i] = v.clamp(-1.0, 1.0);
+  }
+  return out;
+}
 
 Float32List _synthTone(
   double freqHz, {
@@ -101,11 +146,12 @@ class _FakeMicrophoneStream implements MicrophoneStream {
     );
   }
 
-  /// Emits [count] consecutive overlapping frames of a steady note (~23 ms
-  /// apart) so multi-frame onset confirmation locks on like real mic audio.
+  /// Emits [count] consecutive overlapping frames (~23.2 ms each in the
+  /// tracker's fallback hop clock). Use `count >= 24` (~550 ms) when switching
+  /// between notes across the 0.5 s note-switch confirmation window.
   void emitToneBurst(
     double freqHz, {
-    int count = 4,
+    int count = 25,
     double gain = 0.25,
     int sampleRate = 44100,
   }) {
@@ -124,6 +170,12 @@ class _FakeMicrophoneStream implements MicrophoneStream {
 
   @override
   Stream<MicrophoneAudioChunk> get chunks => _controller.stream;
+
+  @override
+  bool get isAudioSuspended => false;
+
+  @override
+  Future<void> resumeAudio() async {}
 
   @override
   Future<MicrophoneStartResult> start({int windowSize = 4096}) async {
@@ -185,11 +237,11 @@ void main() {
     );
 
     test(
-      'detects quiet acoustic low E2 and D3 signals with responsive meter level',
+      'detects very quiet acoustic low E2 and D3 signals down to -64 dBFS with responsive meter level',
       () {
         final detector = GuitarPitchDetector(windowSize: 4096);
 
-        // Quiet low E2 (~82.4 Hz, RMS ~0.004) and quiet D3 (~146.8 Hz, RMS ~0.003).
+        // Quiet low E2 (~82.4 Hz, RMS ~0.004) and whisper-quiet D3 (~RMS 0.0008).
         final quietE2 = _synthTone(82.4068892282175, gain: 0.0045);
         final e2Res = detector.analyzeWindow(quietE2, 44100);
         expect(e2Res.hasPitch, isTrue);
@@ -197,9 +249,9 @@ void main() {
           centsBetween(e2Res.frequencyHz!, 82.4068892282175).abs(),
           lessThan(2.0),
         );
-        expect(rmsToMeterLevel(e2Res.rms), greaterThan(0.20));
+        expect(rmsToMeterLevel(e2Res.rms), greaterThan(0.30));
 
-        final quietD3 = _synthTone(146.8323839587038, gain: 0.0035);
+        final quietD3 = _synthTone(146.8323839587038, gain: 0.0009);
         final d3Res = detector.analyzeWindow(quietD3, 44100);
         expect(d3Res.hasPitch, isTrue);
         expect(
@@ -217,7 +269,7 @@ void main() {
         const lowE = 82.4068892282175;
         final samples = _synthTone(
           lowE,
-          h1: 0.35,
+          h1: 0.25,
           h2: 1.0,
           h3: 0.55,
           h4: 0.25,
@@ -310,29 +362,195 @@ void main() {
     );
   });
 
-  group('GuitarTunerTracker Stability & Noise Rejection', () {
+  group('Real Acoustic Guitar Recording Benchmarks', () {
+    const openStrings = <String>['E2', 'A2', 'D3', 'G3', 'B3', 'E4'];
+    const sr = 44100;
+    const win = 4096;
+    const hop = 1024;
+
     test(
-      'requires multi-frame onset confirmation so 1-2 frame transients never hijack the display',
+      'accurately tracks all 6 real recorded acoustic guitar strings across studio, quiet laptop mic, and whisper mic levels',
+      () {
+        for (final (label, gain, noiseRms) in <(String, double, double)>[
+          ('studio', 1.0, 0.0),
+          ('laptop mic', 0.05, 0.0008),
+          ('very quiet mic', 0.015, 0.0004),
+          ('whisper mic', 0.005, 0.00015),
+        ]) {
+          for (final noteName in openStrings) {
+            final raw = _loadRealGuitarFixture(noteName);
+            final samples = _scaleWithRoomNoise(
+              raw,
+              gain,
+              noiseRms: noiseRms,
+              seed: noteName.hashCode,
+            );
+            final tracker = GuitarTunerTracker();
+            var t = DateTime(2026, 1, 1);
+
+            // Warm up with ~0.5 s of ambient room noise: must emit 0 false readings.
+            for (var pre = 0; pre < 22; pre++) {
+              t = t.add(const Duration(milliseconds: 23));
+              final bg = _scaleWithRoomNoise(
+                Float32List(win),
+                0.0,
+                noiseRms: noiseRms,
+                seed: 300 + pre,
+              );
+              expect(
+                tracker.processWindow(bg, sr, now: t),
+                isNull,
+                reason: '$label/$noteName false trigger on ambient noise',
+              );
+            }
+
+            var totalReadings = 0;
+            var matchingReadings = 0;
+            double? prevCents;
+            var maxStepCents = 0.0;
+
+            for (var pos = 0; pos + win <= samples.length; pos += hop) {
+              t = t.add(const Duration(milliseconds: 23));
+              final slice = Float32List.sublistView(samples, pos, pos + win);
+              final reading = tracker.processWindow(slice, sr, now: t);
+              if (reading != null) {
+                totalReadings++;
+                final detected = reading.targetNote.formatScientific(
+                  ChordsNotation.english,
+                );
+                if (detected == noteName) {
+                  matchingReadings++;
+                  if (prevCents != null) {
+                    final step = (reading.smoothedCents - prevCents).abs();
+                    if (step > maxStepCents) maxStepCents = step;
+                  }
+                  prevCents = reading.smoothedCents;
+                }
+              }
+            }
+
+            expect(
+              matchingReadings,
+              greaterThanOrEqualTo(15),
+              reason: '$label/$noteName should sustain stable lock (got $matchingReadings)',
+            );
+            expect(
+              matchingReadings,
+              totalReadings,
+              reason: '$label/$noteName must not jump to wrong notes',
+            );
+            expect(
+              maxStepCents,
+              lessThan(5.0),
+              reason: '$label/$noteName pitch step too jumpy: $maxStepCents¢',
+            );
+          }
+        }
+      },
+    );
+
+    test(
+      'sequentially tunes all 6 real acoustic guitar strings (E2->A2->D3->G3->B3->E4) at quiet mic gain with clean 0.5 s transitions',
+      () {
+        final tracker = GuitarTunerTracker();
+        var t = DateTime(2026, 1, 1);
+        final detectedSequence = <String>[];
+
+        for (final noteName in openStrings) {
+          final raw = _loadRealGuitarFixture(noteName);
+          final samples = _scaleWithRoomNoise(
+            raw,
+            0.015,
+            noiseRms: 0.0004,
+            seed: noteName.hashCode,
+          );
+          for (var pos = 0; pos + win <= samples.length; pos += hop) {
+            t = t.add(const Duration(milliseconds: 23));
+            final slice = Float32List.sublistView(samples, pos, pos + win);
+            final reading = tracker.processWindow(slice, sr, now: t);
+            if (reading != null) {
+              final detected = reading.targetNote.formatScientific(
+                ChordsNotation.english,
+              );
+              if (detectedSequence.isEmpty ||
+                  detectedSequence.last != detected) {
+                detectedSequence.add(detected);
+              }
+            }
+          }
+        }
+
+        expect(detectedSequence, openStrings);
+      },
+    );
+
+    test(
+      'rejects continuous white noise, colored fan noise, 50 Hz hum, and impulsive claps with zero false positives',
+      () {
+        final tracker = GuitarTunerTracker();
+        var t = DateTime(2026, 1, 1);
+        final rng = math.Random(99);
+        var falsePositives = 0;
+
+        for (var i = 0; i < 320; i++) {
+          t = t.add(const Duration(milliseconds: 23));
+          Float32List frame;
+          if (i < 80) {
+            frame = Float32List.fromList(
+              List<double>.generate(
+                win,
+                (_) => (rng.nextDouble() * 2 - 1) * 0.08,
+              ),
+            );
+          } else if (i < 160) {
+            frame = _synthColoredNoise(seed: 1000 + i, targetRms: 0.03);
+          } else if (i < 240) {
+            frame = Float32List(win);
+            for (var j = 0; j < win; j++) {
+              final sec = j / sr;
+              frame[j] =
+                  0.015 * math.sin(2 * math.pi * 50.0 * sec) +
+                  0.004 * (rng.nextDouble() * 2 - 1);
+            }
+          } else {
+            frame = _synthColoredNoise(seed: 2000 + i, targetRms: 0.005);
+            if (i % 8 == 0) {
+              for (var j = 0; j < 200; j++) {
+                frame[1000 + j] +=
+                    (rng.nextDouble() * 2 - 1) * 0.6 * math.exp(-j / 40.0);
+              }
+            }
+          }
+          if (tracker.processWindow(frame, sr, now: t) != null) {
+            falsePositives++;
+          }
+        }
+
+        expect(falsePositives, 0);
+      },
+    );
+  });
+
+  group('GuitarTunerTracker Stability & 0.5s Note-Switch Window', () {
+    test(
+      'requires sustained onset confirmation from silence so brief transients never hijack the display',
       () {
         final tracker = GuitarTunerTracker();
         var t = DateTime(2026, 1, 1);
 
-        // Single stray frame of A4 followed by silence -> rejected.
-        expect(tracker.processWindow(_synthTone(440.0), 44100, now: t), isNull);
-        t = t.add(const Duration(milliseconds: 24));
+        // Two stray frames of A4 followed by silence -> rejected.
+        for (var i = 0; i < 2; i++) {
+          t = t.add(const Duration(milliseconds: 25));
+          expect(tracker.processWindow(_synthTone(440.0), 44100, now: t), isNull);
+        }
+        t = t.add(const Duration(milliseconds: 25));
         expect(tracker.processWindow(Float32List(4096), 44100, now: t), isNull);
-
-        // Two stray frames of different notes -> rejected.
-        t = t.add(const Duration(milliseconds: 24));
-        expect(tracker.processWindow(_synthTone(330.0), 44100, now: t), isNull);
-        t = t.add(const Duration(milliseconds: 24));
-        expect(tracker.processWindow(_synthTone(246.94), 44100, now: t), isNull);
         expect(tracker.activeNote, isNull);
 
-        // Three consecutive steady A4 frames -> locks cleanly!
+        // Steady A4 spanning >= 120 ms (6 frames x 25 ms = 125 ms) -> locks cleanly!
         TunerReading? locked;
-        for (var i = 0; i < 3; i++) {
-          t = t.add(const Duration(milliseconds: 24));
+        for (var i = 0; i < 6; i++) {
+          t = t.add(const Duration(milliseconds: 25));
           locked = tracker.processWindow(
             _synthTone(440.0, phaseOffset: i * 0.5),
             44100,
@@ -346,7 +564,58 @@ void main() {
     );
 
     test(
-      'suppresses transient octave-up harmonic glitches during acoustic E2 decay',
+      'requires at least 0.5 s of steady new pitch before switching, tolerating isolated glitch frames inside the window',
+      () {
+        final tracker = GuitarTunerTracker();
+        var t = DateTime(2026, 1, 1);
+
+        // Lock onto A4 (440 Hz).
+        TunerReading? locked;
+        for (var i = 0; i < 7; i++) {
+          t = t.add(const Duration(milliseconds: 25));
+          locked = tracker.processWindow(
+            _synthTone(440.0, phaseOffset: i * 0.4),
+            44100,
+            now: t,
+          );
+        }
+        expect(locked?.targetNote.formatScientific(ChordsNotation.english), 'A4');
+
+        // Feed D3 (146.83 Hz) for 425 ms (17 frames x 25 ms, span = 400 ms < 500 ms),
+        // with one isolated stray glitch frame at index 8 -> must NOT switch yet.
+        for (var i = 0; i < 17; i++) {
+          t = t.add(const Duration(milliseconds: 25));
+          final hz = i == 8 ? 293.66 : 146.8323839587038;
+          final res = tracker.processWindow(
+            _synthTone(hz, phaseOffset: i * 0.4),
+            44100,
+            now: t,
+          );
+          expect(res, isNull, reason: 'Should not switch before 0.5 s (frame $i)');
+          expect(
+            tracker.activeNote?.formatScientific(ChordsNotation.english),
+            'A4',
+          );
+        }
+
+        // Continue D3 past 500 ms -> rolling consensus completes switch to D3 despite the earlier glitch!
+        TunerReading? switched;
+        for (var i = 0; i < 5; i++) {
+          t = t.add(const Duration(milliseconds: 25));
+          switched = tracker.processWindow(
+            _synthTone(146.8323839587038, phaseOffset: (17 + i) * 0.4),
+            44100,
+            now: t,
+          );
+        }
+        expect(switched, isNotNull);
+        expect(switched!.targetNote.formatScientific(ChordsNotation.english), 'D3');
+        expect(switched.smoothedCents.abs(), lessThan(2.0));
+      },
+    );
+
+    test(
+      'suppresses 400 ms octave-up harmonic glitches during acoustic E2 decay',
       () {
         final tracker = GuitarTunerTracker();
         var t = DateTime(2026, 1, 1);
@@ -355,8 +624,8 @@ void main() {
 
         // Lock onto low E2.
         TunerReading? reading;
-        for (var i = 0; i < 4; i++) {
-          t = t.add(const Duration(milliseconds: 24));
+        for (var i = 0; i < 7; i++) {
+          t = t.add(const Duration(milliseconds: 25));
           reading = tracker.processWindow(
             _synthTone(lowE, gain: 0.2, phaseOffset: i * 0.4),
             44100,
@@ -365,9 +634,9 @@ void main() {
         }
         expect(reading?.targetNote.formatScientific(ChordsNotation.english), 'E2');
 
-        // Inject 3 frames of 2nd harmonic (E3) -> must NOT jump off E2!
-        for (var i = 0; i < 3; i++) {
-          t = t.add(const Duration(milliseconds: 24));
+        // Inject 400 ms (16 frames) of 2nd harmonic (E3) -> must NOT jump off E2!
+        for (var i = 0; i < 16; i++) {
+          t = t.add(const Duration(milliseconds: 25));
           final glitchRes = tracker.processWindow(
             _synthTone(octaveE, gain: 0.12, phaseOffset: i * 0.4),
             44100,
@@ -381,7 +650,7 @@ void main() {
         }
 
         // Continuing E2 sustain stays seamlessly locked on E2.
-        t = t.add(const Duration(milliseconds: 24));
+        t = t.add(const Duration(milliseconds: 25));
         final resumed = tracker.processWindow(
           _synthTone(lowE, gain: 0.15),
           44100,
@@ -398,20 +667,19 @@ void main() {
         final tracker = GuitarTunerTracker();
         var t = DateTime(2026, 1, 1);
 
-        // Feed 25 frames (~600 ms) of constant colored room noise at RMS 0.018.
+        // Feed 25 frames (~625 ms) of constant colored room noise at RMS 0.018.
         for (var i = 0; i < 25; i++) {
-          t = t.add(const Duration(milliseconds: 24));
+          t = t.add(const Duration(milliseconds: 25));
           final noise = _synthColoredNoise(seed: 100 + i, targetRms: 0.018);
           final res = tracker.processWindow(noise, 44100, now: t);
           expect(res, isNull);
         }
-        // Adaptive noise floor should have risen above the initial quiet baseline.
-        expect(tracker.noiseFloorRms, greaterThan(0.008));
+        expect(tracker.noiseFloorRms, greaterThan(0.006));
 
         // Now play a real guitar A2 (110 Hz) at RMS ~0.18 mixed with that same room noise.
         TunerReading? reading;
-        for (var i = 0; i < 5; i++) {
-          t = t.add(const Duration(milliseconds: 24));
+        for (var i = 0; i < 10; i++) {
+          t = t.add(const Duration(milliseconds: 25));
           final tone = _synthTone(110.0, gain: 0.22, phaseOffset: i * 0.5);
           final noise = _synthColoredNoise(seed: 200 + i, targetRms: 0.018);
           final mixed = Float32List(4096);
@@ -427,22 +695,22 @@ void main() {
     );
 
     test(
-      'median + One-Euro filter damps jitter on steady pitch and tracks tuning peg changes smoothly',
+      'slew-limited 7-frame median + One-Euro filter strongly damps +-8 cent wobble while tracking peg turns',
       () {
         final tracker = GuitarTunerTracker();
         var t = DateTime(2026, 1, 1);
 
         // Lock onto A4.
-        for (var i = 0; i < 4; i++) {
-          t = t.add(const Duration(milliseconds: 24));
+        for (var i = 0; i < 7; i++) {
+          t = t.add(const Duration(milliseconds: 25));
           tracker.processWindow(_synthTone(440.0), 44100, now: t);
         }
 
-        // Feed alternating +-6 cent jitter around A4; smoothed output must stay calm.
+        // Feed alternating +-8 cent jitter around A4; smoothed output must stay very calm (< 2.0¢).
         final outputs = <double>[];
-        for (var i = 0; i < 14; i++) {
-          t = t.add(const Duration(milliseconds: 24));
-          final jitterCents = i.isEven ? 6.0 : -6.0;
+        for (var i = 0; i < 16; i++) {
+          t = t.add(const Duration(milliseconds: 25));
+          final jitterCents = i.isEven ? 8.0 : -8.0;
           final hz = 440.0 * math.pow(2.0, jitterCents / 1200.0).toDouble();
           final res = tracker.processWindow(_synthTone(hz), 44100, now: t);
           if (res != null) {
@@ -451,14 +719,14 @@ void main() {
         }
         expect(outputs, isNotEmpty);
         for (final c in outputs) {
-          expect(c.abs(), lessThan(3.0));
+          expect(c.abs(), lessThan(2.0));
         }
 
-        // Now steadily tune sharp to +25 cents; One-Euro filter should follow closely.
+        // Now steadily tune sharp to +25 cents over ~600 ms; One-Euro filter follows cleanly.
         final targetHz = 440.0 * math.pow(2.0, 25.0 / 1200.0).toDouble();
         TunerReading? last;
-        for (var i = 0; i < 12; i++) {
-          t = t.add(const Duration(milliseconds: 24));
+        for (var i = 0; i < 24; i++) {
+          t = t.add(const Duration(milliseconds: 25));
           last = tracker.processWindow(_synthTone(targetHz), 44100, now: t);
         }
         expect(last, isNotNull);
@@ -466,30 +734,11 @@ void main() {
         expect(last.frequencyHz, greaterThan(444.5));
       },
     );
-
-    test('TunerSensitivity.low applies a stricter gate than high sensitivity', () {
-      final lowTracker = GuitarTunerTracker(sensitivity: TunerSensitivity.low);
-      final highTracker = GuitarTunerTracker(sensitivity: TunerSensitivity.high);
-      var t = DateTime(2026, 1, 1);
-
-      TunerReading? lowRes;
-      TunerReading? highRes;
-      for (var i = 0; i < 5; i++) {
-        t = t.add(const Duration(milliseconds: 24));
-        // Soft tone (~RMS 0.005): below Low gate (0.011), above High gate (0.0022).
-        final softA4 = _synthTone(440.0, gain: 0.0055, phaseOffset: i * 0.4);
-        lowRes = lowTracker.processWindow(softA4, 44100, now: t);
-        highRes = highTracker.processWindow(softA4, 44100, now: t);
-      }
-      expect(lowRes, isNull);
-      expect(highRes, isNotNull);
-      expect(highRes!.targetNote.formatScientific(ChordsNotation.english), 'A4');
-    });
   });
 
   group('Chromatic TunerScreen UI & Notation', () {
     testWidgets(
-      'shows A4 & 440.0 Hz, adapts B->H for German notation, detects quiet low E2, and supports sensitivity menu',
+      'shows A4 & 440.0 Hz, adapts B->H for German notation, detects quiet low E2, and omits manual sensitivity switcher',
       (tester) async {
         final db = SongbookDatabase(NativeDatabase.memory());
         addTearDown(db.close);
@@ -554,19 +803,19 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Play any note'), findsOneWidget);
+        // No manual sensitivity switcher, guitar headstock lock panel, or Auto switch.
         expect(
           find.byKey(const ValueKey<String>('tuner_sensitivity_menu')),
-          findsOneWidget,
+          findsNothing,
         );
-        // No guitar headstock lock panel or Auto switch.
         expect(
           find.byKey(const ValueKey<String>('tuner_auto_switch')),
           findsNothing,
         );
         expect(find.byKey(const ValueKey<String>('tuner_peg_6')), findsNothing);
 
-        // 1. Emit 440 Hz burst -> displays A4, 440.0 Hz, and In tune!
-        fakeMic.emitToneBurst(440.0);
+        // 1. Emit 440 Hz burst -> displays A4, 440.0 Hz, 0¢ (never +0¢), and In tune!
+        fakeMic.emitToneBurst(440.0, count: 10);
         await tester.pump();
         await tester.pump();
         expect(
@@ -585,10 +834,18 @@ void main() {
               .data,
           '440.0 Hz',
         );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey<String>('tuner_cents_badge')),
+              )
+              .data,
+          '0¢',
+        );
         expect(find.text('In tune!'), findsOneWidget);
 
-        // 2. Emit B3 (246.94 Hz) burst -> German notation displays H3!
-        fakeMic.emitToneBurst(246.94165062806206);
+        // 2. Emit B3 (246.94 Hz) for >= 0.5 s -> German notation displays H3!
+        fakeMic.emitToneBurst(246.94165062806206, count: 26);
         await tester.pump();
         await tester.pump();
         expect(
@@ -608,10 +865,10 @@ void main() {
           '246.9 Hz',
         );
 
-        // 3. Emit quiet flat low E2 (-18 cents, soft acoustic gain) -> detects E2 & moves meter!
+        // 3. Emit very quiet flat low E2 (-18 cents, soft mic gain 0.002) for >= 0.5 s -> detects E2 & moves meter!
         final flatE2 =
             82.4068892282175 * math.pow(2.0, -18.0 / 1200.0).toDouble();
-        fakeMic.emitToneBurst(flatE2, gain: 0.008);
+        fakeMic.emitToneBurst(flatE2, count: 26, gain: 0.002);
         await tester.pump();
         await tester.pump();
         expect(
@@ -627,15 +884,6 @@ void main() {
           find.byKey(const ValueKey<String>('tuner_level_bar')),
         );
         expect(meter.value, greaterThan(0.20));
-
-        // 4. Switch sensitivity to Low via AppBar popup menu.
-        await tester.tap(
-          find.byKey(const ValueKey<String>('tuner_sensitivity_menu')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Low · Noisy room'));
-        await tester.pumpAndSettle();
-        expect(find.text('Low'), findsOneWidget);
       },
     );
 

@@ -48,6 +48,14 @@ class MicrophoneStartResult {
 abstract class MicrophoneStream {
   Stream<MicrophoneAudioChunk> get chunks;
 
+  /// True when the browser's autoplay policy has suspended the underlying
+  /// `AudioContext` until the user taps/clicks on the page.
+  bool get isAudioSuspended => false;
+
+  /// Attempts to resume a suspended audio context (must be called from a user
+  /// gesture on browsers that enforce autoplay policies).
+  Future<void> resumeAudio() async {}
+
   Future<MicrophoneStartResult> start({int windowSize = 4096});
 
   Future<void> stop();
