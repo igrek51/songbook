@@ -57,6 +57,29 @@ class _NativeMicrophoneStream implements MicrophoneStream {
   }
 
   Future<MicrophoneStartResult> _startAndroid(int gen) async {
+    var activeSampleRate = 44100;
+    // Subscribe to the PCM EventChannel BEFORE invoking startMicCapture so
+    // MainActivity's micPcmSink is already attached before the first hop arrives
+    // and tagged with `gen` so stale cancels can never clear a newer session.
+    _androidSub = _kMicPcmEventChannel.receiveBroadcastStream(gen).listen(
+      (event) {
+        if (_controller.isClosed || gen != _generation) return;
+        if (event is Uint8List) {
+          final samples = _pcm16LeBytesToFloat32(event);
+          if (samples.isNotEmpty) {
+            _controller.add(
+              MicrophoneAudioChunk(
+                samples: samples,
+                sampleRate: activeSampleRate,
+                isFullWindow: false,
+              ),
+            );
+          }
+        }
+      },
+      onError: (Object _) {},
+    );
+
     try {
       final result = await kSongbookPlatformMethodChannel
           .invokeMethod<Map<Object?, Object?>>('startMicCapture', {
@@ -64,6 +87,8 @@ class _NativeMicrophoneStream implements MicrophoneStream {
             'hopSize': 1024,
           });
       if (gen != _generation) {
+        await _androidSub?.cancel();
+        _androidSub = null;
         try {
           await kSongbookPlatformMethodChannel.invokeMethod<bool>(
             'stopMicCapture',
@@ -73,38 +98,26 @@ class _NativeMicrophoneStream implements MicrophoneStream {
       }
       final status = result?['status']?.toString() ?? 'error';
       if (status == 'denied') {
+        await _androidSub?.cancel();
+        _androidSub = null;
         return const MicrophoneStartResult(
           status: MicrophoneStartStatus.permissionDenied,
         );
       }
       if (status != 'started') {
+        await _androidSub?.cancel();
+        _androidSub = null;
         return MicrophoneStartResult(
           status: MicrophoneStartStatus.error,
           message: result?['message']?.toString(),
         );
       }
 
-      final sampleRate = (result?['sampleRate'] as num?)?.toInt() ?? 44100;
-      _androidSub = _kMicPcmEventChannel.receiveBroadcastStream().listen(
-        (event) {
-          if (_controller.isClosed) return;
-          if (event is Uint8List) {
-            final samples = _pcm16LeBytesToFloat32(event);
-            if (samples.isNotEmpty) {
-              _controller.add(
-                MicrophoneAudioChunk(
-                  samples: samples,
-                  sampleRate: sampleRate,
-                  isFullWindow: false,
-                ),
-              );
-            }
-          }
-        },
-        onError: (Object _) {},
-      );
+      activeSampleRate = (result?['sampleRate'] as num?)?.toInt() ?? 44100;
       return const MicrophoneStartResult(status: MicrophoneStartStatus.started);
     } on PlatformException catch (e) {
+      await _androidSub?.cancel();
+      _androidSub = null;
       if (e.code == 'PERMISSION_DENIED') {
         return MicrophoneStartResult(
           status: MicrophoneStartStatus.permissionDenied,
@@ -116,6 +129,8 @@ class _NativeMicrophoneStream implements MicrophoneStream {
         message: e.message,
       );
     } catch (e) {
+      await _androidSub?.cancel();
+      _androidSub = null;
       return MicrophoneStartResult(
         status: MicrophoneStartStatus.error,
         message: e.toString(),

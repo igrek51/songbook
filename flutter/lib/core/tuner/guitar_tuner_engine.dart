@@ -136,11 +136,11 @@ class GuitarPitchDetector {
   GuitarPitchDetector({
     this.windowSize = 4096,
     this.minFrequencyHz = 38.0,
-    this.maxFrequencyHz = 1400.0,
+    this.maxFrequencyHz = 1600.0,
     this.rmsThreshold = 0.00025,
     this.clarityThreshold = 0.72,
     this.cmndfThreshold = 0.26,
-    this.spectralFlatnessThreshold = 0.24,
+    this.spectralFlatnessThreshold = 0.34,
     this.mpmCutoff = 0.87,
   }) : assert(
          windowSize >= 1024 && (windowSize & (windowSize - 1)) == 0,
@@ -228,11 +228,11 @@ class GuitarPitchDetector {
     _hpA1 = (-2.0 * hpCos) / hpA0;
     _hpA2 = (1.0 - hpAlpha) / hpA0;
 
-    // Cascaded 2nd-order Butterworth Low-Pass at 1800 Hz (4th-order total,
+    // Cascaded 2nd-order Butterworth Low-Pass at 2200 Hz (4th-order total,
     // -24 dB/oct): strongly attenuates fan whine, speech sibilance, and pick
     // scrape while settling in < 20 samples and supporting fundamentals up to
-    // 1.4 kHz.
-    final lpCutoff = math.min(1800.0, sampleRate * 0.40);
+    // 1.6 kHz (guitar, ukulele, mandolin, violin, piano, whistling).
+    final lpCutoff = math.min(2200.0, sampleRate * 0.42);
     final lpW0 = 2.0 * math.pi * lpCutoff / sampleRate;
     final lpCos = math.cos(lpW0);
     final lpAlpha = math.sin(lpW0) / math.sqrt2;
@@ -349,7 +349,7 @@ class GuitarPitchDetector {
     if (!filteredRms.isFinite ||
         filteredRms < gate * 0.70 ||
         rawRms < gate ||
-        filteredRms < rawRms * 0.14) {
+        filteredRms < rawRms * 0.08) {
       return PitchFrameResult(
         frequencyHz: null,
         clarity: 0,
@@ -946,8 +946,8 @@ class GuitarTunerTracker {
   static const double _sustainClarity = 0.62;
   static const double _onsetCmndf = 0.26;
   static const double _sustainCmndf = 0.36;
-  static const double _onsetFlatness = 0.22;
-  static const double _sustainFlatness = 0.32;
+  static const double _onsetFlatness = 0.34;
+  static const double _sustainFlatness = 0.42;
 
   static const int _onsetConfirmMs = 120;
   static const int _minOnsetFrames = 4;

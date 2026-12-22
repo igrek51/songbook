@@ -146,6 +146,32 @@ class _FakeMicrophoneStream implements MicrophoneStream {
     );
   }
 
+  /// Emits incremental 1024-sample PCM hops (`isFullWindow: false`) matching
+  /// Android `AudioRecord`, Linux `parec`, and Web `AudioWorklet`.
+  void emitHopStream(
+    double freqHz, {
+    int hopCount = 16,
+    int hopSize = 1024,
+    double gain = 0.15,
+    int sampleRate = 44100,
+  }) {
+    final total = _synthTone(
+      freqHz,
+      length: hopCount * hopSize,
+      gain: gain,
+      sampleRate: sampleRate,
+    );
+    for (var i = 0; i < hopCount; i++) {
+      _controller.add(
+        MicrophoneAudioChunk(
+          samples: Float32List.sublistView(total, i * hopSize, (i + 1) * hopSize),
+          sampleRate: sampleRate,
+          isFullWindow: false,
+        ),
+      );
+    }
+  }
+
   /// Emits [count] consecutive overlapping frames (~23.2 ms each in the
   /// tracker's fallback hop clock). Use `count >= 24` (~550 ms) when switching
   /// between notes across the 0.5 s note-switch confirmation window.
@@ -844,10 +870,14 @@ void main() {
         );
         expect(find.text('In tune!'), findsOneWidget);
 
-        // 2. Emit B3 (246.94 Hz) for >= 0.5 s -> German notation displays H3!
+        // 2. Emit B3 (246.94 Hz) for >= 0.5 s -> German notation displays H3
+        //    and smoothly animates the continuous logarithmic Y-axis downward!
         fakeMic.emitToneBurst(246.94165062806206, count: 26);
         await tester.pump();
-        await tester.pump();
+        // Pump intermediate frames while Y-axis scrolls through intermediate notes.
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump(const Duration(milliseconds: 180));
+        await tester.pump(const Duration(milliseconds: 400));
         expect(
           tester
               .widget<Text>(
@@ -865,12 +895,15 @@ void main() {
           '246.9 Hz',
         );
 
-        // 3. Emit very quiet flat low E2 (-18 cents, soft mic gain 0.002) for >= 0.5 s -> detects E2 & moves meter!
+        // 3. Emit very quiet flat low E2 (-18 cents, soft mic gain 0.002) for >= 0.5 s ->
+        //    scrolls downward across 19 semitones, detects E2 & moves meter!
         final flatE2 =
             82.4068892282175 * math.pow(2.0, -18.0 / 1200.0).toDouble();
         fakeMic.emitToneBurst(flatE2, count: 26, gain: 0.002);
         await tester.pump();
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump(const Duration(milliseconds: 500));
         expect(
           tester
               .widget<Text>(
@@ -884,6 +917,21 @@ void main() {
           find.byKey(const ValueKey<String>('tuner_level_bar')),
         );
         expect(meter.value, greaterThan(0.20));
+
+        // 4. Emit A2 (110 Hz) -> scrolls upward across 5 semitones cleanly!
+        fakeMic.emitToneBurst(110.0, count: 26, gain: 0.05);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey<String>('tuner_active_note')),
+              )
+              .data,
+          'A2',
+        );
       },
     );
 
@@ -922,5 +970,78 @@ void main() {
       expect(find.text('Microphone permission required'), findsOneWidget);
       expect(find.text('Enable microphone'), findsOneWidget);
     });
+
+    testWidgets(
+      'tracks 1024-sample hop stream (Android/AudioWorklet mode) and pauses/resumes mic cleanly across app lifecycle',
+      (tester) async {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final fakeMic = _FakeMicrophoneStream();
+        addTearDown(fakeMic.dispose);
+
+        final router = createAppRouter(initialLocation: AppRoutes.tuner);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              microphoneStreamProvider.overrideWithValue(fakeMic),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(fakeMic.started, isTrue);
+
+        // Emit incremental 1024-sample hops of E2 (82.41 Hz).
+        fakeMic.emitHopStream(82.4068892282175, hopCount: 16, gain: 0.10);
+        await tester.pump();
+        await tester.pump();
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey<String>('tuner_active_note')),
+              )
+              .data,
+          'E2',
+        );
+
+        // Backgrounding app must stop AudioRecord cleanly.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pumpAndSettle();
+        expect(
+          fakeMic.stopped,
+          isTrue,
+          reason:
+              'started=${fakeMic.started}, stopped=${fakeMic.stopped}, lifecycle=${tester.binding.lifecycleState}, exc=${tester.takeException()}',
+        );
+        expect(fakeMic.started, isFalse);
+
+        // Returning to foreground must automatically restart AudioRecord.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+        expect(fakeMic.started, isTrue);
+
+        // Emit A2 hops after resume to confirm capture works immediately.
+        fakeMic.emitHopStream(110.0, hopCount: 16, gain: 0.10);
+        await tester.pump();
+        await tester.pump();
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey<String>('tuner_active_note')),
+              )
+              .data,
+          'A2',
+        );
+      },
+    );
   });
 }

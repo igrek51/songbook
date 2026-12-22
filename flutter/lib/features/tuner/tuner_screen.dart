@@ -21,20 +21,23 @@ const int _kHistoryWindowMs = 3600;
 class _PitchPlotSample {
   const _PitchPlotSample({
     required this.timestampMs,
-    required this.cents,
-    required this.midiNote,
+    required this.midiFloat,
+    required this.targetMidi,
     required this.isInTune,
   });
 
   final int timestampMs;
-  final double? cents;
-  final int midiNote;
+
+  /// Continuous logarithmic frequency coordinate in MIDI semitones
+  /// (`69.0` = A4 = 440 Hz; `0.01` = 1 cent), or `null` for a silence gap.
+  final double? midiFloat;
+  final int targetMidi;
   final bool isInTune;
 }
 
 /// Real-time chromatic tuner supporting all 12 pitch classes and automatic
 /// octave detection for any instrument, formatted with the user's current
-/// [ChordsNotation], with a horizontal scrolling pitch deviation graph.
+/// [ChordsNotation], with a continuous logarithmic-frequency scrolling graph.
 class TunerScreen extends ConsumerStatefulWidget {
   const TunerScreen({super.key});
 
@@ -42,7 +45,8 @@ class TunerScreen extends ConsumerStatefulWidget {
   ConsumerState<TunerScreen> createState() => _TunerScreenState();
 }
 
-class _TunerScreenState extends ConsumerState<TunerScreen> {
+class _TunerScreenState extends ConsumerState<TunerScreen>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final GuitarTunerTracker _tracker = GuitarTunerTracker(
     detector: GuitarPitchDetector(windowSize: _kTunerWindowSize),
   );
@@ -51,12 +55,21 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
   );
   final List<_PitchPlotSample> _history = <_PitchPlotSample>[];
 
+  late final AnimationController _scrollController;
+  double _viewCenterMidi = 69.0; // Default resting center at A4 (440 Hz)
+  double _scrollFromMidi = 69.0;
+  double _scrollToMidi = 69.0;
+  bool _hasInitialLock = false;
+  int? _lastLockedMidi;
+
   StreamSubscription<MicrophoneAudioChunk>? _chunkSub;
   late final MicrophoneStream _micStream;
   late final PlatformBridge _platformBridge;
 
   bool _isListening = false;
   bool _isStarting = false;
+  bool _lifecyclePaused = false;
+  bool _resumeMicOnForeground = false;
   bool _recordedTunerMilestone = false;
   MicrophoneStartStatus? _errorStatus;
   String? _errorDetail;
@@ -69,6 +82,11 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scrollController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    )..addListener(_onScrollTick);
     _micStream = ref.read(microphoneStreamProvider);
     _platformBridge = ref.read(platformBridgeProvider);
     unawaited(_platformBridge.setWakeLock(true));
@@ -80,12 +98,75 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    debugPrint('TUNER_LIFECYCLE state=$state listening=$_isListening starting=$_isStarting');
+    // Release Android AudioRecord when backgrounded so Android 14+ does not
+    // silence the recording session or invalidate the AudioFlinger port, then
+    // cleanly restart when returning to the foreground.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _lifecyclePaused = true;
+      if (_isListening || _isStarting) {
+        _resumeMicOnForeground = true;
+        unawaited(_stopListening());
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      _lifecyclePaused = false;
+      if (_resumeMicOnForeground && !_isListening && !_isStarting) {
+        _resumeMicOnForeground = false;
+        unawaited(_startListening());
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _scrollController.removeListener(_onScrollTick);
+    _scrollController.dispose();
     unawaited(_chunkSub?.cancel());
     _chunkSub = null;
     unawaited(_micStream.stop());
     unawaited(_platformBridge.setWakeLock(false));
     super.dispose();
+  }
+
+  void _onScrollTick() {
+    final t = Curves.easeInOutCubic.transform(_scrollController.value);
+    setState(() {
+      _viewCenterMidi = _scrollFromMidi + (_scrollToMidi - _scrollFromMidi) * t;
+    });
+  }
+
+  void _animateCameraToMidi(int targetMidi) {
+    if (!_hasInitialLock) {
+      _hasInitialLock = true;
+      _lastLockedMidi = targetMidi;
+      _viewCenterMidi = targetMidi.toDouble();
+      _scrollFromMidi = _viewCenterMidi;
+      _scrollToMidi = _viewCenterMidi;
+      return;
+    }
+    if (_lastLockedMidi == targetMidi) return;
+
+    _lastLockedMidi = targetMidi;
+    _scrollFromMidi = _viewCenterMidi;
+    _scrollToMidi = targetMidi.toDouble();
+    final semitones = (_scrollToMidi - _scrollFromMidi).abs();
+    final durationMs = (380 + (semitones * 42).round()).clamp(420, 820);
+    _scrollController.duration = Duration(milliseconds: durationMs);
+    unawaited(_scrollController.forward(from: 0.0));
+  }
+
+  /// Smooth `[0, 1]` visibility factor for chromatic note names drawn along
+  /// the Y-axis while scrolling between notes (eases in quickly, holds through
+  /// the glide, and softly fades back to the cent scale on arrival).
+  double _scrollNoteLabelOpacity() {
+    if (!_scrollController.isAnimating) return 0.0;
+    final v = _scrollController.value;
+    if (v < 0.12) return (v / 0.12).clamp(0.0, 1.0);
+    if (v > 0.82) return ((1.0 - v) / 0.18).clamp(0.0, 1.0);
+    return 1.0;
   }
 
   Future<void> _startListening() async {
@@ -133,11 +214,17 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
   }
 
   Future<void> _stopListening() async {
+    debugPrint('TUNER_STOP enter sub=${_chunkSub != null} mic=$_micStream');
+    _isListening = false;
+    _isStarting = false;
     await _chunkSub?.cancel();
+    debugPrint('TUNER_STOP after cancel');
     _chunkSub = null;
     await _micStream.stop();
+    debugPrint('TUNER_STOP after mic.stop');
     _ringBuffer.reset();
     _tracker.reset();
+    _scrollController.stop();
     if (!mounted) return;
     setState(() {
       _isListening = false;
@@ -145,10 +232,23 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
       _latestReading = null;
       _inputLevel = 0.0;
     });
+    if (_resumeMicOnForeground && !_lifecyclePaused) {
+      _resumeMicOnForeground = false;
+      unawaited(_startListening());
+    }
   }
 
   void _onAudioChunk(MicrophoneAudioChunk chunk) {
     if (!mounted || !_isListening) return;
+
+    // Empty heartbeat chunk emitted while Web AudioContext is suspended so the
+    // UI promptly reflects the tap-to-activate state.
+    if (chunk.samples.isEmpty) {
+      setState(() {
+        _inputLevel = 0.0;
+      });
+      return;
+    }
 
     final window = chunk.isFullWindow
         ? chunk.samples
@@ -195,11 +295,14 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
         );
       }
       _lastPitchTickMs = nowMs;
+      _animateCameraToMidi(reading.targetNote.midiNote);
+      final midiFloat =
+          reading.targetNote.midiNote + (reading.smoothedCents / 100.0);
       _history.add(
         _PitchPlotSample(
           timestampMs: nowMs,
-          cents: reading.smoothedCents,
-          midiNote: reading.targetNote.midiNote,
+          midiFloat: midiFloat,
+          targetMidi: reading.targetNote.midiNote,
           isInTune: reading.isInTune,
         ),
       );
@@ -207,13 +310,13 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
       // Append a gap marker only after a genuine pause (>= 120 ms) so isolated
       // missed frames or brief transient rejections keep the trail continuous.
       if (_history.isNotEmpty &&
-          _history.last.cents != null &&
+          _history.last.midiFloat != null &&
           nowMs - _lastPitchTickMs >= 120) {
         _history.add(
           _PitchPlotSample(
             timestampMs: nowMs,
-            cents: null,
-            midiNote: _tracker.activeNote?.midiNote ?? -1,
+            midiFloat: null,
+            targetMidi: _tracker.activeNote?.midiNote ?? -1,
             isInTune: false,
           ),
         );
@@ -271,6 +374,7 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
                 ? null
                 : () {
                     if (_isListening) {
+                      _resumeMicOnForeground = false;
                       unawaited(_stopListening());
                     } else {
                       unawaited(_startListening());
@@ -439,6 +543,10 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
           )
         : s.t('Chromatic · A4 = 440 Hz', 'Chromatyczny · A4 = 440 Hz');
 
+    final currentMidiFloat = targetNote != null && cents != null
+        ? targetNote.midiNote + (cents / 100.0)
+        : null;
+
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
@@ -587,12 +695,15 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
                 },
                 icon: const Icon(Icons.mic),
                 label: Text(
-                  s.t('Tap to activate microphone', 'Dotknij, aby aktywować mikrofon'),
+                  s.t(
+                    'Tap to activate microphone',
+                    'Dotknij, aby aktywować mikrofon',
+                  ),
                 ),
               ),
             ),
           const SizedBox(height: 6),
-          // Full-area horizontal moving pitch deviation graph
+          // Full-area continuous logarithmic-frequency scrolling pitch graph
           Expanded(
             child: CustomPaint(
               key: const ValueKey<String>('tuner_moving_plot'),
@@ -601,12 +712,22 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
                 nowMs: _latestTickMs > 0
                     ? _latestTickMs
                     : DateTime.now().millisecondsSinceEpoch,
+                viewCenterMidi: _viewCenterMidi,
+                targetMidi: targetNote?.midiNote ?? _viewCenterMidi.round(),
+                currentMidiFloat: currentMidiFloat,
                 currentCents: cents,
                 isInTune: isInTune,
                 inTuneProgress: reading?.inTuneHoldProgress ?? 0.0,
+                scrollLabelOpacity: _scrollNoteLabelOpacity(),
+                notation: notation,
+                forceSharps: forceSharps,
                 isDark: isDark,
                 gridColor: colorScheme.outlineVariant,
                 labelColor: colorScheme.onSurfaceVariant,
+                primaryColor: colorScheme.primary,
+                surfaceColor: isDark
+                    ? const Color(0xFF1E2430)
+                    : colorScheme.surfaceContainerHighest,
               ),
               child: const SizedBox.expand(),
             ),
@@ -617,32 +738,50 @@ class _TunerScreenState extends ConsumerState<TunerScreen> {
   }
 }
 
-/// Horizontal scrolling pitch deviation graph (oscilloscope / strip-chart style).
+/// Continuous logarithmic-frequency scrolling pitch graph.
 ///
-/// Y-axis maps `-50 .. +50 cents` vertically (`+50` sharp at top, `0` at center,
-/// `-50` flat at bottom). X-axis maps time, with the live pitch indicator bubble
-/// on the right edge and historical pitch readings scrolling smoothly leftward
-/// over [_kHistoryWindowMs] milliseconds.
+/// The Y-axis is linear in MIDI semitones (logarithmic in Hz) with a fixed
+/// 1-semitone viewport span (`-50¢ .. +50¢` around [viewCenterMidi]).
+/// When the active base note changes, [viewCenterMidi] smoothly animates up or
+/// down through intermediate chromatic notes, drawing their formatted names
+/// along the Y-axis while keeping the `-50¢..+50¢` scale and the green
+/// perfect-pitch line always visible.
 class _TunerPitchPlotPainter extends CustomPainter {
   const _TunerPitchPlotPainter({
     required this.history,
     required this.nowMs,
+    required this.viewCenterMidi,
+    required this.targetMidi,
+    required this.currentMidiFloat,
     required this.currentCents,
     required this.isInTune,
     required this.inTuneProgress,
+    required this.scrollLabelOpacity,
+    required this.notation,
+    required this.forceSharps,
     required this.isDark,
     required this.gridColor,
     required this.labelColor,
+    required this.primaryColor,
+    required this.surfaceColor,
   });
 
   final List<_PitchPlotSample> history;
   final int nowMs;
+  final double viewCenterMidi;
+  final int targetMidi;
+  final double? currentMidiFloat;
   final double? currentCents;
   final bool isInTune;
   final double inTuneProgress;
+  final double scrollLabelOpacity;
+  final ChordsNotation notation;
+  final bool forceSharps;
   final bool isDark;
   final Color gridColor;
   final Color labelColor;
+  final Color primaryColor;
+  final Color surfaceColor;
 
   static const Color _green = Color(0xFF22C55E);
   static const Color _amber = Color(0xFFF59E0B);
@@ -655,11 +794,24 @@ class _TunerPitchPlotPainter extends CustomPainter {
     return _red;
   }
 
+  String _formatMidiNote(int midiNote) {
+    final clamped = midiNote.clamp(12, 120);
+    final pitchClass = ((clamped % 12) + 12) % 12;
+    final octave = (clamped ~/ 12) - 1;
+    final note = ChromaticNote(
+      midiNote: clamped,
+      pitchClass: pitchClass,
+      octave: octave,
+      frequencyHz: midiToFrequencyHz(clamped),
+    );
+    return note.formatScientific(notation, forceSharps: forceSharps);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.width <= 60 || size.height <= 40) return;
+    if (size.width <= 70 || size.height <= 40) return;
 
-    const axisLeftWidth = 44.0;
+    const axisLeftWidth = 54.0;
     const padY = 24.0;
     const rightMargin = 8.0;
     const bubbleRightInset = 28.0;
@@ -673,80 +825,180 @@ class _TunerPitchPlotPainter extends CustomPainter {
     final bubbleX = math.max(plotLeft + 24.0, plotRight - bubbleRightInset);
     final trailWidth = math.max(20.0, bubbleX - plotLeft);
 
+    // Linear in MIDI semitones == logarithmic in frequency.
+    // Viewport height spans exactly 1.0 semitone (-50¢ .. +50¢).
+    double yForMidi(double midi) {
+      return centerY - (midi - viewCenterMidi) * plotHeight;
+    }
+
     double yForCents(double cents) {
       final clamped = cents.clamp(-_kPlotMaxCents, _kPlotMaxCents);
       return centerY - (clamped / _kPlotMaxCents) * (plotHeight * 0.5);
     }
 
-    // 1. Center green tolerance corridor (±5 cents around 0).
-    final tolHalfH = (5.0 / _kPlotMaxCents) * (plotHeight * 0.5);
-    final tolRect = Rect.fromLTRB(
-      plotLeft,
-      centerY - tolHalfH,
-      plotRight,
-      centerY + tolHalfH,
+    // Clip scrolling frequency elements cleanly to the plot area.
+    final scrollClipRect = Rect.fromLTRB(
+      0,
+      plotTop - 14,
+      size.width,
+      plotBottom + 14,
     );
-    canvas.drawRect(
-      tolRect,
-      Paint()
-        ..color = _green.withValues(alpha: isInTune ? 0.18 : 0.08),
-    );
+    canvas.save();
+    canvas.clipRect(scrollClipRect);
 
-    // 2. Horizontal cent gridlines & Y-axis scale labels (+50, +25, 0, -25, -50).
-    final hGridPaint = Paint()
-      ..color = gridColor.withValues(alpha: isDark ? 0.22 : 0.35)
+    // 1. Continuous logarithmic sub-semitone gridlines (every 25 cents in MIDI
+    //    space) so the entire frequency ruler visibly glides during transitions.
+    final minQuarter = ((viewCenterMidi - 0.65) * 4.0).floor();
+    final maxQuarter = ((viewCenterMidi + 0.65) * 4.0).ceil();
+    final minorGridPaint = Paint()
+      ..color = gridColor.withValues(alpha: isDark ? 0.20 : 0.32)
+      ..strokeWidth = 1.0;
+    final halfStepGridPaint = Paint()
+      ..color = gridColor.withValues(alpha: isDark ? 0.30 : 0.42)
       ..strokeWidth = 1.0;
 
-    for (final tick in const [50.0, 25.0, 0.0, -25.0, -50.0]) {
-      final y = yForCents(tick);
-      if (tick != 0.0) {
-        canvas.drawLine(
-          Offset(plotLeft, y),
-          Offset(plotRight, y),
-          hGridPaint,
-        );
-      }
-      final label = tick == 0.0
-          ? '0'
-          : (tick > 0 ? '+${tick.toInt()}' : '${tick.toInt()}');
-      _drawRightAlignedText(
-        canvas,
-        label,
-        Offset(plotLeft - 6, y),
-        TextStyle(
-          fontSize: 11,
-          fontFamily: 'RobotoMono',
-          fontWeight: tick == 0.0 ? FontWeight.bold : FontWeight.normal,
-          color: tick == 0.0
-              ? (isInTune ? _green : labelColor)
-              : labelColor.withValues(alpha: 0.78),
-        ),
+    for (var q = minQuarter; q <= maxQuarter; q++) {
+      final mod = ((q % 4) + 4) % 4;
+      if (mod == 0) continue; // Integer semitones rendered in step 2.
+      final midi = q * 0.25;
+      final y = yForMidi(midi);
+      if (y < plotTop - 2 || y > plotBottom + 2) continue;
+      canvas.drawLine(
+        Offset(plotLeft, y),
+        Offset(plotRight, y),
+        mod == 2 ? halfStepGridPaint : minorGridPaint,
       );
     }
 
-    // Sharp (top) / Flat (bottom) axis indicators.
-    _drawCenteredText(
-      canvas,
-      '#',
-      Offset(10, yForCents(50.0)),
-      TextStyle(
-        fontSize: 12,
-        fontFamily: 'RobotoMono',
-        fontWeight: FontWeight.w600,
-        color: labelColor.withValues(alpha: 0.7),
-      ),
-    );
-    _drawCenteredText(
-      canvas,
-      'b',
-      Offset(10, yForCents(-50.0)),
-      TextStyle(
-        fontSize: 12,
-        fontFamily: 'RobotoMono',
-        fontWeight: FontWeight.w600,
-        color: labelColor.withValues(alpha: 0.7),
-      ),
-    );
+    // 2. Integer chromatic notes inside the visible logarithmic window:
+    //    draw perfect-pitch green corridor & line on the active target note,
+    //    subtle divider lines on passing chromatic notes, and note name pills
+    //    on the Y-axis while scrolling through notes.
+    final minNoteMidi = math.max(12, (viewCenterMidi - 0.70).floor());
+    final maxNoteMidi = math.min(120, (viewCenterMidi + 0.70).ceil());
+    final tolHalfH = (5.0 / _kPlotMaxCents) * (plotHeight * 0.5);
+    var targetLineVisible = false;
+
+    for (var m = minNoteMidi; m <= maxNoteMidi; m++) {
+      final y = yForMidi(m.toDouble());
+      final isTarget = m == targetMidi;
+      if (isTarget) {
+        targetLineVisible = y >= plotTop - tolHalfH && y <= plotBottom + tolHalfH;
+        // Green ±5¢ perfect-pitch tolerance corridor anchored to target note.
+        canvas.drawRect(
+          Rect.fromLTRB(plotLeft, y - tolHalfH, plotRight, y + tolHalfH),
+          Paint()..color = _green.withValues(alpha: isInTune ? 0.20 : 0.10),
+        );
+        if (isInTune) {
+          canvas.drawLine(
+            Offset(plotLeft, y),
+            Offset(plotRight, y),
+            Paint()
+              ..color = _green.withValues(alpha: 0.34)
+              ..strokeWidth = 8.0,
+          );
+        }
+        canvas.drawLine(
+          Offset(plotLeft, y),
+          Offset(plotRight, y),
+          Paint()
+            ..color = _green.withValues(alpha: isInTune ? 1.0 : 0.80)
+            ..strokeWidth = isInTune ? 2.4 : 1.7,
+        );
+      } else {
+        // Passing chromatic semitone line while scrolling across notes.
+        canvas.drawLine(
+          Offset(plotLeft, y),
+          Offset(plotRight, y),
+          Paint()
+            ..color = primaryColor.withValues(
+              alpha: (isDark ? 0.30 : 0.35) * math.max(0.35, scrollLabelOpacity),
+            )
+            ..strokeWidth = 1.2,
+        );
+      }
+
+      // Draw scrolling chromatic note names along the Y-axis while transitioning,
+      // fading smoothly near the +50/-50 edge markers so labels never overlap.
+      if (scrollLabelOpacity > 0.02 &&
+          y > plotTop + 10 &&
+          y < plotBottom - 10) {
+        final distFromEdge = math.min(y - (plotTop + 10), (plotBottom - 10) - y);
+        final edgeFade = (distFromEdge / 18.0).clamp(0.0, 1.0);
+        final pillAlpha = scrollLabelOpacity * edgeFade;
+        final label = _formatMidiNote(m);
+        final pillColor = isTarget
+            ? _green.withValues(alpha: 0.22 * pillAlpha)
+            : surfaceColor.withValues(alpha: 0.92 * pillAlpha);
+        final borderColor = isTarget
+            ? _green.withValues(alpha: 0.85 * pillAlpha)
+            : gridColor.withValues(alpha: 0.65 * pillAlpha);
+        final textColor = isTarget
+            ? _green.withValues(alpha: pillAlpha)
+            : labelColor.withValues(alpha: 0.95 * pillAlpha);
+
+        final tp = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: TextStyle(
+              fontSize: 11,
+              fontFamily: 'RobotoMono',
+              fontWeight: isTarget ? FontWeight.bold : FontWeight.w600,
+              color: textColor,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+
+        final pillW = math.min(plotLeft - 6, tp.width + 10);
+        const pillH = 19.0;
+        final pillRect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            plotLeft - 4 - pillW,
+            y - pillH / 2,
+            pillW,
+            pillH,
+          ),
+          const Radius.circular(6),
+        );
+        canvas.drawRRect(pillRect, Paint()..color = pillColor);
+        canvas.drawRRect(
+          pillRect,
+          Paint()
+            ..color = borderColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0,
+        );
+        tp.paint(
+          canvas,
+          Offset(
+            pillRect.left + (pillW - tp.width) / 2,
+            y - tp.height / 2,
+          ),
+        );
+      }
+    }
+
+    // Keep a subtle center green reference line even during the middle of a
+    // wide multi-semitone scroll before the arriving target note enters view.
+    if (!targetLineVisible) {
+      canvas.drawRect(
+        Rect.fromLTRB(
+          plotLeft,
+          centerY - tolHalfH,
+          plotRight,
+          centerY + tolHalfH,
+        ),
+        Paint()..color = _green.withValues(alpha: 0.06),
+      );
+      canvas.drawLine(
+        Offset(plotLeft, centerY),
+        Offset(plotRight, centerY),
+        Paint()
+          ..color = _green.withValues(alpha: 0.40)
+          ..strokeWidth = 1.3,
+      );
+    }
 
     // 3. Scrolling vertical time gridlines (every 600 ms, moving right -> left).
     const gridIntervalMs = 600;
@@ -754,7 +1006,9 @@ class _TunerPitchPlotPainter extends CustomPainter {
     final vGridPaint = Paint()
       ..color = gridColor.withValues(alpha: isDark ? 0.14 : 0.22)
       ..strokeWidth = 1.0;
-    for (var ageMs = phaseMs; ageMs <= _kHistoryWindowMs; ageMs += gridIntervalMs) {
+    for (var ageMs = phaseMs;
+        ageMs <= _kHistoryWindowMs;
+        ageMs += gridIntervalMs) {
       final t = ageMs / _kHistoryWindowMs;
       final x = bubbleX - t * trailWidth;
       if (x >= plotLeft && x <= plotRight) {
@@ -762,25 +1016,7 @@ class _TunerPitchPlotPainter extends CustomPainter {
       }
     }
 
-    // 4. Horizontal center target line (0 cents; glows green when in tune).
-    if (isInTune) {
-      canvas.drawLine(
-        Offset(plotLeft, centerY),
-        Offset(plotRight, centerY),
-        Paint()
-          ..color = _green.withValues(alpha: 0.32)
-          ..strokeWidth = 8.0,
-      );
-    }
-    canvas.drawLine(
-      Offset(plotLeft, centerY),
-      Offset(plotRight, centerY),
-      Paint()
-        ..color = isInTune ? _green : gridColor.withValues(alpha: 0.65)
-        ..strokeWidth = isInTune ? 2.4 : 1.5,
-    );
-
-    // 5. Scrolling pitch history trail (time on X scrolling left, cents on Y).
+    // 4. Scrolling continuous pitch history trail in logarithmic MIDI space.
     _PitchPlotSample? prev;
     for (final sample in history) {
       final ageMs = nowMs - sample.timestampMs;
@@ -788,39 +1024,40 @@ class _TunerPitchPlotPainter extends CustomPainter {
         prev = null;
         continue;
       }
-      if (sample.cents == null) {
+      final sampleMidi = sample.midiFloat;
+      if (sampleMidi == null) {
         prev = null;
         continue;
       }
       final t = ageMs / _kHistoryWindowMs;
       final x = bubbleX - t * trailWidth;
-      final y = yForCents(sample.cents!);
+      final y = yForMidi(sampleMidi);
       final opacity = (1.0 - t).clamp(0.0, 1.0);
-      final color = _colorForCents(sample.cents!);
+      final sampleCents = (sampleMidi - sample.targetMidi) * 100.0;
+      final color = _colorForCents(sampleCents);
+      final noteBaseY = yForMidi(sample.targetMidi.toDouble());
 
       if (prev != null &&
-          prev.cents != null &&
-          prev.midiNote == sample.midiNote &&
-          (sample.timestampMs - prev.timestampMs).abs() < 260) {
+          prev.midiFloat != null &&
+          (sample.timestampMs - prev.timestampMs).abs() < 260 &&
+          (sampleMidi - prev.midiFloat!).abs() < 1.5) {
         final prevAge = nowMs - prev.timestampMs;
         if (prevAge >= 0 && prevAge <= _kHistoryWindowMs) {
           final prevT = prevAge / _kHistoryWindowMs;
           final prevX = bubbleX - prevT * trailWidth;
-          final prevY = yForCents(prev.cents!);
+          final prevY = yForMidi(prev.midiFloat!);
 
-          // Subtle shaded area toward center 0-cent target line.
           final fillPath = Path()
             ..moveTo(prevX, prevY)
             ..lineTo(x, y)
-            ..lineTo(x, centerY)
-            ..lineTo(prevX, centerY)
+            ..lineTo(x, noteBaseY)
+            ..lineTo(prevX, noteBaseY)
             ..close();
           canvas.drawPath(
             fillPath,
             Paint()..color = color.withValues(alpha: opacity * 0.16),
           );
 
-          // Crisp moving ribbon stroke.
           canvas.drawLine(
             Offset(prevX, prevY),
             Offset(x, y),
@@ -841,15 +1078,69 @@ class _TunerPitchPlotPainter extends CustomPainter {
       prev = sample;
     }
 
+    canvas.restore();
+
+    // 5. Fixed -50¢ .. +50¢ viewport scale labels on the Y-axis.
+    //    +50 and -50 stay visible at all times; interior ticks (+25, 0, -25)
+    //    gently step aside while chromatic note names scroll past on the axis.
+    final interiorAlpha = (1.0 - scrollLabelOpacity * 0.88).clamp(0.12, 1.0);
+    for (final tick in const [50.0, 25.0, 0.0, -25.0, -50.0]) {
+      final y = yForCents(tick);
+      final isEdge = tick.abs() >= 50.0;
+      final alpha = isEdge ? 0.85 : interiorAlpha;
+      final label = tick == 0.0
+          ? '0'
+          : (tick > 0 ? '+${tick.toInt()}' : '${tick.toInt()}');
+      _drawRightAlignedText(
+        canvas,
+        label,
+        Offset(plotLeft - 6, y),
+        TextStyle(
+          fontSize: 11,
+          fontFamily: 'RobotoMono',
+          fontWeight: tick == 0.0 ? FontWeight.bold : FontWeight.normal,
+          color: tick == 0.0
+              ? (isInTune ? _green : labelColor).withValues(alpha: alpha)
+              : labelColor.withValues(alpha: alpha * 0.82),
+        ),
+      );
+    }
+
+    // Sharp (top) / Flat (bottom) axis indicators.
+    _drawCenteredText(
+      canvas,
+      '#',
+      Offset(11, yForCents(50.0)),
+      TextStyle(
+        fontSize: 12,
+        fontFamily: 'RobotoMono',
+        fontWeight: FontWeight.w600,
+        color: labelColor.withValues(alpha: 0.72),
+      ),
+    );
+    _drawCenteredText(
+      canvas,
+      'b',
+      Offset(11, yForCents(-50.0)),
+      TextStyle(
+        fontSize: 12,
+        fontFamily: 'RobotoMono',
+        fontWeight: FontWeight.w600,
+        color: labelColor.withValues(alpha: 0.72),
+      ),
+    );
+
     // 6. Live moving indicator bubble on the right edge (now).
-    if (currentCents != null) {
-      final by = yForCents(currentCents!);
+    if (currentMidiFloat != null && currentCents != null) {
+      final rawBy = yForMidi(currentMidiFloat!);
+      final by = rawBy.clamp(plotTop, plotBottom);
+      final targetY = yForMidi(targetMidi.toDouble()).clamp(plotTop, plotBottom);
       final bCenter = Offset(bubbleX, by);
       final color = _colorForCents(currentCents!);
 
-      // Vertical guide tether from center 0-cent line to live bubble.
+      // Vertical guide tether from target perfect-pitch line to live bubble.
       canvas.drawLine(
-        Offset(bubbleX, centerY),
+        Offset(bubbleX, targetY),
         bCenter,
         Paint()
           ..color = color.withValues(alpha: 0.45)
@@ -892,9 +1183,9 @@ class _TunerPitchPlotPainter extends CustomPainter {
       final String bubbleText;
       if (isInTune) {
         bubbleText = '✓';
-      } else if (currentCents! > _kPlotMaxCents) {
+      } else if (rawBy < plotTop || currentCents! > _kPlotMaxCents) {
         bubbleText = '▲';
-      } else if (currentCents! < -_kPlotMaxCents) {
+      } else if (rawBy > plotBottom || currentCents! < -_kPlotMaxCents) {
         bubbleText = '▼';
       } else {
         final rounded = currentCents!.round();

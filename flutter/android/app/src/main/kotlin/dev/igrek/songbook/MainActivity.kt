@@ -10,6 +10,8 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -17,6 +19,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -43,6 +46,7 @@ class MainActivity : FlutterActivity() {
         private const val METHOD_CHANNEL = "dev.igrek.songbook/platform"
         private const val EVENT_CHANNEL = "dev.igrek.songbook/platform_events"
         private const val MIC_PCM_EVENT_CHANNEL = "dev.igrek.songbook/mic_pcm"
+        private const val TUNER_LOG_TAG = "SongbookTuner"
 
         private const val REQ_PICK_SAF_FOLDER = 9101
         private const val REQ_OPEN_TEXT_FILE = 9102
@@ -55,9 +59,13 @@ class MainActivity : FlutterActivity() {
     private var eventSink: EventChannel.EventSink? = null
     @Volatile
     private var micPcmSink: EventChannel.EventSink? = null
-    private val micRunning = AtomicBoolean(false)
+    @Volatile
+    private var micSinkToken: Any? = null
+    private var micSessionRunning: AtomicBoolean? = null
     private var micRecord: AudioRecord? = null
     private var micThread: Thread? = null
+    private var micNoiseSuppressor: NoiseSuppressor? = null
+    private var micAgc: AutomaticGainControl? = null
     private var pendingMicResult: MethodChannel.Result? = null
     private var pendingMicSampleRate: Int = 44100
     private var pendingMicHopSize: Int = 1024
@@ -136,11 +144,20 @@ class MainActivity : FlutterActivity() {
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, MIC_PCM_EVENT_CHANNEL)
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    micSinkToken = arguments
                     micPcmSink = events
+                    Log.i(TUNER_LOG_TAG, "mic_pcm onListen token=$arguments sink=${events != null}")
                 }
 
                 override fun onCancel(arguments: Any?) {
-                    micPcmSink = null
+                    // Only clear the active sink if this cancel belongs to the
+                    // current subscription, preventing a stale cancel from
+                    // silencing a newly started tuner session.
+                    if (arguments == null || arguments == micSinkToken) {
+                        micPcmSink = null
+                        micSinkToken = null
+                    }
+                    Log.i(TUNER_LOG_TAG, "mic_pcm onCancel token=$arguments activeToken=$micSinkToken")
                 }
             })
 
@@ -573,92 +590,182 @@ class MainActivity : FlutterActivity() {
     ) {
         stopMicCapture()
         try {
-            val minBuf = AudioRecord.getMinBufferSize(
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            )
-            if (minBuf <= 0) {
-                result.success(mapOf("status" to "error", "message" to "Unsupported audio format"))
-                return
-            }
-            val bufferBytes = maxOf(minBuf * 2, hopSize * 4)
-            // Prefer MIC over UNPROCESSED: Android UNPROCESSED leaves ~20 dB of
-            // headroom for loud studio instruments, making normal acoustic guitar
-            // plucks (especially low E2/D3) too quiet on Pixel and similar phones.
-            val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                listOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.UNPROCESSED)
+            val candidateRates = if (sampleRate == 48000) {
+                listOf(48000, 44100)
             } else {
-                listOf(MediaRecorder.AudioSource.MIC)
+                listOf(sampleRate, 48000)
             }
+            val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                listOf(
+                    MediaRecorder.AudioSource.MIC,
+                    MediaRecorder.AudioSource.UNPROCESSED,
+                    MediaRecorder.AudioSource.DEFAULT
+                )
+            } else {
+                listOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.DEFAULT)
+            }
+
             var recorder: AudioRecord? = null
-            for (src in sources) {
-                try {
-                    val candidate = AudioRecord(
-                        src,
-                        sampleRate,
-                        AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT,
-                        bufferBytes
-                    )
-                    if (candidate.state == AudioRecord.STATE_INITIALIZED) {
-                        recorder = candidate
-                        break
-                    } else {
+            var chosenRate = sampleRate
+            var chosenSource = MediaRecorder.AudioSource.MIC
+
+            outer@ for (rate in candidateRates) {
+                val minBuf = AudioRecord.getMinBufferSize(
+                    rate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                if (minBuf <= 0) continue
+                val bufferBytes = maxOf(minBuf * 2, hopSize * 8)
+
+                for (src in sources) {
+                    var candidate: AudioRecord? = null
+                    try {
+                        candidate = AudioRecord(
+                            src,
+                            rate,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT,
+                            bufferBytes
+                        )
+                        if (candidate.state == AudioRecord.STATE_INITIALIZED) {
+                            candidate.startRecording()
+                            if (candidate.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                                recorder = candidate
+                                chosenRate = rate
+                                chosenSource = src
+                                break@outer
+                            }
+                        }
                         candidate.release()
+                    } catch (_: SecurityException) {
+                        try {
+                            candidate?.release()
+                        } catch (_: Exception) {
+                        }
+                        result.success(mapOf("status" to "denied"))
+                        return
+                    } catch (e: Exception) {
+                        Log.w(TUNER_LOG_TAG, "AudioRecord init failed src=$src rate=$rate: ${e.message}")
+                        try {
+                            candidate?.release()
+                        } catch (_: Exception) {
+                        }
                     }
-                } catch (_: SecurityException) {
-                    result.success(mapOf("status" to "denied"))
-                    return
-                } catch (_: Exception) {
                 }
             }
-            if (recorder == null) {
+
+            val activeRecorder = recorder
+            if (activeRecorder == null) {
+                Log.e(TUNER_LOG_TAG, "Failed to initialize AudioRecord on any source/rate")
                 result.success(mapOf("status" to "error", "message" to "Failed to initialize microphone"))
                 return
             }
 
-            micRecord = recorder
-            micRunning.set(true)
-            recorder.startRecording()
+            // Explicitly disable hardware voice NoiseSuppressor and AGC on this
+            // recording session so sustained guitar notes are not filtered out
+            // as stationary noise on Pixel and similar devices.
+            val sessionId = activeRecorder.audioSessionId
+            try {
+                if (NoiseSuppressor.isAvailable()) {
+                    micNoiseSuppressor = NoiseSuppressor.create(sessionId)?.apply {
+                        enabled = false
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            try {
+                if (AutomaticGainControl.isAvailable()) {
+                    micAgc = AutomaticGainControl.create(sessionId)?.apply {
+                        enabled = false
+                    }
+                }
+            } catch (_: Exception) {
+            }
+
+            val sessionFlag = AtomicBoolean(true)
+            micSessionRunning = sessionFlag
+            micRecord = activeRecorder
+            Log.i(
+                TUNER_LOG_TAG,
+                "AudioRecord started src=$chosenSource rate=$chosenRate hop=$hopSize sessionId=$sessionId sinkReady=${micPcmSink != null}"
+            )
 
             val thread = Thread({
                 val shortBuf = ShortArray(hopSize)
-                while (micRunning.get()) {
+                var framesSent = 0L
+                var lastLogNs = System.nanoTime()
+                var maxPeak = 0
+                while (sessionFlag.get()) {
                     val read = try {
-                        recorder.read(shortBuf, 0, hopSize)
-                    } catch (_: Exception) {
+                        activeRecorder.read(shortBuf, 0, hopSize)
+                    } catch (e: Exception) {
+                        Log.e(TUNER_LOG_TAG, "AudioRecord.read exception: ${e.message}")
                         -1
                     }
                     if (read > 0) {
                         val byteBuf = ByteBuffer.allocate(read * 2).order(ByteOrder.LITTLE_ENDIAN)
                         for (i in 0 until read) {
-                            byteBuf.putShort(shortBuf[i])
+                            val s = shortBuf[i]
+                            val absS = if (s == Short.MIN_VALUE) 32767 else kotlin.math.abs(s.toInt())
+                            if (absS > maxPeak) maxPeak = absS
+                            byteBuf.putShort(s)
                         }
                         val bytes = byteBuf.array()
+                        framesSent++
+                        val nowNs = System.nanoTime()
+                        if (framesSent == 1L || nowNs - lastLogNs >= 2_000_000_000L) {
+                            lastLogNs = nowNs
+                            Log.i(
+                                TUNER_LOG_TAG,
+                                "PCM hop #$framesSent samples=$read peak=$maxPeak/32767 sink=${micPcmSink != null}"
+                            )
+                            maxPeak = 0
+                        }
                         runOnUiThread {
+                            if (!sessionFlag.get()) return@runOnUiThread
                             try {
                                 micPcmSink?.success(bytes)
-                            } catch (_: Exception) {
+                            } catch (e: Exception) {
+                                Log.w(TUNER_LOG_TAG, "micPcmSink.success failed: ${e.message}")
                             }
                         }
                     } else if (read < 0) {
+                        Log.e(TUNER_LOG_TAG, "AudioRecord.read returned error=$read; stopping capture")
                         break
                     }
                 }
+                Log.i(TUNER_LOG_TAG, "SongbookMicCapture thread exited after $framesSent hops")
             }, "SongbookMicCapture")
             micThread = thread
             thread.start()
 
-            result.success(mapOf("status" to "started", "sampleRate" to sampleRate))
+            result.success(mapOf("status" to "started", "sampleRate" to chosenRate))
         } catch (e: Exception) {
+            Log.e(TUNER_LOG_TAG, "startMicCaptureInternal error: ${e.message}", e)
             stopMicCapture()
             result.success(mapOf("status" to "error", "message" to (e.message ?: "Microphone error")))
         }
     }
 
     private fun stopMicCapture() {
-        micRunning.set(false)
+        val flag = micSessionRunning
+        micSessionRunning = null
+        flag?.set(false)
+
+        val ns = micNoiseSuppressor
+        micNoiseSuppressor = null
+        try {
+            ns?.release()
+        } catch (_: Exception) {
+        }
+        val agc = micAgc
+        micAgc = null
+        try {
+            agc?.release()
+        } catch (_: Exception) {
+        }
+
         val rec = micRecord
         micRecord = null
         if (rec != null) {
@@ -673,9 +780,10 @@ class MainActivity : FlutterActivity() {
         }
         val t = micThread
         micThread = null
-        if (t != null) {
+        if (t != null && t !== Thread.currentThread()) {
             try {
                 t.interrupt()
+                t.join(200L)
             } catch (_: Exception) {
             }
         }
