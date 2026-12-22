@@ -1,6 +1,7 @@
-Songbook v2.0.0:
-- Complete open-source Flutter rewrite with Material 3 design (Dark, Light, and Pure Black AMOLED themes)
-- Offline-first catalog sync, guitar tab blocks, vector chord diagrams, chord detector, and strumming bar
-- Personal song folders, rolling local version history, and CrossTrack cross-device editing
-- SongCast v2 over raw WebSockets with shared playlist queues and room links
-- 100% free, ad-free, and F-Droid compliant (removed ads, billing, and proprietary SDKs)
+Songbook 2.0.0:
+- Cross-platform Material 3 rewrite (Dark, Light, Pure Black AMOLED)
+- Offline community catalog, tabs, chord diagrams with audio, and detector
+- Chromatic tuner with logarithmic pitch graph and adaptive noise gate
+- SongCast live rooms with slides mode, multi-presenter, and playlists
+- Song folders, improved chord editor, and Google Drive sync
+- Share songs and playlists by link; no ads, no tracking, no subscriptions

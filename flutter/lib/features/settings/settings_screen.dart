@@ -390,7 +390,7 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   _SearchableSettingEntry(
     keyId: 'source_code',
     title: 'Source code (Free & Open-Source)',
-    titlePl: 'Kod źródłowy (Darmowa i otwarta)',
+    titlePl: 'Kod źródłowy (Darmowy i otwarty)',
     subtitle: 'Songbook project on GitHub (github.com/igrek51/songbook)',
     subtitlePl: 'Projekt Songbook na GitHub (github.com/igrek51/songbook)',
     keywords: 'source code github repo repository songbook open source foss gpl kod źródłowy',
@@ -3507,7 +3507,7 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
             title: Text(
               s.t(
                 'Source code (Free & Open-Source)',
-                'Kod źródłowy (Darmowa i otwarta)',
+                'Kod źródłowy (Darmowy i otwarty)',
               ),
             ),
             subtitle: const Text('https://github.com/igrek51/songbook'),

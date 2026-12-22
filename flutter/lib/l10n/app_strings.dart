@@ -173,7 +173,7 @@ class AppStrings {
       _t('Horizontal scroll', 'Przewijanie poziome');
   String get horizontalScrollSubtitle => _t(
     'Keep long lyric lines unwrapped instead of wrapping',
-    'Nie zawijaj długich wersów — przewijaj poziomo',
+    'Nie zawijaj długich wersów, przewijaj poziomo',
   );
   String get trimWhitespacesLabel =>
       _t('Trim extra whitespace', 'Przycinaj zbędne spacje');

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/app_strings.dart';
 import 'account_models.dart';
 
 /// Displays a readable colored line-by-line diff between [oldText] and [newText].
@@ -19,6 +20,7 @@ class LineDiffView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final allLines = computeLineDiff(oldText, newText);
     final added = allLines.where((l) => l.kind == DiffKind.added).length;
@@ -31,7 +33,10 @@ class LineDiffView extends StatelessWidget {
         ? Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
-              'No differences in lyrics or chords.',
+              s.t(
+                'No differences in lyrics or chords.',
+                'Brak różnic w tekście i chwytach.',
+              ),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),
@@ -81,7 +86,7 @@ class LineDiffView extends StatelessWidget {
           child: Row(
             children: [
               Text(
-                'Diff',
+                s.t('Diff', 'Różnice'),
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),

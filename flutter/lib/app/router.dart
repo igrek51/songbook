@@ -16,6 +16,7 @@ import '../features/settings/settings_screen.dart';
 import '../features/shares/legacy_share_codec.dart';
 import '../features/shares/share_screens.dart';
 import '../features/tuner/tuner_screen.dart';
+import '../l10n/app_strings.dart';
 import 'app_shell.dart';
 
 abstract final class AppRoutes {
@@ -45,31 +46,36 @@ abstract final class AppRoutes {
 GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
   return GoRouter(
     initialLocation: initialLocation,
-    errorBuilder: (context, state) => Scaffold(
-      appBar: AppBar(title: const Text('Songbook')),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.music_off_outlined, size: 48),
-              const SizedBox(height: 12),
-              Text(
-                'Page not found',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: () => context.go(AppRoutes.top),
-                icon: const Icon(Icons.home_outlined),
-                label: const Text('Back to Top Songs'),
-              ),
-            ],
+    errorBuilder: (context, state) {
+      final s = AppStrings.of(context);
+      return Scaffold(
+        appBar: AppBar(title: Text(s.appTitle)),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.music_off_outlined, size: 48),
+                const SizedBox(height: 12),
+                Text(
+                  s.t('Page not found', 'Nie znaleziono strony'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: () => context.go(AppRoutes.top),
+                  icon: const Icon(Icons.home_outlined),
+                  label: Text(
+                    s.t('Back to Top Songs', 'Wróć do listy Top'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-    ),
+      );
+    },
     routes: [
       GoRoute(
         path: '/',

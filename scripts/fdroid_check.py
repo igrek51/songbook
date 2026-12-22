@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -92,12 +93,23 @@ def main() -> int:
         checks.append(f"Bundled FOSS fonts verified ({len(fonts)} files)")
 
     # 5. Fastlane metadata validation (en-US and pl-PL)
+    version_code = "2000"
+    pubspec_p = FLUTTER / "pubspec.yaml"
+    if pubspec_p.is_file():
+        m = re.search(
+            r"^version:\s*\S+\+(\d+)\s*$",
+            pubspec_p.read_text(encoding="utf-8", errors="ignore"),
+            re.MULTILINE,
+        )
+        if m:
+            version_code = m.group(1)
+
     for locale in ("en-US", "pl-PL"):
         loc_dir = FASTLANE / locale
         title_p = loc_dir / "title.txt"
         short_p = loc_dir / "short_description.txt"
         full_p = loc_dir / "full_description.txt"
-        changelog_p = loc_dir / "changelogs" / "1.txt"
+        changelog_p = loc_dir / "changelogs" / f"{version_code}.txt"
 
         for req in (title_p, short_p, full_p, changelog_p):
             if not req.is_file():
@@ -105,8 +117,8 @@ def main() -> int:
 
         if title_p.is_file():
             title = title_p.read_text(encoding="utf-8").strip()
-            if not title or len(title) > 50:
-                errors.append(f"{locale} title.txt length invalid ({len(title)} chars, max 50)")
+            if not title or len(title) > 30:
+                errors.append(f"{locale} title.txt length invalid ({len(title)} chars, max 30)")
         if short_p.is_file():
             short = short_p.read_text(encoding="utf-8").strip()
             if not short or len(short) > 80:
@@ -119,13 +131,27 @@ def main() -> int:
                 errors.append(
                     f"{locale} full_description.txt length invalid ({len(full)} chars, max 4000)"
                 )
+        if changelog_p.is_file():
+            changelog = changelog_p.read_text(encoding="utf-8").strip()
+            if not changelog or len(changelog) > 500:
+                errors.append(
+                    f"{locale} changelogs/{version_code}.txt length invalid ({len(changelog)} chars, max 500)"
+                )
 
-    shots_dir = FASTLANE / "en-US" / "images" / "phoneScreenshots"
-    shots = sorted(shots_dir.glob("*.png")) if shots_dir.is_dir() else []
-    if len(shots) < 2:
-        errors.append("Expected at least 2 phone screenshots in fastlane/metadata/android/en-US/images/phoneScreenshots/")
-    else:
-        checks.append(f"Fastlane en-US + pl-PL metadata & {len(shots)} screenshots verified")
+    shot_counts: list[str] = []
+    for locale in ("en-US", "pl-PL"):
+        shots_dir = FASTLANE / locale / "images" / "phoneScreenshots"
+        shots = sorted(shots_dir.glob("*.png")) if shots_dir.is_dir() else []
+        if len(shots) < 2:
+            errors.append(
+                f"Expected at least 2 phone screenshots in fastlane/metadata/android/{locale}/images/phoneScreenshots/"
+            )
+        else:
+            shot_counts.append(f"{locale}:{len(shots)}")
+    if len(shot_counts) == 2:
+        checks.append(
+            f"Fastlane en-US + pl-PL metadata, changelog {version_code}.txt & screenshots ({', '.join(shot_counts)}) verified"
+        )
 
     if errors:
         print("F-Droid compliance check FAILED:")

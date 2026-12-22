@@ -1,0 +1,7 @@
+Songbook 2.0.0:
+- Cross-platform Material 3 rewrite (Dark, Light, Pure Black AMOLED)
+- Offline community catalog, tabs, chord diagrams with audio, and detector
+- Chromatic tuner with logarithmic pitch graph and adaptive noise gate
+- SongCast live rooms with slides mode, multi-presenter, and playlists
+- Song folders, improved chord editor, and Google Drive sync
+- Share songs and playlists by link; no ads, no tracking, no subscriptions
