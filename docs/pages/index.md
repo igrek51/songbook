@@ -55,6 +55,12 @@ Songbook runs everywhere from a single offline-first app: **Web (PWA)**, **Andro
 
 ---
 
+## Video Demo
+
+[![Songbook Demo](https://img.youtube.com/vi/mUi6JP0hMF0/maxresdefault.jpg)](https://www.youtube.com/watch?v=mUi6JP0hMF0)
+
+---
+
 ## Get Songbook
 
 - **Android**: Install from [Google Play](https://play.google.com/store/apps/details?id=igrek.songbook), or build the 100% FOSS APK from source (F-Droid compliant, zero Google Play Services required).

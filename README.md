@@ -61,7 +61,7 @@ Free, open-source song lyrics and chords viewer for guitar, ukulele, mandolin, p
 
 ## Video Demo
 
-[![Songbook Demo](https://img.youtube.com/vi/VMsKZNkbl3A/0.jpg)](https://www.youtube.com/watch?v=VMsKZNkbl3A)
+[![Songbook Demo](https://img.youtube.com/vi/mUi6JP0hMF0/maxresdefault.jpg)](https://www.youtube.com/watch?v=mUi6JP0hMF0)
 
 ## Links
 

@@ -19,7 +19,6 @@ import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/client_info.dart';
 import '../../platform/drive_oauth_helper.dart';
-import 'install_web_app_dialog.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
 import '../cast/cast_service.dart';
@@ -31,6 +30,7 @@ import '../secret/secret_commands_dialog.dart';
 import '../shares/share_screens.dart';
 import 'app_rating_sheet.dart';
 import 'backup_service.dart';
+import 'install_web_app_dialog.dart';
 
 enum _SettingsCategory {
   display(
