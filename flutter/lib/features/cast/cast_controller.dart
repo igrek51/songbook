@@ -7,11 +7,16 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/models/models.dart';
+import '../../core/storage/storage_providers.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
 import '../settings/app_rating_sheet.dart';
 import 'cast_models.dart';
 import 'cast_service.dart';
+
+/// KV key persisting the most recently joined SongCast room code so the lobby
+/// only offers "Restore room #..." when a previous room exists.
+const String kLastCastRoomKvKey = 'songcast_last_room_code';
 
 /// Returns the number of visible slide lines (1, 2, 4, or 8) for Slides cast
 /// modes, or `0` for non-slides scroll modes.
@@ -54,6 +59,19 @@ class CastRoomEvent {
 }
 
 @immutable
+class CastErrorEvent {
+  const CastErrorEvent({
+    required this.id,
+    required this.error,
+    this.contextMessage,
+  });
+
+  final int id;
+  final Object error;
+  final String? contextMessage;
+}
+
+@immutable
 class CastUiState {
   const CastUiState({
     this.status = CastConnectionStatus.disconnected,
@@ -70,6 +88,8 @@ class CastUiState {
     this.scrollMode = CastScrollControl.shareScroll,
     this.reconnectAttempts = 0,
     this.latestEvent,
+    this.latestErrorEvent,
+    this.explicitLeaveSeq = 0,
   });
 
   final CastConnectionStatus status;
@@ -86,6 +106,8 @@ class CastUiState {
   final CastScrollControl scrollMode;
   final int reconnectAttempts;
   final CastRoomEvent? latestEvent;
+  final CastErrorEvent? latestErrorEvent;
+  final int explicitLeaveSeq;
 
   bool get isInRoom => shortId != null && shortId!.isNotEmpty;
   bool get isPresenter =>
@@ -116,6 +138,9 @@ class CastUiState {
     int? reconnectAttempts,
     CastRoomEvent? latestEvent,
     bool clearLatestEvent = false,
+    CastErrorEvent? latestErrorEvent,
+    bool clearLatestErrorEvent = false,
+    int? explicitLeaveSeq,
   }) {
     return CastUiState(
       status: status ?? this.status,
@@ -136,6 +161,10 @@ class CastUiState {
       latestEvent: clearLatestEvent || clearRoom
           ? null
           : (latestEvent ?? this.latestEvent),
+      latestErrorEvent: clearLatestErrorEvent
+          ? null
+          : (latestErrorEvent ?? this.latestErrorEvent),
+      explicitLeaveSeq: explicitLeaveSeq ?? this.explicitLeaveSeq,
     );
   }
 }
@@ -169,6 +198,29 @@ class CastController extends Notifier<CastUiState> {
   int _joinGeneration = 0;
   final List<String> _pendingLocalChatTexts = <String>[];
   int _eventSeq = 0;
+  int _errorSeq = 0;
+
+  static String _shortErrorText(Object error) {
+    if (error is ApiException) {
+      final msg = error.message.trim();
+      if (msg.isNotEmpty) return msg;
+    }
+    return error.toString();
+  }
+
+  CastErrorEvent _nextErrorEvent(Object error, String contextMessage) {
+    return CastErrorEvent(
+      id: ++_errorSeq,
+      error: error,
+      contextMessage: contextMessage,
+    );
+  }
+
+  Future<void> _clearPersistedLastRoomCode() async {
+    try {
+      await ref.read(secureKvStoreProvider).delete(kLastCastRoomKvKey);
+    } catch (_) {}
+  }
 
   @override
   CastUiState build() {
@@ -282,7 +334,11 @@ class CastController extends Notifier<CastUiState> {
       if (_disposed || gen != _joinGeneration) return false;
       state = state.copyWith(
         isBusy: false,
-        error: 'No active previous room found ($e)',
+        error: 'No active previous room found: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(
+          e,
+          'Could not rejoin previous SongCast room',
+        ),
       );
       return false;
     }
@@ -298,7 +354,10 @@ class CastController extends Notifier<CastUiState> {
       await refreshSession();
     } catch (e) {
       if (_disposed) return;
-      state = state.copyWith(error: 'Could not promote member: $e');
+      state = state.copyWith(
+        error: 'Could not promote member: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'Could not promote member'),
+      );
     }
   }
 
@@ -348,7 +407,11 @@ class CastController extends Notifier<CastUiState> {
       return true;
     } catch (e) {
       if (_disposed || gen != _joinGeneration) return false;
-      state = state.copyWith(isBusy: false, error: 'Could not start room: $e');
+      state = state.copyWith(
+        isBusy: false,
+        error: 'Could not start room: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'Could not start SongCast room'),
+      );
       return false;
     }
   }
@@ -404,7 +467,11 @@ class CastController extends Notifier<CastUiState> {
       return true;
     } catch (e) {
       if (_disposed || gen != _joinGeneration) return false;
-      state = state.copyWith(isBusy: false, error: 'Could not join room: $e');
+      state = state.copyWith(
+        isBusy: false,
+        error: 'Could not join room: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'Could not join SongCast room'),
+      );
       return false;
     }
   }
@@ -418,8 +485,11 @@ class CastController extends Notifier<CastUiState> {
       clearRoom: true,
       clearSession: true,
       clearError: true,
+      clearLatestErrorEvent: true,
       reconnectAttempts: 0,
+      explicitLeaveSeq: state.explicitLeaveSeq + 1,
     );
+    await _clearPersistedLastRoomCode();
     if (room != null && room.isNotEmpty) {
       try {
         await ref.read(castServiceProvider).dropFromSession(room);
@@ -457,19 +527,30 @@ class CastController extends Notifier<CastUiState> {
       if (e.statusCode == 404) {
         _refreshQueued = false;
         _teardownTransport();
+        unawaited(_clearPersistedLastRoomCode());
         state = state.copyWith(
           status: CastConnectionStatus.disconnected,
           clearRoom: true,
           clearSession: true,
           reconnectAttempts: 0,
           error: 'This SongCast room has ended or expired.',
+          latestErrorEvent: _nextErrorEvent(
+            e,
+            'This SongCast room has ended or expired',
+          ),
         );
       } else {
-        state = state.copyWith(error: 'Sync warning: $e');
+        state = state.copyWith(
+          error: 'Sync warning: ${_shortErrorText(e)}',
+          latestErrorEvent: _nextErrorEvent(e, 'SongCast sync warning'),
+        );
       }
     } catch (e) {
       if (_disposed || state.shortId != shortId) return;
-      state = state.copyWith(error: 'Sync warning: $e');
+      state = state.copyWith(
+        error: 'Sync warning: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'SongCast sync warning'),
+      );
     } finally {
       _refreshInFlight = false;
       final shouldRetry = _refreshQueued;
@@ -572,7 +653,10 @@ class CastController extends Notifier<CastUiState> {
       await refreshSession();
     } catch (e) {
       if (_disposed || state.shortId != shortId) return;
-      state = state.copyWith(error: 'Failed to cast song: $e');
+      state = state.copyWith(
+        error: 'Failed to cast song: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'Failed to cast song'),
+      );
     }
   }
 
@@ -585,7 +669,10 @@ class CastController extends Notifier<CastUiState> {
       await refreshSession();
     } catch (e) {
       if (_disposed || state.shortId != shortId) return;
-      state = state.copyWith(error: 'Failed to clear song: $e');
+      state = state.copyWith(
+        error: 'Failed to clear song: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'Failed to clear song'),
+      );
     }
   }
 
@@ -728,7 +815,8 @@ class CastController extends Notifier<CastUiState> {
     } catch (e) {
       state = state.copyWith(
         isBusy: false,
-        error: 'Could not attach playlist: $e',
+        error: 'Could not attach playlist: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'Could not attach playlist'),
       );
     }
   }
@@ -741,7 +829,10 @@ class CastController extends Notifier<CastUiState> {
           .selectPlaylistItem(state.shortId!, index: index);
       await refreshSession();
     } catch (e) {
-      state = state.copyWith(error: 'Could not switch track: $e');
+      state = state.copyWith(
+        error: 'Could not switch track: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'Could not switch track'),
+      );
     }
   }
 
@@ -751,7 +842,10 @@ class CastController extends Notifier<CastUiState> {
       await ref.read(castServiceProvider).nextPlaylistSong(state.shortId!);
       await refreshSession();
     } catch (e) {
-      state = state.copyWith(error: 'Could not advance track: $e');
+      state = state.copyWith(
+        error: 'Could not advance track: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'Could not advance track'),
+      );
     }
   }
 
@@ -761,7 +855,13 @@ class CastController extends Notifier<CastUiState> {
       await ref.read(castServiceProvider).previousPlaylistSong(state.shortId!);
       await refreshSession();
     } catch (e) {
-      state = state.copyWith(error: 'Could not go to previous track: $e');
+      state = state.copyWith(
+        error: 'Could not go to previous track: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(
+          e,
+          'Could not go to previous track',
+        ),
+      );
     }
   }
 
@@ -771,7 +871,10 @@ class CastController extends Notifier<CastUiState> {
       await ref.read(castServiceProvider).clearPlaylist(state.shortId!);
       await refreshSession();
     } catch (e) {
-      state = state.copyWith(error: 'Could not clear playlist: $e');
+      state = state.copyWith(
+        error: 'Could not clear playlist: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'Could not clear playlist'),
+      );
     }
   }
 
@@ -884,7 +987,10 @@ class CastController extends Notifier<CastUiState> {
     } catch (e) {
       if (_disposed || state.shortId != shortId) return;
       _pendingLocalChatTexts.remove(clean);
-      state = state.copyWith(error: 'Could not send message: $e');
+      state = state.copyWith(
+        error: 'Could not send message: ${_shortErrorText(e)}',
+        latestErrorEvent: _nextErrorEvent(e, 'Could not send chat message'),
+      );
     }
   }
 

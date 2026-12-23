@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,7 +20,6 @@ import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/cast/cast_controller.dart';
 import 'package:songbook/features/cast/cast_preview_bar.dart';
-import 'package:songbook/features/cast/cast_screen.dart';
 import 'package:songbook/features/cast/cast_service.dart';
 import 'package:songbook/features/catalog/catalog_search_engine.dart';
 import 'package:songbook/features/catalog/library_controller.dart';
@@ -592,30 +591,204 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Chat msg 1', findRichText: true), findsOneWidget);
 
-    // Leave room -> lobby now offers "Restore room #809102" as the first card
-    // with a filled primary button above "Start a SongCast room".
+    // Explicit Leave clears the saved previous room code and does NOT offer
+    // "Restore room #809102".
     await tester.tap(find.text('Leave'));
     await tester.pumpAndSettle();
-    final restoreCard = find.byKey(
-      const ValueKey<String>('cast_restore_room_card'),
-    );
-    final startCard = find.byKey(
-      const ValueKey<String>('cast_start_room_card'),
-    );
-    expect(restoreCard, findsOneWidget);
-    expect(find.text('Restore room #809102'), findsOneWidget);
     expect(
-      find.descendant(
-        of: restoreCard,
-        matching: find.byKey(const ValueKey<String>('cast_restore_room_btn')),
-      ),
+      find.byKey(const ValueKey<String>('cast_restore_room_card')),
+      findsNothing,
+    );
+    expect(find.text('Restore room #809102'), findsNothing);
+    expect(await kv.read(kLastCastRoomKvKey), isNull);
+    expect(
+      find.byKey(const ValueKey<String>('cast_start_room_card')),
       findsOneWidget,
     );
-    expect(
-      tester.getTopLeft(restoreCard).dy,
-      lessThan(tester.getTopLeft(startCard).dy),
-    );
   });
+
+  testWidgets(
+    'Failed SongCast restore shows Communication breakdown snackbar with DETAILS dialog and clipboard copy',
+    (tester) async {
+      String? copiedText;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            final args = call.arguments as Map<dynamic, dynamic>?;
+            copiedText = args?['text']?.toString();
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      // Simulate a previous room that was NOT explicitly left (e.g. app restart).
+      final kv = InMemorySecureKvStore();
+      await kv.write(kLastCastRoomKvKey, '556677');
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast/rejoin') {
+          return (404, {'error': 'No active previous session'});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(kv),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('cast_restore_room_card')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('cast_restore_room_btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Communication breakdown: No active previous session (HTTP 404)'),
+        findsOneWidget,
+      );
+      expect(find.text('DETAILS'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('cast_restore_room_card')),
+        findsNothing,
+      );
+      expect(await kv.read(kLastCastRoomKvKey), isNull);
+
+      await tester.tap(find.text('DETAILS'));
+      await tester.pumpAndSettle();
+
+      final detailsTextWidget = tester.widget<SelectableText>(
+        find.byKey(const ValueKey<String>('error_details_text')),
+      );
+      expect(detailsTextWidget.data, contains('ApiException'));
+      expect(detailsTextWidget.data, contains('Status: 404'));
+      expect(
+        detailsTextWidget.data,
+        contains('Context: Could not rejoin previous SongCast room'),
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('error_details_copy_btn')),
+      );
+      await tester.pump();
+      expect(copiedText, equals(detailsTextWidget.data));
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('error_details_close_btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Error details'), findsNothing);
+    },
+  );
+
+  test(
+    'CastController.leaveRoom clears persisted last room key and bumps explicitLeaveSeq',
+    () async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final kv = InMemorySecureKvStore();
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast/778899/join') {
+          return (200, {
+            'short_id': '778899',
+            'public_member_id': 'm-1',
+            'member_name': 'Tester',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/778899') {
+          return (200, {
+            'short_id': '778899',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000010,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'm-1', 'name': 'Tester', 'type': 'member'},
+            ],
+            'song': null,
+            'playlist': null,
+            'scroll': null,
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/778899/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          secureKvStoreProvider.overrideWithValue(kv),
+          castServiceProvider.overrideWithValue(castService),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await kv.write(kLastCastRoomKvKey, '778899');
+      final ctrl = container.read(castControllerProvider.notifier);
+      expect(await ctrl.joinRoom('778899'), isTrue);
+      final beforeSeq = container.read(castControllerProvider).explicitLeaveSeq;
+
+      await ctrl.leaveRoom();
+      expect(await kv.read(kLastCastRoomKvKey), isNull);
+      expect(
+        container.read(castControllerProvider).explicitLeaveSeq,
+        beforeSeq + 1,
+      );
+      expect(container.read(castControllerProvider).isInRoom, isFalse);
+    },
+  );
 
   testWidgets('CastDockedPanel links header to hub, hides unused track buttons, labels Sync, and prevents duplicate spectator saves', (
     tester,

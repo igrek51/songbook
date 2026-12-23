@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/error_feedback.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
 import '../account/account_models.dart';
@@ -251,8 +252,13 @@ class _AuthenticatedAdminViewState
       await _loadSongRequests();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
+      showCommunicationErrorSnackBar(
+        context,
+        e,
+        contextMessage: AppStrings.of(context).t(
+          'Could not update song request status',
+          'Nie udało się zaktualizować statusu prośby',
+        ),
       );
     }
   }
@@ -383,14 +389,12 @@ class _AuthenticatedAdminViewState
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t(
-                'Failed to create artist: $e',
-                'Nie udało się utworzyć artysty: $e',
-              ),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Failed to create artist',
+            'Nie udało się utworzyć artysty',
           ),
         );
       }
@@ -1057,11 +1061,12 @@ class _AdminFeedbackThreadScreenState
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t('Reply failed: $e', 'Nie udało się wysłać odpowiedzi: $e'),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Reply failed',
+            'Nie udało się wysłać odpowiedzi',
           ),
         );
       }
@@ -1078,11 +1083,12 @@ class _AdminFeedbackThreadScreenState
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t('Close failed: $e', 'Nie udało się zamknąć wątku: $e'),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Close failed',
+            'Nie udało się zamknąć wątku',
           ),
         );
       }

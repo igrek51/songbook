@@ -17,9 +17,7 @@ import 'cast_models.dart';
 import 'cast_preview_bar.dart';
 import 'cast_service.dart';
 
-/// KV key persisting the most recently joined SongCast room code so the lobby
-/// only offers "Restore room #..." when a previous room exists.
-const String kLastCastRoomKvKey = 'songcast_last_room_code';
+export 'cast_controller.dart' show kLastCastRoomKvKey;
 
 /// SongCast v2 Hub Screen:
 /// - Disconnected: Prominent cards ("Restore room" when available,
@@ -236,7 +234,9 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
       if (!next.isInRoom) {
         _lastAutoOpenedSongKey = null;
         _lastRenderedChatCount = 0;
-        if (prev?.isInRoom == true && next.error != null) {
+        if (prev?.isInRoom == true &&
+            (next.error != null ||
+                next.explicitLeaveSeq != prev?.explicitLeaveSeq)) {
           unawaited(_clearLastRoomCode());
           if (mounted && _previousRoomCode != null) {
             setState(() => _previousRoomCode = null);

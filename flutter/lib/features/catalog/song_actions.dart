@@ -11,6 +11,7 @@ import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
 import '../admin/admin_screen.dart';
 import '../admin/admin_service.dart';
+import '../shares/sb1_share_codec.dart';
 import '../shares/share_screens.dart';
 import 'catalog_screens.dart';
 import 'catalog_search_engine.dart';
@@ -960,7 +961,7 @@ Future<void> showSongDetailsDialog(
         '${two(local.hour)}:${two(local.minute)}';
   }
 
-  final rows = <(String, String)>[
+  final rows = <(String, String, bool)>[
     (
       s.t('Source', 'Źródło'),
       isEphemeral
@@ -968,14 +969,16 @@ Future<void> showSongDetailsDialog(
           : (item.isCustom
                 ? s.t('My Songs (Custom)', 'Moje piosenki (własna)')
                 : s.t('Official Catalog', 'Oficjalny katalog')),
+      false,
     ),
     if (lastUpdatedAt != null)
       (
         s.t('Last updated', 'Ostatnia aktualizacja'),
         formatDateTime(lastUpdatedAt),
+        true,
       ),
     if (song?.rank != null)
-      (s.t('Rank', 'Ranking'), song!.rank!.toStringAsFixed(2)),
+      (s.t('Rank', 'Ranking'), song!.rank!.toStringAsFixed(2), false),
     if (song != null && song.versions.length > 1)
       (
         s.t('Versions', 'Wersje'),
@@ -983,33 +986,40 @@ Future<void> showSongDetailsDialog(
           '${song.versions.length} arrangements',
           _formatPolishVersions(song.versions.length),
         ),
+        false,
       ),
     if (item.languages.isNotEmpty)
-      (s.t('Languages', 'Języki'), item.languages.join(', ').toUpperCase()),
+      (
+        s.t('Languages', 'Języki'),
+        item.languages.join(', ').toUpperCase(),
+        false,
+      ),
     if (detectedKey != null && detectedKey.trim().isNotEmpty)
       (
         isOfficialKey
             ? s.t('Key', 'Tonacja')
             : s.t('Detected key', 'Wykryta tonacja'),
         detectedKey.trim(),
+        false,
       ),
     if (officialCapo != null && officialCapo > 0)
       (
         s.t('Capo (song)', 'Kapodaster (piosenka)'),
         s.t('Fret $officialCapo', 'Próg $officialCapo'),
+        false,
       ),
     if (ver?.tempoBpm != null)
-      (s.t('Tempo', 'Tempo'), '${ver!.tempoBpm} BPM'),
+      (s.t('Tempo', 'Tempo'), '${ver!.tempoBpm} BPM', false),
     if (custom?.tempoBpm != null)
-      (s.t('Tempo', 'Tempo'), '${custom!.tempoBpm} BPM'),
+      (s.t('Tempo', 'Tempo'), '${custom!.tempoBpm} BPM', false),
     if (ver?.metre != null && ver!.metre!.isNotEmpty)
-      (s.t('Metre', 'Metrum'), ver.metre!),
+      (s.t('Metre', 'Metrum'), ver.metre!, false),
     if (custom?.metre != null && custom!.metre!.isNotEmpty)
-      (s.t('Metre', 'Metrum'), custom.metre!),
+      (s.t('Metre', 'Metrum'), custom.metre!, false),
     if (ver?.strummingPattern != null && ver!.strummingPattern!.isNotEmpty)
-      (s.t('Strumming', 'Bicie'), ver.strummingPattern!),
+      (s.t('Strumming', 'Bicie'), ver.strummingPattern!, false),
     if (custom?.strummingPattern != null && custom!.strummingPattern!.isNotEmpty)
-      (s.t('Strumming', 'Bicie'), custom.strummingPattern!),
+      (s.t('Strumming', 'Bicie'), custom.strummingPattern!, false),
     if (userPreferences != null && !userPreferences.isDefault) ...[
       if (userPreferences.transposition != 0)
         (
@@ -1017,6 +1027,7 @@ Future<void> showSongDetailsDialog(
           userPreferences.transposition > 0
               ? '+${userPreferences.transposition}'
               : '${userPreferences.transposition}',
+          false,
         ),
       if (userPreferences.capo != null)
         (
@@ -1027,28 +1038,48 @@ Future<void> showSongDetailsDialog(
                   'Próg ${userPreferences.capo}',
                 )
               : s.t('Off', 'Brak'),
+          false,
         ),
       if (userPreferences.autoscrollSpeed != null)
         (
           s.t('Autoscroll speed', 'Prędkość przewijania'),
           '${userPreferences.autoscrollSpeed!.toStringAsFixed(2)} /s',
+          false,
         ),
     ],
     if (song?.author != null && song!.author!.isNotEmpty)
-      (s.t('Author', 'Autor'), song.author!),
+      (s.t('Author', 'Autor'), song.author!, false),
     if (custom?.author != null && custom!.author!.isNotEmpty)
-      (s.t('Author', 'Autor'), custom.author!),
+      (s.t('Author', 'Autor'), custom.author!, false),
     if (song?.comment != null && song!.comment!.isNotEmpty)
-      (s.t('Comment', 'Komentarz'), song.comment!),
+      (s.t('Comment', 'Komentarz'), song.comment!, false),
     if (custom?.comment != null && custom!.comment!.isNotEmpty)
-      (s.t('Comment', 'Komentarz'), custom.comment!),
-    if (item.tags.isNotEmpty) (s.t('Tags', 'Tagi'), item.tags.join(', ')),
+      (s.t('Comment', 'Komentarz'), custom.comment!, false),
+    if (item.tags.isNotEmpty)
+      (s.t('Tags', 'Tagi'), item.tags.join(', '), false),
     if (item.hasTabs)
       (
         s.t('Tabs', 'Tabulatury'),
         s.t('Includes guitar tabs', 'Zawiera tabulatury gitarowe'),
+        false,
       ),
   ];
+
+  final songHash = custom != null
+      ? Sb1ShareCodec.hashCustomSong(custom)
+      : Sb1ShareCodec.hashCustomSongFields(
+          title: item.title,
+          artist: artistNames.isEmpty ? null : artistNames.join(', '),
+          content: ver?.content ?? '',
+          chordsNotation: ver?.chordsNotation,
+          language:
+              ver?.language ??
+              (item.languages.isEmpty ? null : item.languages.first),
+          metadata: <String, Object?>{
+            if (song != null) ...song.metadata,
+            if (ver != null) ...ver.metadata,
+          },
+        );
 
   await showDialog<void>(
     context: context,
@@ -1136,7 +1167,7 @@ Future<void> showSongDetailsDialog(
               children: [
                 buildRow(
                   s.t('Title', 'Tytuł'),
-                  Text(item.title),
+                  SelectableText(item.title),
                   trailing: buildCopyButton(
                     key: const ValueKey<String>('song_info_copy_title_btn'),
                     tooltip: s.t('Copy title', 'Kopiuj tytuł'),
@@ -1149,55 +1180,59 @@ Future<void> showSongDetailsDialog(
                     artistNames.length == 1
                         ? s.t('Artist', 'Artysta')
                         : s.t('Artists', 'Artyści'),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        for (var i = 0; i < artistNames.length; i++)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(4),
-                                  onTap: () {
-                                    final artist = artistNames[i];
-                                    ref
-                                        .read(selectedArtistProvider.notifier)
-                                        .select(artist);
-                                    unawaited(
+                    SelectionArea(
+                      child: Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (var i = 0; i < artistNames.length; i++)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(4),
+                                    onTap: () {
+                                      final artist = artistNames[i];
                                       ref
-                                          .read(
-                                            libraryControllerProvider.notifier,
-                                          )
-                                          .recordArtistOpen(artist),
-                                    );
-                                    Navigator.of(dialogContext).pop();
-                                    if (context.mounted &&
-                                        GoRouterState.of(context).uri.path !=
-                                            AppRoutes.artists) {
+                                          .read(selectedArtistProvider.notifier)
+                                          .select(artist);
                                       unawaited(
-                                        context.push(AppRoutes.artists),
+                                        ref
+                                            .read(
+                                              libraryControllerProvider
+                                                  .notifier,
+                                            )
+                                            .recordArtistOpen(artist),
                                       );
-                                    }
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 1,
-                                      horizontal: 2,
-                                    ),
-                                    child: Text(
-                                      artistNames[i],
-                                      style: linkStyle,
+                                      Navigator.of(dialogContext).pop();
+                                      if (context.mounted &&
+                                          GoRouterState.of(context).uri.path !=
+                                              AppRoutes.artists) {
+                                        unawaited(
+                                          context.push(AppRoutes.artists),
+                                        );
+                                      }
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 1,
+                                        horizontal: 2,
+                                      ),
+                                      child: Text(
+                                        artistNames[i],
+                                        style: linkStyle,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              if (i < artistNames.length - 1) const Text(','),
-                            ],
-                          ),
-                      ],
+                                if (i < artistNames.length - 1)
+                                  const Text(','),
+                              ],
+                            ),
+                        ],
+                      ),
                     ),
                     trailing: buildCopyButton(
                       key: const ValueKey<String>('song_info_copy_artists_btn'),
@@ -1209,6 +1244,11 @@ Future<void> showSongDetailsDialog(
                           ? s.t('Artist copied', 'Skopiowano artystę')
                           : s.t('Artists copied', 'Skopiowano artystów'),
                     ),
+                  ),
+                for (final (label, value, selectable) in rows)
+                  buildRow(
+                    label,
+                    selectable ? SelectableText(value) : Text(value),
                   ),
                 if (songId.isNotEmpty)
                   buildRow(
@@ -1226,7 +1266,21 @@ Future<void> showSongDetailsDialog(
                       feedback: s.t('Song ID copied', 'Skopiowano ID piosenki'),
                     ),
                   ),
-                for (final (label, value) in rows) buildRow(label, Text(value)),
+                buildRow(
+                  s.t('Hash', 'Hash'),
+                  SelectableText(
+                    songHash,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFamily: 'RobotoMono',
+                    ),
+                  ),
+                  trailing: buildCopyButton(
+                    key: const ValueKey<String>('song_info_copy_hash_btn'),
+                    tooltip: s.t('Copy hash', 'Kopiuj hash'),
+                    value: songHash,
+                    feedback: s.t('Song hash copied', 'Skopiowano hash piosenki'),
+                  ),
+                ),
               ],
             ),
             actions: [

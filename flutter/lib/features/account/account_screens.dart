@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/error_feedback.dart';
 import '../../app/router.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/chords/chords.dart';
@@ -1630,12 +1631,12 @@ class _FeedbackThreadDetailScreenState
       await _loadThread(animateToBottom: true);
     } catch (e) {
       if (mounted) {
-        final msg = _formatAccountError(s, e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t('Reply failed: $msg', 'Nie udało się wysłać odpowiedzi: $msg'),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Reply failed',
+            'Nie udało się wysłać odpowiedzi',
           ),
         );
       }
@@ -1681,12 +1682,12 @@ class _FeedbackThreadDetailScreenState
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        final msg = _formatAccountError(s, e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t('Delete failed: $msg', 'Nie udało się usunąć: $msg'),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Delete failed',
+            'Nie udało się usunąć wątku',
           ),
         );
       }

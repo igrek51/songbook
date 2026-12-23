@@ -217,6 +217,18 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(copiedText, kSongbookWebAppUrl);
+
+        // Close dialog and verify version tile text & clipboard copy.
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        final versionTile = find.byKey(
+          const ValueKey<String>('settings_about_version_tile'),
+        );
+        await tester.scrollUntilVisible(versionTile, 200);
+        expect(find.text('Songbook version $kAppVersion'), findsOneWidget);
+        await tester.tap(versionTile);
+        await tester.pumpAndSettle();
+        expect(copiedText, kAppVersion);
       },
     );
   });

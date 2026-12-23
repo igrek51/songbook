@@ -772,8 +772,29 @@ void main() {
         find.byKey(const ValueKey<String>('song_info_copy_id_btn')),
         findsOneWidget,
       );
+      expect(find.text('Hash'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('song_info_copy_hash_btn')),
+        findsOneWidget,
+      );
       expect(find.text('Last updated'), findsOneWidget);
       expect(find.textContaining('2026-12-18'), findsOneWidget);
+
+      // Verify Title, Last updated, ID, and Hash are SelectableText and Artists are in a SelectionArea.
+      expect(
+        find.widgetWithText(SelectableText, 'Multi Artist Song'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(SelectableText, 'uuid-multi'), findsOneWidget);
+      expect(find.byType(SelectableText), findsNWidgets(4));
+      expect(find.byType(SelectionArea), findsOneWidget);
+
+      // Verify ID and Hash are positioned after Last updated (at the end of the dialog).
+      final lastUpdatedY = tester.getTopLeft(find.text('Last updated')).dy;
+      final idY = tester.getTopLeft(find.text('ID')).dy;
+      final hashY = tester.getTopLeft(find.text('Hash')).dy;
+      expect(idY, greaterThan(lastUpdatedY));
+      expect(hashY, greaterThan(idY));
 
       final dialog = find.byType(AlertDialog);
       final pinkFloydLink = find.descendant(

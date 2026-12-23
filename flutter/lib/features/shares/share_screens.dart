@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../app/app_shell.dart';
+import '../../app/error_feedback.dart';
 import '../../app/router.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/models/models.dart';
@@ -215,14 +216,12 @@ class _ManageSharedResourcesSheetState
     } catch (e) {
       if (!mounted) return;
       setState(() => _revokingIds.remove(item.fileId));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.t(
-              'Could not revoke share: $e',
-              'Nie udało się cofnąć udostępnienia: $e',
-            ),
-          ),
+      showCommunicationErrorSnackBar(
+        context,
+        e,
+        contextMessage: s.t(
+          'Could not revoke share',
+          'Nie udało się cofnąć udostępnienia',
         ),
       );
     }

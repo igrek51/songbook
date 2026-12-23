@@ -13,6 +13,7 @@ import '../l10n/app_strings.dart';
 import '../platform/drive_oauth_helper.dart';
 import '../platform/platform_bridge.dart';
 import '../platform/window_setup.dart';
+import 'error_feedback.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -203,6 +204,24 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
       );
   }
 
+  void _showCastErrorSnackBar(CastErrorEvent event) {
+    if (!mounted) return;
+    final messenger = _scaffoldMessengerKey.currentState;
+    final navigator = ref
+        .read(appRouterProvider)
+        .routerDelegate
+        .navigatorKey
+        .currentState;
+    if (messenger == null || navigator == null) return;
+    showCommunicationErrorSnackBarWithKeys(
+      messenger: messenger,
+      navigator: navigator,
+      strings: _currentStrings(),
+      error: event.error,
+      contextMessage: event.contextMessage,
+    );
+  }
+
   Future<void> _completeDriveOAuthCallback(Uri uri) async {
     final driveClient = ref.read(driveBackupClientProvider);
     final bool ok;
@@ -304,6 +323,13 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
       (prev, next) {
         if (next == null || next.id == prev?.id) return;
         _showCastRoomEventSnackBar(next);
+      },
+    );
+    ref.listen<CastErrorEvent?>(
+      castControllerProvider.select((s) => s.latestErrorEvent),
+      (prev, next) {
+        if (next == null || next.id == prev?.id) return;
+        _showCastErrorSnackBar(next);
       },
     );
     final router = ref.watch(appRouterProvider);

@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/error_feedback.dart';
 import '../../app/keyboard_shortcuts_dialog.dart';
 import '../../app/router.dart';
 import '../../app/theme.dart';
@@ -1964,15 +1964,12 @@ class _BackupAccountSettingsBodyState
           ),
         );
       } else {
-        final msg = _formatSettingsError(s, e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t(
-                'Saved locally; could not sync nickname: $msg',
-                'Zapisano lokalnie; nie udało się zsynchronizować nicku: $msg',
-              ),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Saved locally; could not sync nickname',
+            'Zapisano lokalnie; nie udało się zsynchronizować nicku',
           ),
         );
       }
@@ -2419,14 +2416,12 @@ class _BackupAccountSettingsBodyState
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.t(
-              'Failed to import legacy Drive backup: ${_formatSettingsError(s, e)}',
-              'Nie udało się zaimportować starej kopii z Dysku: ${_formatSettingsError(s, e)}',
-            ),
-          ),
+      showCommunicationErrorSnackBar(
+        context,
+        e,
+        contextMessage: s.t(
+          'Failed to import legacy Drive backup',
+          'Nie udało się zaimportować starej kopii z Dysku',
         ),
       );
     }
@@ -2511,15 +2506,12 @@ class _BackupAccountSettingsBodyState
       );
     } catch (e) {
       if (mounted) {
-        final msg = _formatSettingsError(s, e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t(
-                'Google Drive sync failed: $msg',
-                'Synchronizacja z Dyskiem Google nie powiodła się: $msg',
-              ),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Google Drive sync failed',
+            'Synchronizacja z Dyskiem Google nie powiodła się',
           ),
         );
       }
@@ -2577,15 +2569,12 @@ class _BackupAccountSettingsBodyState
       }
     } catch (e) {
       if (mounted) {
-        final msg = _formatSettingsError(s, e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t(
-                'Drive restore failed: $msg',
-                'Przywracanie z Dysku nie powiodło się: $msg',
-              ),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Drive restore failed',
+            'Przywracanie z Dysku nie powiodło się',
           ),
         );
       }
@@ -2620,15 +2609,12 @@ class _BackupAccountSettingsBodyState
       }
     } catch (e) {
       if (mounted) {
-        final msg = _formatSettingsError(s, e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t(
-                'Could not open Songbook/ folder: $msg',
-                'Nie udało się otworzyć folderu Songbook/: $msg',
-              ),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Could not open Songbook/ folder',
+            'Nie udało się otworzyć folderu Songbook/',
           ),
         );
       }
@@ -2719,12 +2705,12 @@ class _BackupAccountSettingsBodyState
       }
     } catch (e) {
       if (mounted) {
-        final msg = _formatSettingsError(s, e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t('Delete failed: $msg', 'Usuwanie nie powiodło się: $msg'),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Delete account failed',
+            'Usuwanie konta nie powiodło się',
           ),
         );
       }
@@ -2804,19 +2790,16 @@ class _BackupAccountSettingsBodyState
       }
     } catch (e) {
       if (mounted) {
-        final msg = _formatSettingsError(s, e);
         setState(() {
           _busy = false;
           _awaitingExternalSignIn = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t(
-                'Google Drive sign-in failed: $msg',
-                'Logowanie na Dysk Google nie powiodło się: $msg',
-              ),
-            ),
+        showCommunicationErrorSnackBar(
+          context,
+          e,
+          contextMessage: s.t(
+            'Google Drive sign-in failed',
+            'Logowanie na Dysk Google nie powiodło się',
           ),
         );
       }
@@ -2873,16 +2856,13 @@ class _BackupAccountSettingsBodyState
       }
     } catch (e) {
       if (!mounted) return;
-      final msg = _formatSettingsError(s, e);
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            s.t(
-              'Google Drive sign-in failed: $msg',
-              'Logowanie na Dysk Google nie powiodło się: $msg',
-            ),
-          ),
+      showCommunicationErrorSnackBar(
+        context,
+        e,
+        contextMessage: s.t(
+          'Google Drive sign-in failed',
+          'Logowanie na Dysk Google nie powiodło się',
         ),
       );
     }
@@ -3583,14 +3563,35 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
         ),
         const Divider(),
         ListTile(
+          key: const ValueKey<String>('settings_about_version_tile'),
           leading: const Icon(Icons.info_outline),
-          title: const Text('Songbook $kAppVersion'),
+          title: Text(
+            s.t(
+              'Songbook version $kAppVersion',
+              'Songbook wersja $kAppVersion',
+            ),
+          ),
           subtitle: Text(
             s.t(
               'Catalog v${library.syncState.catalogVersion} · rev ${library.syncState.lastRevision} · ${library.publicSongs.length} song${library.publicSongs.length == 1 ? '' : 's'}',
               'Katalog v${library.syncState.catalogVersion} · rew. ${library.syncState.lastRevision} · ${_formatPolishSongsCount(library.publicSongs.length)}',
             ),
           ),
+          onTap: () {
+            unawaited(Clipboard.setData(const ClipboardData(text: kAppVersion)));
+            ScaffoldMessenger.maybeOf(context)
+              ?..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    s.t(
+                      'Copied version $kAppVersion',
+                      'Skopiowano wersję $kAppVersion',
+                    ),
+                  ),
+                ),
+              );
+          },
         ),
         wrap(
           'author_info',
@@ -3928,71 +3929,11 @@ String formatSafFolderUri(String rawUri) {
 }
 
 String _formatSettingsError(AppStrings s, Object error) {
-  if (error is DioException) {
-    switch (error.type) {
-      case DioExceptionType.connectionTimeout:
-      case DioExceptionType.sendTimeout:
-      case DioExceptionType.receiveTimeout:
-      case DioExceptionType.transformTimeout:
-        return s.t(
-          'Connection timed out. Please try again.',
-          'Przekroczono czas połączenia. Spróbuj ponownie.',
-        );
-      case DioExceptionType.connectionError:
-        return s.t(
-          'Unable to reach server. Check your internet connection.',
-          'Brak połączenia z serwerem. Sprawdź połączenie z internetem.',
-        );
-      case DioExceptionType.cancel:
-        return s.t('Request was cancelled.', 'Żądanie zostało anulowane.');
-      case DioExceptionType.badResponse:
-        final status = error.response?.statusCode;
-        final data = error.response?.data;
-        if (data is Map) {
-          final detail = data['detail'] ?? data['message'] ?? data['error'];
-          if (detail is String && detail.trim().isNotEmpty) {
-            return detail.trim();
-          }
-        }
-        if (status == 401 || status == 403) {
-          return s.t(
-            'Authorization expired. Please sign in again.',
-            'Sesja wygasła. Zaloguj się ponownie.',
-          );
-        }
-        if (status != null) {
-          return s.t(
-            'Server returned an error (HTTP $status).',
-            'Serwer zwrócił błąd (HTTP $status).',
-          );
-        }
-      case DioExceptionType.badCertificate:
-      case DioExceptionType.unknown:
-        return s.t(
-          'Network error occurred. Please try again.',
-          'Wystąpił błąd sieci. Spróbuj ponownie.',
-        );
-    }
-  }
   if (error is FormatException) {
     return s.t(
       'Invalid or corrupted backup file format.',
       'Nieprawidłowy lub uszkodzony format pliku kopii.',
     );
   }
-  final raw = error.toString().trim();
-  for (final prefix in const [
-    'Exception: ',
-    'StateError: ',
-    'Bad state: ',
-    'FormatException: ',
-  ]) {
-    if (raw.startsWith(prefix)) {
-      final clean = raw.substring(prefix.length).trim();
-      if (clean.isNotEmpty) return clean;
-    }
-  }
-  return raw.isEmpty
-      ? s.t('Unexpected error occurred.', 'Wystąpił nieoczekiwany błąd.')
-      : raw;
+  return formatErrorSummary(s, error);
 }
