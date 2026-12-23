@@ -148,4 +148,59 @@ void main() {
       ctrl.dispose();
     });
   });
+
+  test('overscrolling up starts/extends wait timer, positions eye focus between top and middle, and caps at maxWaitSeconds', () {
+    fakeAsync((async) {
+      final viewport = _FakeViewport(
+        viewportHeightPx: 200, // 10 lines visible -> half screen = 5 lines
+        lineHeightPx: 20,
+        totalLines: 40,
+      );
+      final ctrl = AutoscrollController(
+        viewport: viewport,
+        initialSpeed: 0.5, // half screen (5 lines) / 0.5 = 10s max wait
+        clock: () => async.getClock(DateTime.utc(2026, 1, 1)).now(),
+      );
+
+      expect(ctrl.maxWaitSeconds, 10);
+
+      // Start waiting at top -> eyeFocusLines = 0, remaining = 10s.
+      ctrl.start();
+      expect(ctrl.phase, AutoscrollPhase.waiting);
+      expect(ctrl.snapshot.remainingWaitSeconds, 10);
+
+      // Advance 6 seconds -> eyeFocusLines = 3.0, remaining = 4s.
+      async.elapse(const Duration(seconds: 6));
+      expect(ctrl.eyeFocusLines, closeTo(3.0, 0.25));
+      expect(ctrl.snapshot.remainingWaitSeconds, 4);
+
+      // Overscroll up by 5 lines -> moves eyeFocusLines back by 2.0 (to ~1.0).
+      ctrl.onManualScroll(-5.0);
+      expect(ctrl.phase, AutoscrollPhase.waiting);
+      expect(ctrl.eyeFocusLines, closeTo(1.0, 0.25));
+      expect(ctrl.snapshot.remainingWaitSeconds, 8);
+
+      // Huge overscroll up clamps eyeFocusLines at 0.0 and timer at max (10s).
+      ctrl.onManualScroll(-100.0);
+      expect(ctrl.eyeFocusLines, 0.0);
+      expect(ctrl.snapshot.remainingWaitSeconds, 10);
+
+      // Transition to scrolling at top, then overscroll up to re-enter waiting
+      // with eye focus between top (0.0) and middle (5.0).
+      ctrl.skipInitialPause();
+      expect(ctrl.phase, AutoscrollPhase.scrolling);
+      viewport.scrollPx = 0.0;
+      ctrl.onManualScroll(-5.0);
+      expect(ctrl.phase, AutoscrollPhase.waiting);
+      expect(ctrl.eyeFocusLines, closeTo(3.0, 0.25));
+      expect(ctrl.snapshot.remainingWaitSeconds, 4);
+
+      // Pulling up past max caps at initial max timer again.
+      ctrl.onManualScroll(-50.0);
+      expect(ctrl.eyeFocusLines, 0.0);
+      expect(ctrl.snapshot.remainingWaitSeconds, ctrl.maxWaitSeconds);
+
+      ctrl.dispose();
+    });
+  });
 }

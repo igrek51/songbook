@@ -212,9 +212,7 @@ enum PreviewTopBarAction {
     PreviewTopBarAction.chordDiagrams,
     PreviewTopBarAction.managePlaylists,
     PreviewTopBarAction.cast,
-    PreviewTopBarAction.fullscreen,
     PreviewTopBarAction.quickSettings,
-    PreviewTopBarAction.randomSong,
   ];
 
   static PreviewTopBarAction? fromId(String? id) {

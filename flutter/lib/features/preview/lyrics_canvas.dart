@@ -79,6 +79,7 @@ class LyricsCanvasController extends ChangeNotifier
   int _totalLines = 0;
   double _contentMaxWidthPx = 0;
   double _eyeFocusLines = 0;
+  bool _eyeFocusVisible = false;
   int? _slideWindowLines;
 
   double get scrollY => _scrollY;
@@ -86,6 +87,7 @@ class LyricsCanvasController extends ChangeNotifier
   Size get viewportSize => _viewportSize;
   double get fontSize => _fontSize;
   double get eyeFocusLines => _eyeFocusLines;
+  bool get eyeFocusVisible => _eyeFocusVisible;
   int? get slideWindowLines => _slideWindowLines;
 
   /// Vertical offset where line 0 starts. In presenter Slide modes
@@ -201,9 +203,14 @@ class LyricsCanvasController extends ChangeNotifier
     }
   }
 
-  void setEyeFocusLines(double lines) {
-    if ((lines - _eyeFocusLines).abs() < 1e-4) return;
+  void setEyeFocusLines(double lines, {bool? visible}) {
+    final nextVisible = visible ?? (lines > 0);
+    if ((lines - _eyeFocusLines).abs() < 1e-4 &&
+        nextVisible == _eyeFocusVisible) {
+      return;
+    }
     _eyeFocusLines = lines;
+    _eyeFocusVisible = nextVisible;
     notifyListeners();
   }
 
@@ -356,6 +363,7 @@ class LyricsCanvasWidget extends StatefulWidget {
     this.onCanvasTap,
     this.onCanvasDoubleTap,
     this.onManualScrollLines,
+    this.onOverscrollUpLines,
     this.onPipelineUpdated,
   });
 
@@ -379,6 +387,9 @@ class LyricsCanvasWidget extends StatefulWidget {
   final VoidCallback? onCanvasTap;
   final VoidCallback? onCanvasDoubleTap;
   final ValueChanged<double>? onManualScrollLines;
+  /// Emits negative line deltas when the user actively scrolls/drags up past
+  /// the top edge (`scrollY <= 0`), e.g. to start or extend autoscroll wait.
+  final ValueChanged<double>? onOverscrollUpLines;
   final ValueChanged<ArrangedLyricsResult>? onPipelineUpdated;
 
   /// Sanitizes a tapped chord token by stripping trailing punctuation and
@@ -909,12 +920,19 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
                 final dy = event.scrollDelta.dy;
                 final dx = event.scrollDelta.dx;
                 final ctrl = widget.controller;
-                final beforeY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
+                final beforeRawY = ctrl.scrollY;
+                final beforeY = beforeRawY.clamp(0.0, ctrl.maxScrollY);
                 ctrl.scrollByPixels(dy: dy, dx: dx);
-                final actualDy =
-                    ctrl.scrollY.clamp(0.0, ctrl.maxScrollY) - beforeY;
+                final afterY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
+                final actualDy = afterY - beforeY;
                 if (actualDy.abs() > 0.01 && lineHeight > 0) {
                   widget.onManualScrollLines?.call(actualDy / lineHeight);
+                }
+                if (dy < 0 && afterY <= 0.0 && lineHeight > 0) {
+                  final overscrollDy = beforeRawY > 0.0 ? (dy - actualDy) : dy;
+                  if (overscrollDy < -0.01) {
+                    widget.onOverscrollUpLines?.call(overscrollDy / lineHeight);
+                  }
                 }
               }
             },
@@ -980,12 +998,22 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
                 final scrollDy = -delta.dy;
                 final ctrl = widget.controller;
                 final scrollDx = ctrl.maxScrollX > 0 ? -delta.dx : 0.0;
-                final beforeY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
+                final beforeRawY = ctrl.scrollY;
+                final beforeY = beforeRawY.clamp(0.0, ctrl.maxScrollY);
                 ctrl.applyDragDelta(dy: scrollDy, dx: scrollDx);
-                final afterY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
+                final afterRawY = ctrl.scrollY;
+                final afterY = afterRawY.clamp(0.0, ctrl.maxScrollY);
                 final actualDy = afterY - beforeY;
                 if (actualDy.abs() > 0.01 && lineHeight > 0) {
                   widget.onManualScrollLines?.call(actualDy / lineHeight);
+                }
+                if (scrollDy < 0 && afterRawY <= 0.0 && lineHeight > 0) {
+                  final overscrollDy = beforeRawY > 0.0
+                      ? (scrollDy - actualDy)
+                      : scrollDy;
+                  if (overscrollDy < -0.01) {
+                    widget.onOverscrollUpLines?.call(overscrollDy / lineHeight);
+                  }
                 }
               },
               onScaleEnd: (details) {
@@ -1133,9 +1161,13 @@ class _LyricsCustomPainter extends CustomPainter {
     }
 
     // 1. Eye-focus zone gradient on right edge (during autoscroll)
-    if (showEyeFocus && controller.eyeFocusLines > 0) {
+    if (showEyeFocus &&
+        (controller.eyeFocusVisible || controller.eyeFocusLines > 0)) {
+      final effectiveScrollY = math.max(0.0, scrollY);
       final topY =
-          topPadding + (controller.eyeFocusLines - 1.0) * lineHeight - scrollY;
+          topPadding +
+          (controller.eyeFocusLines - 1.0) * lineHeight -
+          effectiveScrollY;
       final bottomY = topY + 2.0 * lineHeight;
       final rect = Rect.fromLTRB(size.width - 28, topY, size.width, bottomY);
       final paint = Paint()

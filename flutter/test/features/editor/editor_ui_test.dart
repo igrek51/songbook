@@ -555,9 +555,19 @@ void main() {
       Navigator.of(tester.element(find.text('Rename folder'))).pop();
       await tester.pumpAndSettle();
 
-      // 4. Single-song delete shows confirmation dialog first.
+      // 4. Single-song menu includes Manage playlists + My Songs extras, and delete shows confirmation dialog first.
+      expect(find.byTooltip('Edit song'), findsWidgets);
       await tester.tap(find.byTooltip('Song options').first);
       await tester.pumpAndSettle();
+      expect(find.text('Manage playlists'), findsOneWidget);
+      expect(find.text('Edit song'), findsOneWidget);
+      expect(find.text('Share link'), findsOneWidget);
+      expect(find.text('Song info'), findsOneWidget);
+      expect(find.textContaining('Version history'), findsOneWidget);
+      expect(find.text('Move to folder'), findsOneWidget);
+      expect(find.text('Propose to catalog'), findsOneWidget);
+      expect(find.text('Export as .txt file'), findsOneWidget);
+      expect(find.text('Copy as .txt (with metadata)'), findsOneWidget);
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
       expect(find.text('Delete "Campfire Blues"?'), findsOneWidget);

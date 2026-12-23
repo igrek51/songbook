@@ -100,16 +100,14 @@ void main() {
         PreviewTopBarAction.transpose,
       ]);
 
-      // Default top bar shortcuts order matches canonical sequence.
+      // Default top bar shortcuts order matches canonical sequence (Fullscreen & Random Song off by default).
       expect(AppSettings().previewTopBarActions, const [
         PreviewTopBarAction.transpose,
         PreviewTopBarAction.autoscroll,
         PreviewTopBarAction.chordDiagrams,
         PreviewTopBarAction.managePlaylists,
         PreviewTopBarAction.cast,
-        PreviewTopBarAction.fullscreen,
         PreviewTopBarAction.quickSettings,
-        PreviewTopBarAction.randomSong,
       ]);
     });
 

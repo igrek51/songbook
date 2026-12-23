@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -917,10 +918,10 @@ void main() {
         },
       );
 
-      // Saved per-song Capo 2 badge visible in header and applied-preferences banner shown!
+      // Saved per-song Capo 2 badge visible in header; loaded preferences chip is hidden!
       expect(find.text('Capo 2'), findsOneWidget);
-      expect(find.textContaining('Preferences: +2'), findsOneWidget);
-      expect(find.text('Reset'), findsOneWidget);
+      expect(find.textContaining('Preferences:'), findsNothing);
+      expect(find.text('Reset'), findsNothing);
 
       // More options stays reachable in Row 1 and Song preferences is removed.
       expect(find.byTooltip('More options'), findsOneWidget);
@@ -931,8 +932,10 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // Enter fullscreen directly from the default toolbar -> only Exit fullscreen at bottom-right (no extra Autoscroll pill).
-      await tester.tap(find.byTooltip('Fullscreen'));
+      // Enter fullscreen from More options (disabled in toolbar by default) -> only Exit fullscreen at bottom-right.
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fullscreen'));
       await tester.pumpAndSettle();
       final exitFullscreenFinder = find.byTooltip('Exit fullscreen');
       expect(exitFullscreenFinder, findsOneWidget);
@@ -997,8 +1000,8 @@ void main() {
       await tester.pump();
       expect(find.text('0.37 /s'), findsOneWidget);
 
-      // Re-open the same song -> saved transposition (+1) & Capo 3 restore with 1-tap Reset banner.
-      final db2 = await _pumpPreviewApp(
+      // Re-open the same song -> saved transposition (+1) & Capo 3 restore silently without banner.
+      await _pumpPreviewApp(
         tester,
         initialLocation: '/song/public/uuid-wish',
         seedUserData: (s) async {
@@ -1019,20 +1022,8 @@ void main() {
         },
       );
       expect(find.text('Capo 3'), findsOneWidget);
-      expect(find.textContaining('Preferences: +1'), findsOneWidget);
-
-      // 1-tap Reset on banner clears Drift row and falls back to official Capo 2.
-      await tester.tap(find.text('Reset'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Capo 3'), findsNothing);
-      expect(find.text('Capo 2'), findsOneWidget);
-      expect(
-        await DriftUserDataStore(db2).getTweak(
-          const SongRef(songId: 'uuid-wish', isCustom: false),
-        ),
-        isNull,
-      );
+      expect(find.textContaining('Preferences:'), findsNothing);
+      expect(find.text('Reset'), findsNothing);
     },
   );
 
@@ -1356,7 +1347,7 @@ void main() {
       );
 
       // Toolbar is always visible when actions are assigned, with no collapse/expand toggle.
-      // All 8 top bar shortcuts are enabled by default.
+      // 6 top bar shortcuts are enabled by default; Fullscreen and Random song are off by default.
       expect(find.byTooltip('Collapse toolbar'), findsNothing);
       expect(find.byTooltip('Expand toolbar'), findsNothing);
       expect(find.byTooltip('Transpose'), findsOneWidget);
@@ -1364,11 +1355,11 @@ void main() {
       expect(find.byTooltip('Chord diagrams'), findsOneWidget);
       expect(find.byTooltip('Manage playlists'), findsOneWidget);
       expect(find.byTooltip('SongCast'), findsOneWidget);
-      expect(find.byTooltip('Random song'), findsOneWidget);
-      expect(find.byTooltip('Fullscreen'), findsOneWidget);
       expect(find.byTooltip('Quick settings'), findsOneWidget);
+      expect(find.byTooltip('Random song'), findsNothing);
+      expect(find.byTooltip('Fullscreen'), findsNothing);
 
-      // Open Quick Settings and verify all available top bar shortcuts are selected by default.
+      // Open Quick Settings and verify 6/8 top bar shortcuts are selected by default.
       await tester.tap(find.byTooltip('Quick settings'));
       await tester.pumpAndSettle();
       expect(find.text('Song preferences'), findsNothing);
@@ -1386,13 +1377,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text(
-          '${PreviewTopBarAction.values.length}/${PreviewTopBarAction.values.length}',
-        ),
+        find.text('6/${PreviewTopBarAction.values.length}'),
         findsOneWidget,
       );
 
-      // Close Quick Settings -> all 8 shortcuts render on toolbar with zero overflow.
+      // Enable Fullscreen in Quick Settings -> now renders directly on toolbar.
+      final fullscreenChip = find.widgetWithText(FilterChip, 'Fullscreen');
+      await tester.scrollUntilVisible(
+        fullscreenChip,
+        120,
+        scrollable: sheetScroll,
+      );
+      await tester.ensureVisible(fullscreenChip);
+      await tester.pumpAndSettle();
+      await tester.tap(fullscreenChip);
+      await tester.pumpAndSettle();
+
       Navigator.of(tester.element(find.byType(BottomSheet))).pop();
       await tester.pumpAndSettle();
       expect(find.byTooltip('Manage playlists'), findsOneWidget);
@@ -1421,7 +1421,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Done'));
       await tester.pumpAndSettle();
 
-      // Deselect ALL shortcuts (0 selected) -> toolbar and collapse toggle disappear.
+      // Deselect ALL remaining shortcuts (0 selected) -> toolbar and collapse toggle disappear.
       await tester.ensureVisible(find.byTooltip('Quick settings'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Quick settings'));
@@ -1437,7 +1437,6 @@ void main() {
         'Transpose',
         'Autoscroll',
         'SongCast',
-        'Random song',
         'Quick settings',
         'Fullscreen',
       ]) {
@@ -2048,6 +2047,116 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Autoscroll icon shows countdown seconds badge during initial wait and upward overscroll emits deltas',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/custom/long-autoscroll-song',
+        seedUserData: (userStore) async {
+          await userStore.saveSettings(
+            AppSettings(
+              autoscrollSpeed: 0.5,
+              autoscrollShowEyeFocus: true,
+            ),
+          );
+          await userStore.upsertCustomSong(
+            CustomSong(
+              id: 'long-autoscroll-song',
+              title: 'Long Song',
+              content: List.generate(
+                50,
+                (i) => '[G]Line $i lyrics for testing autoscroll countdown',
+              ).join('\n'),
+              chordsNotation: ChordsNotation.english,
+            ),
+          );
+        },
+      );
+
+      // Start autoscroll via Autoscroll panel -> enters initial waiting state.
+      await tester.tap(find.byTooltip('Autoscroll'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start'));
+      await tester.pump();
+
+      final badgeFinder = find.byKey(
+        const ValueKey<String>('preview_autoscroll_badge'),
+      );
+      expect(badgeFinder, findsOneWidget);
+      final badgeWidget = tester.widget<Badge>(badgeFinder);
+      expect(badgeWidget.isLabelVisible, isTrue);
+      final initialText = (badgeWidget.label! as Text).data!;
+      final initialSeconds = int.parse(initialText);
+      expect(initialSeconds, greaterThan(0));
+
+      // Verify badge text renders the exact countdown seconds.
+      expect(
+        find.descendant(of: badgeFinder, matching: find.text(initialText)),
+        findsOneWidget,
+      );
+
+      // Test LyricsCanvasWidget emits onOverscrollUpLines for both touch drag
+      // and mouse wheel at top edge (scrollY <= 0).
+      final overscrollDeltas = <double>[];
+      final manualDeltas = <double>[];
+      final canvasCtrl = LyricsCanvasController();
+      addTearDown(canvasCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              height: 400,
+              child: LyricsCanvasWidget(
+                controller: canvasCtrl,
+                rawContent: List.generate(
+                  40,
+                  (i) => '[G]Line $i lyrics for testing overscroll',
+                ).join('\n'),
+                sourceNotation: ChordsNotation.english,
+                targetNotation: ChordsNotation.english,
+                displayStyle: ChordsDisplayStyle.chordsAbove,
+                fontFamily: FontFamilyPreference.sans,
+                fontSize: 20,
+                transposition: 0,
+                forceSharps: false,
+                horizontalScroll: false,
+                showEyeFocus: true,
+                onManualScrollLines: manualDeltas.add,
+                onOverscrollUpLines: overscrollDeltas.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Drag finger downward at top edge -> negative upward overscroll delta.
+      final center = tester.getCenter(find.byType(LyricsCanvasWidget));
+      await tester.dragFrom(center, const Offset(0, 120));
+      await tester.pump();
+      expect(overscrollDeltas, isNotEmpty);
+      expect(overscrollDeltas.every((d) => d < 0), isTrue);
+      // Wait for spring bounce back -> must NOT emit positive manual scroll delta.
+      overscrollDeltas.clear();
+      manualDeltas.clear();
+      await tester.pumpAndSettle();
+      expect(manualDeltas, isEmpty);
+
+      // Mouse wheel up at top edge -> emits negative overscroll delta.
+      final pointer = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(pointer.hover(center));
+      await tester.sendEventToBinding(
+        pointer.scroll(const Offset(0, -60)),
+      );
+      await tester.pump();
+      expect(overscrollDeltas, isNotEmpty);
+      expect(overscrollDeltas.first, lessThan(0));
     },
   );
 }

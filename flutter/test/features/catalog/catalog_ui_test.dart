@@ -45,6 +45,7 @@ Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
   String initialLocation = AppRoutes.top,
   Size size = const Size(420, 844),
   bool stubUpToDateSync = false,
+  Future<void> Function(DriftUserDataStore userStore)? seedUserData,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -140,6 +141,9 @@ Future<(SongbookDatabase, GoRouter)> _pumpCatalogApp(
   );
 
   // Add a playlist containing one live song and one unavailable deleted song.
+  if (seedUserData != null) {
+    await seedUserData(userStore);
+  }
   await userStore.upsertPlaylist(
     Playlist(
       id: 'pl-1',
@@ -818,6 +822,128 @@ void main() {
       expect(find.text('The Beatles'), findsOneWidget);
       expect(find.text('Żółta Łódź Podwodna'), findsOneWidget);
       expect(find.text('Wish You Were Here'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Custom song context menu on Playlists and Favorites shares core My Songs actions, omits extras and trailing edit icon, and deletes cleanly',
+    (tester) async {
+      final (_, router) = await _pumpCatalogApp(
+        tester,
+        initialLocation: AppRoutes.favourites,
+        seedUserData: (userStore) async {
+          final customSong = CustomSong(
+            id: 'custom-campfire',
+            title: 'Campfire Jam',
+            artist: 'Me',
+            content: '[G]Sing along [C]tonight',
+          );
+          await userStore.upsertCustomSong(customSong);
+          await userStore.setFavourite(
+            const SongRef(songId: 'custom-campfire', isCustom: true),
+            isFavourite: true,
+          );
+          await userStore.upsertPlaylist(
+            Playlist(
+              id: 'pl-jam',
+              name: 'Jam Night',
+              songs: const [SongRef(songId: 'custom-campfire', isCustom: true)],
+            ),
+          );
+        },
+      );
+
+      // Favorites: custom song has core menu, no Remove/Move/Export/Copy, no trailing Edit icon.
+      expect(find.text('Campfire Jam'), findsOneWidget);
+      expect(find.byTooltip('Edit song'), findsNothing);
+
+      await tester.tap(find.byTooltip('Song options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove from this playlist'), findsNothing);
+      expect(find.text('Manage playlists'), findsOneWidget);
+      expect(find.text('Edit song'), findsOneWidget);
+      expect(find.text('Share link'), findsOneWidget);
+      expect(find.text('Song info'), findsOneWidget);
+      expect(find.text('Version history (0)'), findsOneWidget);
+      expect(find.text('Propose to catalog'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+      expect(find.text('Move to folder'), findsNothing);
+      expect(find.text('Export as .txt file'), findsNothing);
+      expect(find.text('Copy as .txt (with metadata)'), findsNothing);
+      expect(find.text('Open'), findsNothing);
+
+      Navigator.of(tester.element(find.text('Manage playlists'))).pop();
+      await tester.pumpAndSettle();
+
+      // Playlists: custom song also has Remove from this playlist first, exact ordering, and Delete refreshes list.
+      router.go(AppRoutes.playlists);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Jam Night'));
+      await tester.pumpAndSettle();
+      expect(find.text('Campfire Jam'), findsOneWidget);
+      expect(find.byTooltip('Edit song'), findsNothing);
+
+      await tester.tap(find.byTooltip('Song options'));
+      await tester.pumpAndSettle();
+      final ys = [
+        tester.getTopLeft(find.text('Remove from this playlist')).dy,
+        tester.getTopLeft(find.text('Manage playlists')).dy,
+        tester.getTopLeft(find.text('Edit song')).dy,
+        tester.getTopLeft(find.text('Share link')).dy,
+        tester.getTopLeft(find.text('Song info')).dy,
+        tester.getTopLeft(find.text('Version history (0)')).dy,
+        tester.getTopLeft(find.text('Propose to catalog')).dy,
+        tester.getTopLeft(find.text('Delete')).dy,
+      ];
+      for (var i = 1; i < ys.length; i++) {
+        expect(ys[i], greaterThan(ys[i - 1]));
+      }
+      expect(find.text('Move to folder'), findsNothing);
+      expect(find.text('Export as .txt file'), findsNothing);
+      expect(find.text('Copy as .txt (with metadata)'), findsNothing);
+
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete "Campfire Jam"?'), findsOneWidget);
+      expect(
+        find.text('"Campfire Jam" will be permanently removed from My Songs.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Campfire Jam'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Bottom navigation tabs are visible on Artists, Latest, and Favorites screens',
+    (tester) async {
+      final (_, router) = await _pumpCatalogApp(
+        tester,
+        initialLocation: AppRoutes.artists,
+      );
+      expect(find.byType(NavigationBar), findsOneWidget);
+
+      router.go(AppRoutes.latest);
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
+
+      router.go(AppRoutes.favourites);
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
+
+      // Tapping Search bottom tab from Favorites switches cleanly to Search.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Search'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        AppRoutes.search,
+      );
     },
   );
 }

@@ -131,6 +131,9 @@ class AutoscrollController extends ChangeNotifier {
     }
   }
 
+  /// Maximum initial waiting time (in seconds) at `eyeFocusLines == 0.0`.
+  int get maxWaitSeconds => _remainingWaitSeconds(0.0);
+
   void start({bool? forceWaiting}) {
     if (isRunning) {
       stop();
@@ -151,8 +154,7 @@ class AutoscrollController extends ChangeNotifier {
 
     _lastTickAt = _clock();
     if (withWaiting) {
-      final halfLines = (viewport.viewportHeightPx / 2.0) / lineHeight;
-      final waitS = math.max(0, (halfLines / _snapshot.speed).round());
+      final waitS = _remainingWaitSeconds(0.0);
       _snapshot = _snapshot.copyWith(
         phase: AutoscrollPhase.waiting,
         eyeFocusLines: 0.0,
@@ -213,10 +215,12 @@ class AutoscrollController extends ChangeNotifier {
         if (deltaLines > 0) {
           skipInitialPause();
         } else {
-          final nextEye = math.max(
-            0.0,
-            _snapshot.eyeFocusLines + deltaLines * waitingTimeAdjustModifier,
-          );
+          final halfLines = _halfScreenLines();
+          final rawNextEye =
+              _snapshot.eyeFocusLines + deltaLines * waitingTimeAdjustModifier;
+          final nextEye = halfLines > 0
+              ? rawNextEye.clamp(0.0, halfLines)
+              : math.max(0.0, rawNextEye);
           _snapshot = _snapshot.copyWith(
             eyeFocusLines: nextEye,
             remainingWaitSeconds: _remainingWaitSeconds(nextEye),
@@ -234,11 +238,15 @@ class AutoscrollController extends ChangeNotifier {
             addSpeed(delta);
           }
         } else {
-          if (viewport.scrollPx <= 0) {
-            final nextEye = math.max(
-              0.0,
-              _snapshot.eyeFocusLines + deltaLines * waitingTimeAdjustModifier,
-            );
+          if (viewport.scrollPx <= 0.5) {
+            final halfLines = _halfScreenLines();
+            final baseEye = halfLines > 0
+                ? _snapshot.eyeFocusLines.clamp(0.0, halfLines)
+                : _snapshot.eyeFocusLines;
+            final rawNextEye = baseEye + deltaLines * waitingTimeAdjustModifier;
+            final nextEye = halfLines > 0
+                ? rawNextEye.clamp(0.0, halfLines)
+                : math.max(0.0, rawNextEye);
             _lastTickAt = _clock();
             _snapshot = _snapshot.copyWith(
               phase: AutoscrollPhase.waiting,
@@ -321,7 +329,8 @@ class AutoscrollController extends ChangeNotifier {
         if (remS <= 0) {
           final lineHeight = viewport.lineHeightPx;
           final eyeLines = lineHeight > 0
-              ? (viewport.scrollPx + viewport.viewportHeightPx / 2.0) /
+              ? (math.max(0.0, viewport.scrollPx) +
+                        viewport.viewportHeightPx / 2.0) /
                     lineHeight
               : nextEye;
           _snapshot = _snapshot.copyWith(
@@ -416,10 +425,15 @@ class AutoscrollController extends ChangeNotifier {
     notifyListeners();
   }
 
-  double _remainingWaitSecondsRaw(double eyeLines) {
+  double _halfScreenLines() {
     final lineHeight = viewport.lineHeightPx;
     if (lineHeight <= 0) return 0;
-    final halfScreenLines = (viewport.viewportHeightPx / 2.0) / lineHeight;
+    return (viewport.viewportHeightPx / 2.0) / lineHeight;
+  }
+
+  double _remainingWaitSecondsRaw(double eyeLines) {
+    final halfScreenLines = _halfScreenLines();
+    if (halfScreenLines <= 0) return 0;
     return (halfScreenLines - eyeLines) / _snapshot.speed;
   }
 

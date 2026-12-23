@@ -70,15 +70,43 @@ class LyricsEditorUtils {
   );
   static final RegExp _bracketGroupRegex = RegExp(r'\[(.*?)\]');
 
+  /// Extracts unique bracketed chord sections (e.g. `Am`, `Am F`) outside tab
+  /// blocks, preserving order of first appearance.
   static List<String> extractUniqueChords(String text, ChordsNotation notation) {
     if (!text.contains('[')) return const [];
-    final model = const LyricsExtractor(trimWhitespaces: false).parseLyrics(
-      text,
-    );
-    ChordParser(notation).parseAndFillChords(model);
-    return const UniqueChordsFinder()
-        .findUniqueChordNamesInLyrics(model)
-        .toList(growable: false);
+    final parser = ChordParser(notation);
+    final seen = <String>{};
+    final sections = <String>[];
+    var inTab = false;
+    for (final line in text.split('\n')) {
+      if (_tabStartRegex.hasMatch(line)) {
+        inTab = true;
+        continue;
+      }
+      if (_tabEndRegex.hasMatch(line)) {
+        inTab = false;
+        continue;
+      }
+      if (inTab) continue;
+      for (final match in _bracketGroupRegex.allMatches(line)) {
+        final raw = match.group(1)?.trim() ?? '';
+        if (raw.isEmpty) continue;
+        final normalized = raw.replaceAll(RegExp(r'\s+'), ' ');
+        if (seen.contains(normalized)) continue;
+        final unknowns = <String>{};
+        final fragments = parser.parseChordFragments(normalized, unknowns);
+        final hasChord = fragments.any(
+          (f) =>
+              f.type == ChordFragmentType.singleChord ||
+              f.type == ChordFragmentType.compoundChord,
+        );
+        if (hasChord && unknowns.isEmpty) {
+          seen.add(normalized);
+          sections.add(normalized);
+        }
+      }
+    }
+    return sections;
   }
 
   static EditorValidationIssue? analyzeValidation(

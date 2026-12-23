@@ -771,9 +771,9 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
           _returnToArtistsList();
         }
       },
-      child: Scaffold(
-        drawer: const SongbookDrawer(),
-        drawerEnableOpenDragGesture: false,
+      child: SongbookChromeScaffold(
+        selectedTabIndex: 0,
+        onSelectTab: (index) => context.go(primaryTabRoute(index)),
         onDrawerChanged: (isOpen) {
           if (_isDrawerOpen != isOpen) {
             setState(() => _isDrawerOpen = isOpen);
@@ -1000,9 +1000,9 @@ class LatestSongsScreen extends ConsumerWidget {
       );
     }
 
-    return Scaffold(
-      drawer: const SongbookDrawer(),
-      drawerEnableOpenDragGesture: false,
+    return SongbookChromeScaffold(
+      selectedTabIndex: 0,
+      onSelectTab: (index) => context.go(primaryTabRoute(index)),
       appBar: AppBar(
         leading: Builder(
           builder: (scaffoldCtx) => IconButton(
@@ -1076,10 +1076,12 @@ class _FavouritesScreenState extends ConsumerState<FavouritesScreen> {
         if (entry.$2 != null) entry.$2!,
     ];
 
-    return Scaffold(
+    return SongbookChromeScaffold(
+      selectedTabIndex: 3,
+      onSelectTab: (index) => context.go(primaryTabRoute(index)),
       appBar: AppBar(
         leading: context.canPop()
-            ? null
+            ? const BackButton()
             : IconButton(
                 tooltip: s.t('Back to Songbook', 'Wróć do Śpiewnika'),
                 icon: const Icon(Icons.home_outlined),

@@ -16,6 +16,7 @@ import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/admin/admin_proposal_editor_screen.dart';
 import 'package:songbook/features/admin/admin_service.dart';
+import 'package:songbook/features/editor/lyrics_editor_toolbar.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
 class _SignedInAdminAuthNotifier extends AdminAuthNotifier {
@@ -606,6 +607,21 @@ void main() {
     expect(
       find.textContaining('Chords appear to be on separate lines above the lyrics'),
       findsNothing,
+    );
+  });
+
+  test('extractUniqueChords extracts unique whole bracketed chord sections', () {
+    const lyrics = '''
+[Am]Hello [Am F]world [Am  F]again
+[F Am]Switch [Chorus] []
+{section:tab}
+e|---[E G]---|
+{/section}
+[C]End [Am F]line
+''';
+    expect(
+      LyricsEditorUtils.extractUniqueChords(lyrics, ChordsNotation.english),
+      equals(['Am', 'Am F', 'F Am', 'C']),
     );
   });
 }

@@ -369,9 +369,24 @@ void main() {
         200,
         scrollable: drawerScroll,
       );
+      final mySongsY = tester
+          .getTopLeft(
+            find.descendant(of: drawerFinder, matching: find.text('My Songs')),
+          )
+          .dy;
+      final playlistsY = tester
+          .getTopLeft(
+            find.descendant(of: drawerFinder, matching: find.text('Playlists')),
+          )
+          .dy;
       final historyY = tester
           .getTopLeft(
             find.descendant(of: drawerFinder, matching: find.text('History')),
+          )
+          .dy;
+      final favoritesY = tester
+          .getTopLeft(
+            find.descendant(of: drawerFinder, matching: find.text('Favorites')),
           )
           .dy;
       final proposalsY = tester
@@ -387,7 +402,10 @@ void main() {
             find.descendant(of: drawerFinder, matching: find.text('Tools')),
           )
           .dy;
-      expect(proposalsY, greaterThan(historyY));
+      expect(mySongsY, lessThan(playlistsY));
+      expect(playlistsY, lessThan(historyY));
+      expect(historyY, lessThan(favoritesY));
+      expect(favoritesY, lessThan(proposalsY));
       expect(proposalsY, lessThan(toolsY));
 
       await tester.scrollUntilVisible(
@@ -719,4 +737,48 @@ void main() {
     expect(amoled.dividerTheme.thickness, 1);
     expect(amoled.listTileTheme.shape, isNull);
   });
+
+  testWidgets(
+    'drawer highlights only Latest, Artists, or Favorites when active (never Top or Playlists)',
+    (tester) async {
+      await pumpApp(tester, size: const Size(390, 844));
+
+      bool drawerTileSelected(String label) {
+        final tileFinder = find.descendant(
+          of: find.byType(Drawer),
+          matching: find.ancestor(
+            of: find.text(label),
+            matching: find.byType(ListTile),
+          ),
+        );
+        return tester.widget<ListTile>(tileFinder).selected;
+      }
+
+      // Open drawer -> navigate to Latest -> re-open drawer.
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      expect(drawerTileSelected('Top'), isTrue);
+      await tester.tap(
+        find.descendant(of: find.byType(Drawer), matching: find.text('Latest')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      expect(drawerTileSelected('Latest'), isTrue);
+      expect(drawerTileSelected('Top'), isFalse);
+
+      // Navigate to Artists -> re-open drawer.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(Drawer),
+          matching: find.text('Artists'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      expect(drawerTileSelected('Artists'), isTrue);
+      expect(drawerTileSelected('Top'), isFalse);
+    },
+  );
 }

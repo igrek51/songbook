@@ -166,7 +166,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   StreamSubscription<PlatformEvent>? _platformEventSub;
   PlatformBridge? _platformBridge;
   Timer? _hudTimer;
-  Timer? _appliedPrefsTimer;
   Future<void> _tweakWriteQueue = Future<void>.value();
 
   int _transposition = 0;
@@ -186,7 +185,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   bool _spectatorShowFullLyrics = false;
   bool _spectatorScrollPaused = false;
   String? _hudMessage;
-  String? _appliedPrefsBanner;
   bool _autostartTriggered = false;
   bool _userEditedTransposition = false;
   bool _userEditedCapo = false;
@@ -277,8 +275,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       unawaited(_speedSaver.flush());
       _autoscrollController.stop();
       _canvasController.resetScroll();
-      _appliedPrefsTimer?.cancel();
-      _appliedPrefsBanner = null;
       _transposition = 0;
       _userCapo = null;
       _savedCustomSpeed = null;
@@ -712,6 +708,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       }
       _broadcastPresenterScroll();
     }
+    if (lines < 0 && _canvasController.scrollY <= 0.0) {
+      final overscrollDy = beforeY > 0.0
+          ? (lineHeight * lines - actualDy)
+          : lineHeight * lines;
+      if (overscrollDy < -0.01 && _autoscrollController.isRunning) {
+        _autoscrollController.onManualScroll(overscrollDy / lineHeight);
+      }
+    }
   }
 
   void _attachPlatformHardware(AppSettings settings) {
@@ -863,7 +867,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   }
 
   void _syncEyeFocusToCanvas() {
-    _canvasController.setEyeFocusLines(_autoscrollController.eyeFocusLines);
+    _canvasController.setEyeFocusLines(
+      _autoscrollController.eyeFocusLines,
+      visible:
+          _autoscrollController.isRunning &&
+          _autoscrollController.phase != AutoscrollPhase.nextSongCountdown,
+    );
   }
 
   void _onCanvasChanged() {
@@ -953,30 +962,10 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       }
     }
     if (restoredTransposition || restoredCapo || appliedCustomSpeed) {
-      final s = AppStrings.of(context);
-      final parts = <String>[
-        if (restoredTransposition && nextTransposition != null)
-          nextTransposition > 0 ? '+$nextTransposition' : '$nextTransposition',
-        if (restoredCapo && nextCapo != null)
-          nextCapo > 0
-              ? s.t('Capo $nextCapo', 'Kapo $nextCapo')
-              : s.t('Capo Off', 'Bez kapo'),
-        if (appliedCustomSpeed && nextCustomSpeed != null)
-          '${nextCustomSpeed.toStringAsFixed(2)} /s',
-      ];
-      final summary = s.t(
-        'Preferences: ${parts.join(' · ')}',
-        'Preferencje: ${parts.join(' · ')}',
-      );
-      _appliedPrefsTimer?.cancel();
       setState(() {
         if (nextTransposition != null) _transposition = nextTransposition;
         if (nextCapo != null) _userCapo = nextCapo;
         if (nextCustomSpeed != null) _savedCustomSpeed = nextCustomSpeed;
-        _appliedPrefsBanner = summary;
-      });
-      _appliedPrefsTimer = Timer(const Duration(seconds: 6), () {
-        if (mounted) setState(() => _appliedPrefsBanner = null);
       });
     }
     if (!_userEditedSpeed && !appliedCustomSpeed) {
@@ -1068,14 +1057,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   void _applyCapo(int next, {int? officialCapo, bool showHud = true}) {
     _userEditedCapo = true;
-    _appliedPrefsTimer?.cancel();
     final clamped = next.clamp(0, 12);
     final defaultCapo =
         (officialCapo != null && officialCapo > 0) ? officialCapo : 0;
     final matchesDefault = clamped == defaultCapo;
     setState(() {
       _userCapo = matchesDefault ? null : clamped;
-      _appliedPrefsBanner = null;
     });
     if (clamped > 0) {
       unawaited(
@@ -1105,52 +1092,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     }
   }
 
-  void _resetSongPreferences() {
-    _appliedPrefsTimer?.cancel();
-    _userEditedTransposition = true;
-    _userEditedCapo = true;
-    _userEditedSpeed = true;
-    final defaultSpeed = ref
-        .read(libraryControllerProvider)
-        .settings
-        .autoscrollSpeed;
-    _autoscrollController.setSpeed(defaultSpeed, notifyPersistence: false);
-    setState(() {
-      _transposition = 0;
-      _userCapo = null;
-      _savedCustomSpeed = null;
-      _appliedPrefsBanner = null;
-    });
-    if (!widget.isCastLive && !widget.isEphemeral) {
-      final targetRef = _songRef;
-      final next = _tweakWriteQueue.then((_) async {
-        await _userDataStore.deleteTweak(targetRef);
-        await _libraryController.recordTweakUpdated(targetRef);
-      });
-      _tweakWriteQueue = next.catchError((Object _) {});
-      unawaited(next);
-    }
-    final cast = ref.read(castControllerProvider);
-    if (cast.isPresenter) {
-      unawaited(
-        ref.read(castControllerProvider.notifier).broadcastTransposition(0),
-      );
-    }
-    if (mounted) {
-      final s = AppStrings.of(context);
-      _showHudMessage(
-        s.t('Song preferences reset', 'Zresetowano preferencje piosenki'),
-      );
-    }
-  }
-
   void _applyTransposition(int next, {bool showHud = true}) {
     _userEditedTransposition = true;
-    _appliedPrefsTimer?.cancel();
     final normalized = next.remainder(12);
     setState(() {
       _transposition = normalized;
-      _appliedPrefsBanner = null;
     });
     if (normalized != 0) {
       unawaited(
@@ -1470,7 +1416,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     }
     _hudTimer?.cancel();
-    _appliedPrefsTimer?.cancel();
     unawaited(_platformEventSub?.cancel());
     _platformEventSub = null;
     _releasePlatformHardware();
@@ -2468,6 +2413,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                               setState(() => _spectatorScrollPaused = true);
                             }
                           },
+                          onOverscrollUpLines: (delta) {
+                            if (_autoscrollController.isRunning) {
+                              _autoscrollController.onManualScroll(delta);
+                            }
+                          },
                           onPipelineUpdated: (result) {
                             _lastPipelineResult = result;
                             final unique = result.uniqueChordNames.toList(
@@ -2555,89 +2505,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                 );
                               }
                             },
-                          ),
-                        ),
-                      if (_appliedPrefsBanner != null && !_isFullscreen)
-                        Positioned(
-                          top: 10,
-                          left: 16,
-                          right: 16,
-                          child: Center(
-                            child: Material(
-                              color: colorScheme.secondaryContainer.withValues(
-                                alpha: 0.95,
-                              ),
-                              borderRadius: BorderRadius.circular(20),
-                              elevation: 3,
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  12,
-                                  4,
-                                  4,
-                                  4,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.display_settings_outlined,
-                                      size: 15,
-                                      color: colorScheme.onSecondaryContainer,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        _appliedPrefsBanner!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelMedium
-                                            ?.copyWith(
-                                              color: colorScheme
-                                                  .onSecondaryContainer,
-                                            ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    TextButton(
-                                      style: TextButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                        ),
-                                        minimumSize: const Size(0, 28),
-                                      ),
-                                      onPressed: _resetSongPreferences,
-                                      child: Text(
-                                        s.t('Reset', 'Resetuj'),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: s.t('Dismiss', 'Zamknij'),
-                                      visualDensity: VisualDensity.compact,
-                                      constraints: const BoxConstraints(
-                                        minWidth: 28,
-                                        minHeight: 28,
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      icon: Icon(
-                                        Icons.close,
-                                        size: 16,
-                                        color:
-                                            colorScheme.onSecondaryContainer,
-                                      ),
-                                      onPressed: () {
-                                        _appliedPrefsTimer?.cancel();
-                                        setState(
-                                          () => _appliedPrefsBanner = null,
-                                        );
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
                           ),
                         ),
                       if (_hudMessage != null)
@@ -2937,7 +2804,10 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       return ListenableBuilder(
         listenable: _autoscrollController,
         builder: (context, _) {
-          final running = _autoscrollController.isRunning;
+          final snap = _autoscrollController.snapshot;
+          final running = snap.isRunning;
+          final showWaitCountdown =
+              snap.isWaiting && snap.remainingWaitSeconds > 0;
           final isOpen = _activePanel == _DockedPanel.autoscroll;
           return IconButton(
             tooltip: s.t('Autoscroll', 'Autoprzewijanie'),
@@ -2948,9 +2818,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             ),
             isSelected: isOpen || running,
             icon: Badge(
+              key: const ValueKey<String>('preview_autoscroll_badge'),
               isLabelVisible: running,
               backgroundColor: activeAccent,
+              textColor: Colors.black,
               smallSize: 8,
+              label: showWaitCountdown
+                  ? Text('${snap.remainingWaitSeconds}')
+                  : null,
               child: const Icon(Icons.speed_outlined),
             ),
             onPressed: () => _triggerAction(action, item),

@@ -964,11 +964,17 @@ class SongbookDrawer extends ConsumerWidget {
       fontSize: 15,
     );
 
+    final isPrimaryTabRoute = _primaryTabs.any(
+      (t) => location == t.route || location.startsWith('${t.route}/'),
+    );
+
     Widget buildTabTile(int index) {
       final tab = _primaryTabs[index];
-      final selected = currentTabIndex != null
-          ? currentTabIndex == index
-          : location == tab.route;
+      final selected =
+          isPrimaryTabRoute &&
+          (currentTabIndex != null
+              ? currentTabIndex == index
+              : location == tab.route);
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0.5),
         child: ListTile(
@@ -1141,6 +1147,7 @@ class SongbookDrawer extends ConsumerWidget {
           buildSectionHeader(s.drawerSectionLibrary),
           buildTabTile(2), // My Songs
           buildTabTile(3), // Playlists
+          buildTabTile(4), // History
           buildTile(
             _favouritesDrawerEntry,
             onTapOverride: () {
@@ -1154,7 +1161,6 @@ class SongbookDrawer extends ConsumerWidget {
               }
             },
           ),
-          buildTabTile(4), // History
           buildTile(_myProposalsDrawerEntry), // My Proposals
           const Divider(height: 8),
           buildSectionHeader(s.drawerSectionTools),

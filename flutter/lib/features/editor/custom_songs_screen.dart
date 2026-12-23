@@ -13,16 +13,13 @@ import '../../core/models/models.dart';
 import '../../core/storage/migration/legacy_v1_auto_migrator.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
-import '../account/account_screens.dart';
 import '../catalog/catalog_screens.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
 import '../catalog/song_actions.dart';
 import '../catalog/string_simplifier.dart';
 import '../settings/backup_service.dart';
-import '../shares/share_screens.dart';
 import 'cross_track_sheet.dart';
-import 'song_editor_screen.dart';
 
 class CustomSongsScreen extends ConsumerStatefulWidget {
   const CustomSongsScreen({super.key});
@@ -419,48 +416,6 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     );
   }
 
-  Future<void> _confirmDeleteSingleSong(CustomSong song) async {
-    final s = AppStrings.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          s.t('Delete "${song.title}"?', 'Usunąć "${song.title}"?'),
-        ),
-        content: Text(
-          s.t(
-            '"${song.title}" will be permanently removed from My Songs.',
-            '"${song.title}" zostanie trwale usunięta z Własnych.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(s.cancelLabel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogContext).colorScheme.error,
-              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(s.deleteLabel),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    await ref.read(libraryControllerProvider.notifier).deleteCustomSong(song.id);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          s.t('Deleted "${song.title}"', 'Usunięto "${song.title}"'),
-        ),
-      ),
-    );
-  }
-
   bool _matchesSearch(CustomSong song, String normalizedQuery) {
     if (normalizedQuery.isEmpty) return true;
     final title = StringSimplifier.simplify(song.title);
@@ -829,178 +784,58 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
 
   Future<void> _showCustomSongMenu(CustomSong song) async {
     final s = AppStrings.of(context);
-    final item = SongListItem.fromCustom(song);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-            ListTile(
-              title: Text(
-                song.title,
-                style: Theme.of(sheetContext).textTheme.titleMedium,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+    await showSongContextMenu(
+      context,
+      ref,
+      SongListItem.fromCustom(song),
+      onMoveToFolder: () => unawaited(_showMoveToFolderDialog(song)),
+      onExportTxt: () => unawaited(_exportCustomSongAsTxt(song, s)),
+      onCopyTxt: () {
+        final exported = SongTextCodec.exportSongText(song);
+        unawaited(Clipboard.setData(ClipboardData(text: exported)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'Song exported to clipboard',
+                'Skopiowano piosenkę do schowka',
               ),
-              subtitle: song.artist != null && song.artist!.isNotEmpty
-                  ? Text(song.artist!)
-                  : null,
             ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.play_arrow_outlined),
-              title: Text(s.openLabel),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(openSong(context, ref, item.ref));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: Text(s.editLabel),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(context.push('${AppRoutes.editor}/${song.id}'));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.share_outlined),
-              title: Text(s.t('Share link', 'Udostępnij link')),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(showShareSongDialog(context, ref, item));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: Text(s.t('Song info', 'Informacje o piosence')),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(showSongDetailsDialog(context, item));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.history),
-              title: Text(
-                s.t(
-                  'Version history (${song.versionHistory.length})',
-                  'Historia wersji (${song.versionHistory.length})',
-                ),
-              ),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(showVersionHistorySheet(context, ref, song));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.drive_file_move_outlined),
-              title: Text(s.t('Move to folder', 'Przenieś do folderu')),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(_showMoveToFolderDialog(song));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.publish_outlined),
-              title: Text(
-                song.originalSongId != null
-                    ? s.t(
-                        'Propose improvement to catalog',
-                        'Zaproponuj poprawkę do katalogu',
-                      )
-                    : s.t('Propose to catalog', 'Zaproponuj do katalogu'),
-              ),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(showProposeSongDialog(context, ref, song));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.ios_share_outlined),
-              title: Text(
-                s.t('Export as .txt file', 'Eksportuj jako plik .txt'),
-              ),
-              onTap: () async {
-                Navigator.of(sheetContext).pop();
-                final exported = SongTextCodec.exportSongText(song);
-                final saved = await ref
-                    .read(platformBridgeProvider)
-                    .saveTextFile(
-                      suggestedName: SongTextCodec.suggestedSongFilename(song),
-                      content: exported,
-                      mimeType: 'text/plain',
-                    );
-                if (!saved) {
-                  await Clipboard.setData(ClipboardData(text: exported));
-                }
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        saved
-                            ? s.t(
-                                'Exported "${song.title}" as .txt',
-                                'Wyeksportowano "${song.title}" jako .txt',
-                              )
-                            : s.t(
-                                'Song exported to clipboard',
-                                'Skopiowano piosenkę do schowka',
-                              ),
-                      ),
-                    ),
-                  );
-                }
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.copy_outlined),
-              title: Text(
-                s.t(
-                  'Copy as .txt (with metadata)',
-                  'Kopiuj jako .txt (z metadanymi)',
-                ),
-              ),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                final exported = SongTextCodec.exportSongText(song);
-                unawaited(Clipboard.setData(ClipboardData(text: exported)));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      s.t(
-                        'Song exported to clipboard',
-                        'Skopiowano piosenkę do schowka',
-                      ),
-                    ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _exportCustomSongAsTxt(CustomSong song, AppStrings s) async {
+    final exported = SongTextCodec.exportSongText(song);
+    final saved = await ref
+        .read(platformBridgeProvider)
+        .saveTextFile(
+          suggestedName: SongTextCodec.suggestedSongFilename(song),
+          content: exported,
+          mimeType: 'text/plain',
+        );
+    if (!saved) {
+      await Clipboard.setData(ClipboardData(text: exported));
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved
+                ? s.t(
+                    'Exported "${song.title}" as .txt',
+                    'Wyeksportowano "${song.title}" jako .txt',
+                  )
+                : s.t(
+                    'Song exported to clipboard',
+                    'Skopiowano piosenkę do schowka',
                   ),
-                );
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.delete_outline,
-                color: Theme.of(sheetContext).colorScheme.error,
-              ),
-              title: Text(
-                s.deleteLabel,
-                style: TextStyle(
-                  color: Theme.of(sheetContext).colorScheme.error,
-                ),
-              ),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(_confirmDeleteSingleSong(song));
-              },
-            ),
-          ],
           ),
         ),
-      ),
-    );
+      );
+    }
   }
 
   Future<void> _retryLegacyV1Migration() async {
