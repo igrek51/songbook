@@ -174,6 +174,46 @@ void main() {
         parseSongbookDeepLink('https://songbook.igrek.dev/app/#/%ZZinvalid'),
         isNull,
       );
+      expect(
+        parseSongbookDeepLink('https://songbook.igrek.dev/app/'),
+        isNull,
+      );
+      expect(
+        parseSongbookDeepLink('https://songbook.igrek.dev/app/?code=abc&state=123'),
+        isNull,
+      );
+      expect(
+        parseSongbookDeepLink(
+          'https://songbook.igrek.dev/app/#/s2/1AbCdEfGhIjKlMnOpQrStUvWxYz012345',
+        ),
+        '/s2/1AbCdEfGhIjKlMnOpQrStUvWxYz012345',
+      );
+      expect(
+        parseSongbookDeepLink(
+          'https://songbook.igrek.dev/app/#/song/public/123?playlist=pl1&index=2',
+        ),
+        '/song/public/123?playlist=pl1&index=2',
+      );
+      expect(
+        parseSongbookDeepLink(
+          'https://songbook.igrek.dev/app/#/playlists/my%20pl',
+        ),
+        '/playlists/my%20pl',
+      );
+      expect(
+        parseSongbookDeepLink(
+          'https://songbook.igrek.dev/app/#/settings?category=backup',
+        ),
+        '/settings?category=backup',
+      );
+      expect(
+        parseSongbookDeepLink('https://songbook.igrek.dev/app/#/tuner'),
+        '/tuner',
+      );
+      expect(
+        parseSongbookDeepLink('https://example.com/settings'),
+        isNull,
+      );
 
       // songPreviewPath must not double-encode IDs containing special characters.
       final path = songPreviewPath(

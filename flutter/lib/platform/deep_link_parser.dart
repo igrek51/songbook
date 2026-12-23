@@ -95,5 +95,54 @@ String? _matchPath(Uri uri) {
     return '/custom-songs';
   }
 
+  // Known internal app routes (e.g. from `/app/#/...` opened in native app).
+  final host = uri.host.toLowerCase();
+  if (host.isEmpty || host == 'songbook.igrek.dev' || uri.scheme == 'songbook') {
+    final root = segments[0];
+    if (_isKnownInternalRoute(segments)) {
+      return _buildInternalRoute(segments, uri.hasQuery ? uri.query : null);
+    }
+    if (root == 'song' && segments.length >= 3) {
+      return _buildInternalRoute(
+        segments.sublist(0, 3),
+        uri.hasQuery ? uri.query : null,
+      );
+    }
+  }
+
   return null;
+}
+
+String _buildInternalRoute(List<String> segments, String? query) {
+  final encodedPath = '/${segments.map(Uri.encodeComponent).join('/')}';
+  if (query == null || query.isEmpty) return encodedPath;
+  return '$encodedPath?$query';
+}
+
+bool _isKnownInternalRoute(List<String> segments) {
+  final root = segments[0];
+  if (const {
+    'top',
+    'search',
+    'artists',
+    'latest',
+    'playlists',
+    'custom-songs',
+    'favourites',
+    'history',
+    'cast',
+    'chord-diagrams',
+    'tuner',
+    'proposals',
+    'feedback',
+    'settings',
+    'admin',
+    'editor-tutorial',
+  }.contains(root)) {
+    return segments.length == 1 || (root == 'playlists' && segments.length == 2);
+  }
+  if (root == 'editor' && segments.length == 2) {
+    return true;
+  }
+  return false;
 }

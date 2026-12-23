@@ -17,7 +17,9 @@ import '../../core/storage/migration/legacy_v1_auto_migrator.dart';
 import '../../core/storage/migration/legacy_v1_migrator.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
+import '../../platform/client_info.dart';
 import '../../platform/drive_oauth_helper.dart';
+import 'install_web_app_dialog.dart';
 import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
 import '../cast/cast_service.dart';
@@ -370,6 +372,15 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.about,
   ),
   _SearchableSettingEntry(
+    keyId: 'install_web_app',
+    title: 'Install as a Web App',
+    titlePl: 'Zainstaluj jako aplikację webową',
+    subtitle: 'Add Songbook to your home screen or desktop',
+    subtitlePl: 'Dodaj Songbooka do ekranu głównego lub pulpitu',
+    keywords: 'install pwa web app home screen shortcut firefox chrome safari zainstaluj skrót',
+    category: _SettingsCategory.about,
+  ),
+  _SearchableSettingEntry(
     keyId: 'songbook_website',
     title: 'Songbook website',
     titlePl: 'Strona główna Songbooka',
@@ -406,6 +417,15 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.about,
   ),
 ];
+
+/// Overridable flag indicating whether the current runtime is Web (used to show
+/// web-only actions like "Install as a Web App" in Settings > About).
+final isWebRuntimeProvider = Provider<bool>((ref) => kIsWeb);
+
+/// Overridable browser/platform target for PWA install instructions.
+final webInstallTargetProvider = Provider<WebInstallTarget>(
+  (ref) => detectCurrentWebInstallTarget(),
+);
 
 /// Searchable 6-category hierarchical Settings home screen.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -520,12 +540,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final trimmed = _query.trim().toLowerCase();
     final inAppReviewSupported =
         ref.watch(inAppReviewSupportedProvider).value ?? false;
+    final isWebRuntime = ref.watch(isWebRuntimeProvider);
     final matches = trimmed.isEmpty
         ? const <_SearchableSettingEntry>[]
         : _searchableEntries
               .where(
                 (e) =>
                     (e.keyId != 'rate_app' || inAppReviewSupported) &&
+                    (e.keyId != 'install_web_app' || isWebRuntime) &&
                     (e.title.toLowerCase().contains(trimmed) ||
                         e.titlePl.toLowerCase().contains(trimmed) ||
                         e.subtitle.toLowerCase().contains(trimmed) ||
@@ -2709,12 +2731,13 @@ class _BackupAccountSettingsBodyState
         return;
       }
 
-      // On Web use `/app/`; on Android use dedicated `/oauth/android` App Link
-      // so Chrome hands the callback back to the native app without booting the PWA.
+      // On Web use dedicated `/oauth/web/` (outside Android App Links `/app/` scope);
+      // on Android use dedicated `/oauth/android` App Link so Chrome hands the
+      // callback back to the native app without booting the PWA.
       final redirectUri = kIsWeb
           ? ((Uri.base.host == '127.0.0.1' || Uri.base.host == 'localhost')
                 ? '${Uri.base.origin}/app/'
-                : 'https://songbook.igrek.dev/app/')
+                : 'https://songbook.igrek.dev/oauth/web/')
           : 'https://songbook.igrek.dev/oauth/android';
       final authUri = await driveClient.beginAuthorization(
         redirectUri: redirectUri,
@@ -3365,6 +3388,8 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
     final library = ref.watch(libraryControllerProvider);
     final inAppReviewSupported =
         ref.watch(inAppReviewSupportedProvider).value ?? false;
+    final isWebRuntime = ref.watch(isWebRuntimeProvider);
+    final webInstallTarget = ref.watch(webInstallTargetProvider);
 
     Widget wrap(String id, Widget child) => _HighlightableSetting(
       id: id,
@@ -3391,6 +3416,27 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
               ),
               trailing: const Icon(Icons.open_in_new, size: 18),
               onTap: () => unawaited(openGooglePlayStoreRating(ref)),
+            ),
+          ),
+        if (isWebRuntime)
+          wrap(
+            'install_web_app',
+            ListTile(
+              key: const ValueKey<String>('settings_about_install_pwa_tile'),
+              leading: const Icon(Icons.install_mobile_outlined),
+              title: Text(
+                s.t('Install as a Web App', 'Zainstaluj jako aplikację webową'),
+              ),
+              subtitle: Text(
+                s.t(
+                  'Add Songbook to your home screen or desktop',
+                  'Dodaj Songbooka do ekranu głównego lub pulpitu',
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => unawaited(
+                showInstallWebAppDialog(context, target: webInstallTarget),
+              ),
             ),
           ),
         wrap(

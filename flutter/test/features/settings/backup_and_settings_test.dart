@@ -1011,13 +1011,27 @@ void main() {
         await tester.pumpAndSettle();
 
         final authUri = await driveClient.beginAuthorization(
-          redirectUri: 'https://songbook.igrek.dev/app/',
+          redirectUri: 'https://songbook.igrek.dev/oauth/android',
         );
         final state = authUri.queryParameters['state']!;
+        // Web `/app/?code=...` redirects must be ignored by the native deep-link handler.
         eventStream.add(
           PlatformEvent(
             type: PlatformEventType.deepLink,
             payload: 'https://songbook.igrek.dev/app/?code=web-code-1&state=$state',
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+        expect(await driveClient.isSignedIn(), isFalse);
+
+        eventStream.add(
+          PlatformEvent(
+            type: PlatformEventType.deepLink,
+            payload:
+                'https://songbook.igrek.dev/oauth/android?code=android-code-1&state=$state',
           ),
         );
         await tester.runAsync(

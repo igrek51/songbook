@@ -260,7 +260,7 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
         final isOAuthPath =
             parsed.path.contains('/oauth/android') ||
             (parsed.scheme == 'songbook' && parsed.host == 'oauth');
-        if (parsed.queryParameters.containsKey('code')) {
+        if (isOAuthPath && parsed.queryParameters.containsKey('code')) {
           unawaited(_completeDriveOAuthCallback(parsed));
           return;
         }
@@ -275,7 +275,18 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
     }
     final route = parseSongbookDeepLink(rawUrl);
     if (route == null) return;
-    ref.read(appRouterProvider).push(route);
+    final router = ref.read(appRouterProvider);
+    if (const {
+      AppRoutes.top,
+      AppRoutes.search,
+      AppRoutes.customSongs,
+      AppRoutes.playlists,
+      AppRoutes.history,
+    }.contains(route)) {
+      router.go(route);
+    } else {
+      router.push(route);
+    }
   }
 
   @override
