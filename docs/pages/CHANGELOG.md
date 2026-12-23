@@ -5,6 +5,48 @@ All **user-facing**, notable changes will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.3] - 2026-12-23
+### Added
+- **Autoscroll countdown badge & upward overscroll**: Overscrolling up past the top edge while autoscroll is active starts or extends the initial wait timer (capped at the initial max duration) with the eye-focus indicator moving between top and middle. The Autoscroll toolbar icon shows the remaining seconds during the initial countdown.
+- **Song Info hash & copyable fields**: Added a SHA-256 content hash, moved `ID` and `Hash` to the bottom of the dialog, and made `Title`, `Artist`, `ID`, `Hash`, and `Last updated` selectable.
+- **Tap version to copy**: In **Settings > About**, the version item now reads `Songbook version <x.y.z>` and copies the version string to the clipboard when tapped.
+- **Generic error details dialog**: Communication errors across SongCast, Settings, Admin, Account, and Shares now show a `"Communication breakdown: ..."` snackbar with a **DETAILS** action opening the full selectable error with clipboard copy.
+
+### Changed
+- **Unified My Songs context menu**: Custom songs on Playlists, Favorites, Search, and History now share the core My Songs context menu (`Manage playlists`, `Edit song`, `Share link`, `Song info`, `Version history`, `Propose to catalog`, `Delete`), keeping `Move to folder`, `Export as .txt`, `Copy as .txt`, and the trailing edit icon exclusively in My Songs.
+- **Navigation tabs & drawer**: Added bottom navigation tabs (and wide rail) to **Artists**, **Latest**, and **Favorites**, and reordered the drawer Library section to `My Songs`, `Playlists`, `History`, `Favorites`, `My Proposals`.
+- **Song Editor quick-fill & Reformat**: Quick-fill buttons now insert unique whole bracketed chord sections (e.g. `[Am F]`) instead of single chords. Clicking **Reformat** when lyrics are already formatted shows a `"Formatting is all good"` snackbar without focusing the text field.
+- **Default Top bar shortcuts**: Disabled **Fullscreen** and **Random song** on the Song Preview toolbar by default (both stay in **More options** and can be re-enabled in Quick Settings or Settings).
+
+### Removed
+- Removed the floating loaded-preferences chip on Song Preview (saved transposition, capo, and per-song speed still restore silently).
+
+### Fixed
+- **SongCast explicit leave**: Leaving a SongCast room explicitly now clears the saved room so the lobby no longer offers to restore a closed session.
+- **Side drawer highlight**: Fixed **Top** / **Playlists** remaining highlighted in the drawer while **Latest**, **Artists**, or **Favorites** is open.
+
+## [2.0.2] - 2026-12-23
+### Changed
+- Hardened Google Drive sync atomicity and per-preference Last-Write-Wins merges.
+- Improved v1 migration and daily backup CRDT merging and legacy ID remapping.
+
+### Fixed
+- Bounded share link decompression to prevent malformed-link crashes.
+- Fixed SongCast queue navigation, leave/reconnect races, and narrow-viewport lyrics wrapping.
+- Hardened Android tuner mic/audio threads, backup exclusions, and Linux OAuth handling.
+- Added Admin song editor unsaved-changes guard and auth race fixes.
+
+## [2.0.1] - 2026-12-22
+### Added
+- **Hide/Show toolbar** option in the Song Preview 3-dot menu.
+- New Settings toggles: **Double-tap to start autoscroll** and **Keep editor version history**.
+- Browser-aware **Install as a Web App** instructions dialog in **Settings > About** on Web.
+
+### Changed
+- Improved Android App Links handling for `/app/` and shared song/playlist links.
+- Added per-preference Last-Write-Wins Google Drive sync and admin token sync.
+- Tightened playlist detail top bar spacing so longer titles fit cleanly.
+
 ## [2.0.0] - 2026
 ### Added
 - **Cross-platform Flutter v2 rewrite**: One unified offline-first app for **Web (PWA)**, **Android**, **iOS** (installable PWA), **Android TV**, and **Linux Desktop**, bundled with a community-created offline catalog.

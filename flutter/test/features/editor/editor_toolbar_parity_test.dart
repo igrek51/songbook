@@ -243,11 +243,21 @@ void main() {
       tester.view.resetViewInsets();
       await tester.pumpAndSettle();
 
-      // 4. Reformat button cleans up whitespace & trailing spaces
+      // 4. Reformat button cleans up whitespace & trailing spaces; when already
+      // formatted it shows a snackbar without focusing the text field.
       await tester.enterText(lyricsFinder, '[Am]Hello   world   \n\n\n[G]Line two  ');
       await tester.pumpAndSettle();
       await tapToolbar('editor_reformat_btn');
       expect(ctrl.text, '[Am]Hello world\n\n[G]Line two');
+
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tapToolbar('editor_reformat_btn');
+      expect(find.text('Formatting is all good'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(lyricsFinder).focusNode?.hasFocus ?? false,
+        isFalse,
+      );
 
       // 5. Select Line selects current line and expands to full lines on second tap
       ctrl.value = const TextEditingValue(

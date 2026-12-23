@@ -1,7 +1,0 @@
-Songbook 2.0.1:
-- Ulepszone linki Android App Links dla /app/ oraz udostępnionych piosenek i playlist
-- Synchronizacja ustawień na Dysku Google (LWW dla każdej opcji) i tokenu admina
-- Opcja ukrywania i pokazywania paska narzędzi w menu podglądu piosenki
-- Nowe opcje: dwukrotne dotknięcie uruchamia przewijanie i historia wersji w edytorze
-- Przewodnik instalacji aplikacji webowej dopasowany do przeglądarki
-- Bardziej zwarty górny pasek playlisty dla dłuższych nazw

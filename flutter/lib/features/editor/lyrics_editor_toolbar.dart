@@ -492,10 +492,37 @@ class LyricsEditorSession {
     );
   }
 
-  void reformat() {
+  void reformat([BuildContext? context]) {
     final t = transformer();
-    applyTextTransform(
-      (text) => t.reformatAndTrim(t.reformatAndTrim(text)),
+    final current = currentBuffer();
+    final updated = t.reformatAndTrim(t.reformatAndTrim(current.text));
+    if (updated == current.text) {
+      if (context != null && context.mounted) {
+        final s = AppStrings.of(context);
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 2),
+              content: Text(
+                s.t('Formatting is all good', 'Formatowanie jest w porządku'),
+              ),
+            ),
+          );
+      }
+      return;
+    }
+    final mappedOffset = LyricsEditorUtils.mapCursorOffset(
+      current.text,
+      current.selectionStart,
+      updated,
+    );
+    applyBuffer(
+      EditorBufferState(
+        text: updated,
+        selectionStart: mappedOffset,
+        selectionEnd: mappedOffset,
+      ),
       restoreFocus: true,
     );
   }
@@ -839,9 +866,7 @@ class LyricsEditorSession {
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  applyTextTransform(
-                    (text) => t.reformatAndTrim(t.reformatAndTrim(text)),
-                  );
+                  reformat(hostContext);
                 },
               ),
               _EditorToolTile(
@@ -1196,7 +1221,7 @@ class SongLyricsToolbar extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     tooltip: s.t('Reformat & trim', 'Przeformatuj i wyczyść'),
                     label: Text(s.t('Reformat', 'Przeformatuj')),
-                    onPressed: enabled ? session.reformat : null,
+                    onPressed: enabled ? () => session.reformat(context) : null,
                   ),
                   const SizedBox(width: 6),
                   ActionChip(

@@ -1,7 +1,0 @@
-Songbook 2.0.0:
-- Nowa wersja w Material 3 (motyw ciemny, jasny i Pure Black AMOLED)
-- Katalog offline, tabulatury, diagramy z odsłuchem i wykrywacz chwytów
-- Stroik chromatyczny z wykresem logarytmicznym i filtrem szumu
-- SongCast na żywo: tryb slajdów, wielu prezenterów i playlisty
-- Foldery, nowy edytor akordów i synchronizacja z Dyskiem Google
-- Udostępnianie przez link; bez reklam, śledzenia i subskrypcji
