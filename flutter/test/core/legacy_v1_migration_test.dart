@@ -14,6 +14,8 @@ import 'package:songbook/core/storage/migration/legacy_backup_codec.dart';
 import 'package:songbook/core/storage/migration/legacy_v1_auto_migrator.dart';
 import 'package:songbook/core/storage/migration/legacy_v1_dir_reader.dart';
 import 'package:songbook/core/storage/migration/legacy_v1_migrator.dart';
+import 'package:songbook/core/storage/user_data_store.dart';
+import 'package:songbook/features/settings/backup_service.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
 void main() {
@@ -529,6 +531,154 @@ void main() {
 
       final allSongs = await userStore.getCustomSongs();
       expect(allSongs.map((s) => s.id).toSet(), {'v2-new', 'v1-old'});
+    });
+
+    test('migrateIfNeeded uses CRDT merge, preserves customized v2 settings, honors tombstones, and importDailyBackup revives deleted songs', () async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final userStore = DriftUserDataStore(db);
+      final catalogStore = DriftCatalogStore(db);
+      final kv = InMemorySecureKvStore();
+      final identity = DeviceIdentityService(kv);
+
+      // Existing v2 state: newer edit, tombstone for deleted v1 song, customized settings.
+      await userStore.upsertCustomSong(
+        CustomSong(
+          id: 'shared-song',
+          title: 'Newer V2 Title',
+          content: '[G]Newer v2 lyrics',
+          updateTimeMs: 5000,
+        ),
+      );
+      await userStore.saveCrossTrackSyncState(
+        CrossTrackSyncState(localTrash: const {'deleted-song': 5000}),
+      );
+      await userStore.saveSettings(
+        AppSettings(fontSize: 30, colorScheme: ColorSchemePreference.bright),
+      );
+
+      final migrator = LegacyV1AutoMigrator(
+        userStore: userStore,
+        catalogStore: catalogStore,
+        deviceIdentity: identity,
+        kvStore: kv,
+        deviceScanner: () async => LegacyV1ScanResult(
+          filesByName: {
+            'customsongs.1.json': jsonEncode({
+              'songs': [
+                {
+                  'id': 'shared-song',
+                  'title': 'Stale V1 Title',
+                  'content': '[C]Old v1 lyrics',
+                  'updateTime': 1,
+                },
+                {
+                  'id': 'deleted-song',
+                  'title': 'Deleted In V2',
+                  'content': '[D]Stay deleted',
+                  'updateTime': 1,
+                },
+              ],
+            }),
+            'preferences.1.json': jsonEncode({
+              'fontSize': 14.0,
+              'colorScheme': 1,
+            }),
+          },
+          rawFilesForExport: const {},
+        ),
+      );
+
+      // Initial auto-migration must not overwrite newer song, resurrect tombstoned song,
+      // fail post-write verification, or clobber customized v2 settings.
+      final report = await migrator.migrateIfNeeded();
+      expect(report, isNotNull);
+      final songsAfterAuto = await userStore.getCustomSongs();
+      expect(songsAfterAuto.map((s) => s.id).toSet(), {'shared-song'});
+      expect(songsAfterAuto.single.title, 'Newer V2 Title');
+      expect(
+        songsAfterAuto.single.versionHistory.single.title,
+        'Stale V1 Title',
+      );
+      final settingsAfterAuto = await userStore.getSettings();
+      expect(settingsAfterAuto.fontSize, 30);
+      expect(settingsAfterAuto.colorScheme, ColorSchemePreference.bright);
+
+      // Explicit daily backup restore bumps updateTimeMs and clears localTrash tombstone.
+      final dailyContent = jsonEncode({
+        'songs': [
+          {
+            'id': 'deleted-song',
+            'title': 'Restored From Daily',
+            'content': '[D]Back from daily backup',
+            'updateTime': 1,
+          },
+          {
+            'id': 'shared-song',
+            'title': 'Restored Shared Version',
+            'content': '[C]Daily version',
+            'updateTime': 1,
+          },
+        ],
+      });
+      final importedCount = await migrator.importDailyBackup(
+        LegacyDailyBackupInfo(
+          sourcePath: '/tmp/2026-12-20-customsongs.json',
+          filename: '2026-12-20-customsongs.json',
+          dateLabel: '2026-12-20',
+          content: dailyContent,
+          songCount: 2,
+        ),
+      );
+      expect(importedCount, 2);
+
+      final songsAfterDaily = {
+        for (final s in await userStore.getCustomSongs()) s.id: s,
+      };
+      expect(songsAfterDaily.keys, {'deleted-song', 'shared-song'});
+      expect(songsAfterDaily['deleted-song']!.title, 'Restored From Daily');
+      expect(songsAfterDaily['deleted-song']!.updateTimeMs, greaterThan(5000));
+      expect(songsAfterDaily['shared-song']!.title, 'Restored Shared Version');
+      expect(songsAfterDaily['shared-song']!.updateTimeMs, greaterThan(5000));
+      expect(
+        songsAfterDaily['shared-song']!.versionHistory.first.title,
+        'Newer V2 Title',
+      );
+      final trashAfterDaily =
+          (await userStore.getCrossTrackSyncState()).localTrash;
+      expect(trashAfterDaily.containsKey('deleted-song'), isFalse);
+
+      // Verify remapSnapshotLegacyIdsWithMap remaps tombstones & LWW timestamp maps with max collision.
+      final remapped = PortableBackupService.remapSnapshotLegacyIdsWithMap(
+        UserDataSnapshot(
+          crossTrackSyncState: CrossTrackSyncState(
+            deletedFavourites: const {
+              'public:653': 1700000002, // 1,700,000,002,000 ms (newer)
+              'public:uuid-653': 1700000001000,
+              'public:42': 1700000000,
+            },
+            favouriteUpdatedAtMs: const {
+              'public:653': 1500,
+              'public:uuid-653': 3000,
+            },
+            tweakUpdatedAtMs: const {
+              'public:42': 4000,
+              'public:uuid-42': 2500,
+            },
+          ),
+        ),
+        const {653: 'uuid-653', 42: 'uuid-42'},
+      );
+      expect(remapped.snapshot.crossTrackSyncState.deletedFavourites, {
+        'public:uuid-653': 1700000002,
+        'public:uuid-42': 1700000000,
+      });
+      expect(remapped.snapshot.crossTrackSyncState.favouriteUpdatedAtMs, {
+        'public:uuid-653': 3000,
+      });
+      expect(remapped.snapshot.crossTrackSyncState.tweakUpdatedAtMs, {
+        'public:uuid-42': 4000,
+      });
     });
   });
 }

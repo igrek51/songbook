@@ -16,42 +16,42 @@ bool redirectWebToOAuth(String url) => false;
 /// (`http://127.0.0.1:8765/oauth/callback`).
 const int kLinuxLoopbackOAuthPort = 8765;
 
-/// On Linux desktop, binds `127.0.0.1:8765` HTTP callback server,
-/// launches the system browser with PKCE, exchanges the code, and shuts down.
-Future<bool?> tryLoopbackDriveSignIn({
+/// Serves the loopback OAuth callback on an already-bound [server] until
+/// `/oauth/callback` completes, [bridge.openExternalUrl] fails, or [timeout]
+/// expires (closing [server] to terminate the single-subscription stream).
+Future<bool> serveLoopbackDriveOAuth({
+  required HttpServer server,
   required DriveBackupClient driveClient,
   required PlatformBridge bridge,
+  Duration timeout = const Duration(minutes: 3),
 }) async {
-  if (!Platform.isLinux) return null;
-  HttpServer? server;
+  Timer? deadlineTimer;
+  var ok = false;
   try {
-    server = await HttpServer.bind(
-      InternetAddress.loopbackIPv4,
-      kLinuxLoopbackOAuthPort,
-    );
     final redirectUri = 'http://127.0.0.1:${server.port}/oauth/callback';
     final authUri = await driveClient.beginAuthorization(
       redirectUri: redirectUri,
     );
     final opened = await bridge.openExternalUrl(authUri.toString());
     if (!opened) {
-      await server.close(force: true);
       return false;
     }
 
-    final deadline = DateTime.now().add(const Duration(minutes: 3));
-    var ok = false;
-    while (true) {
-      final remaining = deadline.difference(DateTime.now());
-      if (remaining <= Duration.zero) {
-        break;
-      }
-      final req = await server.first.timeout(remaining);
+    deadlineTimer = Timer(timeout, () {
+      unawaited(server.close(force: true));
+    });
+
+    await for (final req in server) {
       if (req.uri.path != '/oauth/callback') {
-        req.response.statusCode = HttpStatus.notFound;
-        await req.response.close();
+        try {
+          req.response.statusCode = HttpStatus.notFound;
+          await req.response.close();
+        } catch (_) {}
         continue;
       }
+      deadlineTimer?.cancel();
+      deadlineTimer = null;
+
       final callbackUri = Uri.parse(
         'http://127.0.0.1:${server.port}${req.uri}',
       );
@@ -60,19 +60,47 @@ Future<bool?> tryLoopbackDriveSignIn({
       } catch (_) {
         ok = false;
       }
-      req.response.headers.contentType = ContentType.html;
-      req.response.write(
-        ok
-            ? '<html><body><h2>Songbook connected to Google Drive</h2><p>You can close this tab and return to Songbook.</p></body></html>'
-            : '<html><body><h2>Sign-in did not complete</h2><p>Please return to Songbook and try again.</p></body></html>',
-      );
-      await req.response.close();
+      try {
+        req.response.headers.contentType = ContentType.html;
+        req.response.write(
+          ok
+              ? '<html><body><h2>Songbook connected to Google Drive</h2><p>You can close this tab and return to Songbook.</p></body></html>'
+              : '<html><body><h2>Sign-in did not complete</h2><p>Please return to Songbook and try again.</p></body></html>',
+        );
+        await req.response.close();
+      } catch (_) {}
       break;
     }
-    await server.close(force: true);
     return ok;
   } catch (_) {
-    await server?.close(force: true);
+    return ok;
+  } finally {
+    deadlineTimer?.cancel();
+    try {
+      await server.close(force: true);
+    } catch (_) {}
+  }
+}
+
+/// On Linux desktop, binds `127.0.0.1:8765` HTTP callback server,
+/// launches the system browser with PKCE, exchanges the code, and shuts down.
+Future<bool?> tryLoopbackDriveSignIn({
+  required DriveBackupClient driveClient,
+  required PlatformBridge bridge,
+}) async {
+  if (!Platform.isLinux) return null;
+  final HttpServer server;
+  try {
+    server = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      kLinuxLoopbackOAuthPort,
+    );
+  } catch (_) {
     return false;
   }
+  return serveLoopbackDriveOAuth(
+    server: server,
+    driveClient: driveClient,
+    bridge: bridge,
+  );
 }

@@ -1,0 +1,7 @@
+Songbook 2.0.2:
+- Atomowa synchronizacja z Dyskiem Google i poprawione łączenie ustawień (LWW)
+- Lepsze łączenie danych przy migracji z v1, kopiach dziennych i mapowaniu ID
+- Ochrona dekodera linków udostępniania przed zbyt dużymi danymi
+- Poprawki nawigacji kolejki SongCast, wyścigów rozłączania i zawijania tekstu
+- Poprawki wątków mikrofonu/audio w Androidzie, wykluczeń kopii i OAuth (Linux)
+- Ochrona przed utratą zmian w edytorze admina i poprawki wyścigów logowania

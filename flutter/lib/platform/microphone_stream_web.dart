@@ -213,7 +213,13 @@ class _WebMicrophoneStream implements MicrophoneStream {
       return const MicrophoneStartResult(status: MicrophoneStartStatus.started);
     } catch (e) {
       _stopTracks(stream);
-      await _stopInternal(bumpGeneration: false);
+      if (gen == _generation) {
+        await _stopInternal(bumpGeneration: false);
+      } else if (ctx != null) {
+        try {
+          await ctx.close().toDart.timeout(const Duration(milliseconds: 500));
+        } catch (_) {}
+      }
       final msg = e.toString();
       final lower = msg.toLowerCase();
       if (lower.contains('notallowed') ||

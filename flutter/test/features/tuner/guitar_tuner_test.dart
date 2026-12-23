@@ -128,9 +128,11 @@ class _FakeMicrophoneStream implements MicrophoneStream {
     this.startResult = const MicrophoneStartResult(
       status: MicrophoneStartStatus.started,
     ),
+    this.onStop,
   });
 
   MicrophoneStartResult startResult;
+  Future<void> Function()? onStop;
   final StreamController<MicrophoneAudioChunk> _controller =
       StreamController<MicrophoneAudioChunk>.broadcast();
   bool started = false;
@@ -213,6 +215,10 @@ class _FakeMicrophoneStream implements MicrophoneStream {
   Future<void> stop() async {
     stopped = true;
     started = false;
+    final handler = onStop;
+    if (handler != null) {
+      await handler();
+    }
   }
 
   @override
@@ -1046,6 +1052,96 @@ void main() {
               .data,
           'A2',
         );
+      },
+    );
+
+    testWidgets(
+      'stale _stopListening completion does not clobber a newer listening session',
+      (tester) async {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final pendingStop = Completer<void>();
+        var stopCalls = 0;
+        final fakeMic = _FakeMicrophoneStream(
+          onStop: () {
+            stopCalls++;
+            if (stopCalls == 1) {
+              return pendingStop.future;
+            }
+            return Future<void>.value();
+          },
+        );
+        addTearDown(fakeMic.dispose);
+
+        final router = createAppRouter(initialLocation: AppRoutes.tuner);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              microphoneStreamProvider.overrideWithValue(fakeMic),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(fakeMic.started, isTrue);
+
+        // Backgrounding starts _stopListening() and blocks on pendingStop.future.
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+        expect(stopCalls, 1);
+
+        // Returning to foreground starts a brand-new listening session before
+        // the previous mic.stop() call finishes.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(fakeMic.started, isTrue);
+
+        // Emit A4 on the new session.
+        fakeMic.emitHopStream(440.0, hopCount: 16, gain: 0.12);
+        await tester.pump();
+        await tester.pump();
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey<String>('tuner_active_note')),
+              )
+              .data,
+          'A4',
+        );
+        expect(find.byIcon(Icons.mic), findsOneWidget);
+
+        // Completing the stale stop() must NOT reset the active session or UI.
+        pendingStop.complete();
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey<String>('tuner_active_note')),
+              )
+              .data,
+          'A4',
+        );
+        expect(find.byIcon(Icons.mic), findsOneWidget);
+        expect(find.byIcon(Icons.mic_off_outlined), findsNothing);
       },
     );
   });

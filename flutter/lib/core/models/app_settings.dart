@@ -21,6 +21,7 @@ class AppSettings {
     this.autoscrollAutostart = false,
     this.autoscrollForwardNextSong = false,
     this.autoscrollShowEyeFocus = true,
+    this.autoscrollDoubleTapStart = true,
     this.autoscrollIndividualSpeed = false,
     this.mediaButtonBehaviour = MediaButtonBehaviour.scrollDownNextSong,
     this.customSongsOrdering = CustomSongsOrdering.sortByTitle,
@@ -36,6 +37,8 @@ class AppSettings {
     this.horizontalScroll = false,
     this.forceSharpNotes = false,
     this.editorShowPreview = true,
+    this.editorKeepVersionHistory = true,
+    this.showPreviewToolbar = true,
     this.songLyricsSearch = true,
     this.refreshCatalogOnStartup = true,
     this.syncBackupAutomatically = true,
@@ -74,6 +77,7 @@ class AppSettings {
   final bool autoscrollAutostart;
   final bool autoscrollForwardNextSong;
   final bool autoscrollShowEyeFocus;
+  final bool autoscrollDoubleTapStart;
   final bool autoscrollIndividualSpeed;
   final MediaButtonBehaviour mediaButtonBehaviour;
   final CustomSongsOrdering customSongsOrdering;
@@ -89,6 +93,8 @@ class AppSettings {
   final bool horizontalScroll;
   final bool forceSharpNotes;
   final bool editorShowPreview;
+  final bool editorKeepVersionHistory;
+  final bool showPreviewToolbar;
   final bool songLyricsSearch;
   final bool refreshCatalogOnStartup;
   final bool syncBackupAutomatically;
@@ -121,6 +127,7 @@ class AppSettings {
     bool? autoscrollAutostart,
     bool? autoscrollForwardNextSong,
     bool? autoscrollShowEyeFocus,
+    bool? autoscrollDoubleTapStart,
     bool? autoscrollIndividualSpeed,
     MediaButtonBehaviour? mediaButtonBehaviour,
     CustomSongsOrdering? customSongsOrdering,
@@ -136,6 +143,8 @@ class AppSettings {
     bool? horizontalScroll,
     bool? forceSharpNotes,
     bool? editorShowPreview,
+    bool? editorKeepVersionHistory,
+    bool? showPreviewToolbar,
     bool? songLyricsSearch,
     bool? refreshCatalogOnStartup,
     bool? syncBackupAutomatically,
@@ -173,6 +182,8 @@ class AppSettings {
           autoscrollForwardNextSong ?? this.autoscrollForwardNextSong,
       autoscrollShowEyeFocus:
           autoscrollShowEyeFocus ?? this.autoscrollShowEyeFocus,
+      autoscrollDoubleTapStart:
+          autoscrollDoubleTapStart ?? this.autoscrollDoubleTapStart,
       autoscrollIndividualSpeed:
           autoscrollIndividualSpeed ?? this.autoscrollIndividualSpeed,
       mediaButtonBehaviour: mediaButtonBehaviour ?? this.mediaButtonBehaviour,
@@ -191,6 +202,9 @@ class AppSettings {
       horizontalScroll: horizontalScroll ?? this.horizontalScroll,
       forceSharpNotes: forceSharpNotes ?? this.forceSharpNotes,
       editorShowPreview: editorShowPreview ?? this.editorShowPreview,
+      editorKeepVersionHistory:
+          editorKeepVersionHistory ?? this.editorKeepVersionHistory,
+      showPreviewToolbar: showPreviewToolbar ?? this.showPreviewToolbar,
       songLyricsSearch: songLyricsSearch ?? this.songLyricsSearch,
       refreshCatalogOnStartup:
           refreshCatalogOnStartup ?? this.refreshCatalogOnStartup,
@@ -265,6 +279,8 @@ class AppSettings {
           (json['autoscroll_forward_next_song'] as bool?) ?? false,
       autoscrollShowEyeFocus:
           (json['autoscroll_show_eye_focus'] as bool?) ?? true,
+      autoscrollDoubleTapStart:
+          (json['autoscroll_double_tap_start'] as bool?) ?? true,
       autoscrollIndividualSpeed:
           (json['autoscroll_individual_speed'] as bool?) ?? false,
       mediaButtonBehaviour: MediaButtonBehaviour.fromId(
@@ -293,6 +309,9 @@ class AppSettings {
       horizontalScroll: (json['horizontal_scroll'] as bool?) ?? false,
       forceSharpNotes: (json['force_sharp_notes'] as bool?) ?? false,
       editorShowPreview: (json['editor_show_preview'] as bool?) ?? true,
+      editorKeepVersionHistory:
+          (json['editor_keep_version_history'] as bool?) ?? true,
+      showPreviewToolbar: (json['show_preview_toolbar'] as bool?) ?? true,
       songLyricsSearch: (json['song_lyrics_search'] as bool?) ?? true,
       refreshCatalogOnStartup:
           (json['refresh_catalog_on_startup'] as bool?) ?? true,
@@ -343,6 +362,7 @@ class AppSettings {
     'autoscroll_autostart': autoscrollAutostart,
     'autoscroll_forward_next_song': autoscrollForwardNextSong,
     'autoscroll_show_eye_focus': autoscrollShowEyeFocus,
+    'autoscroll_double_tap_start': autoscrollDoubleTapStart,
     'autoscroll_individual_speed': autoscrollIndividualSpeed,
     'media_button_behaviour_id': mediaButtonBehaviour.id,
     'custom_songs_ordering_id': customSongsOrdering.id,
@@ -358,6 +378,8 @@ class AppSettings {
     'horizontal_scroll': horizontalScroll,
     'force_sharp_notes': forceSharpNotes,
     'editor_show_preview': editorShowPreview,
+    'editor_keep_version_history': editorKeepVersionHistory,
+    'show_preview_toolbar': showPreviewToolbar,
     'song_lyrics_search': songLyricsSearch,
     'refresh_catalog_on_startup': refreshCatalogOnStartup,
     'sync_backup_automatically': syncBackupAutomatically,
@@ -397,6 +419,7 @@ class AppSettings {
           autoscrollAutostart == other.autoscrollAutostart &&
           autoscrollForwardNextSong == other.autoscrollForwardNextSong &&
           autoscrollShowEyeFocus == other.autoscrollShowEyeFocus &&
+          autoscrollDoubleTapStart == other.autoscrollDoubleTapStart &&
           autoscrollIndividualSpeed == other.autoscrollIndividualSpeed &&
           mediaButtonBehaviour == other.mediaButtonBehaviour &&
           customSongsOrdering == other.customSongsOrdering &&
@@ -412,6 +435,8 @@ class AppSettings {
           horizontalScroll == other.horizontalScroll &&
           forceSharpNotes == other.forceSharpNotes &&
           editorShowPreview == other.editorShowPreview &&
+          editorKeepVersionHistory == other.editorKeepVersionHistory &&
+          showPreviewToolbar == other.showPreviewToolbar &&
           songLyricsSearch == other.songLyricsSearch &&
           refreshCatalogOnStartup == other.refreshCatalogOnStartup &&
           syncBackupAutomatically == other.syncBackupAutomatically &&
@@ -445,6 +470,7 @@ class AppSettings {
     autoscrollAutostart,
     autoscrollForwardNextSong,
     autoscrollShowEyeFocus,
+    autoscrollDoubleTapStart,
     autoscrollIndividualSpeed,
     mediaButtonBehaviour,
     customSongsOrdering,
@@ -460,6 +486,8 @@ class AppSettings {
     horizontalScroll,
     forceSharpNotes,
     editorShowPreview,
+    editorKeepVersionHistory,
+    showPreviewToolbar,
     songLyricsSearch,
     refreshCatalogOnStartup,
     syncBackupAutomatically,

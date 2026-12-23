@@ -98,9 +98,21 @@ class _AdminProposalEditorScreenState
     );
 
     final rawKey = p.metadata['key'];
-    _key = rawKey is num ? rawKey.toInt() : null;
+    _key = (rawKey is num &&
+            rawKey.isFinite &&
+            rawKey.truncateToDouble() == rawKey &&
+            rawKey >= 0 &&
+            rawKey <= 11)
+        ? rawKey.toInt()
+        : null;
     final rawCapo = p.metadata['capo'];
-    _capo = rawCapo is num && rawCapo.toInt() > 0 ? rawCapo.toInt() : null;
+    _capo = (rawCapo is num &&
+            rawCapo.isFinite &&
+            rawCapo.truncateToDouble() == rawCapo &&
+            rawCapo >= 1 &&
+            rawCapo <= 12)
+        ? rawCapo.toInt()
+        : null;
     final rawNot = p.metadata['chords_notation'];
     _notation = (rawNot is num ? ChordsNotation.fromId(rawNot.toInt()) : null) ??
         ChordsNotation.english;

@@ -7,7 +7,7 @@ import 'client_info_stub.dart'
 /// Current Songbook application version.
 const String kAppVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '2.0.0',
+  defaultValue: '2.0.2',
 );
 
 /// Resolves a normalized client platform label for feedback & bug reports:

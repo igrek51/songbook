@@ -260,6 +260,15 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.autoscroll,
   ),
   _SearchableSettingEntry(
+    keyId: 'autoscroll_double_tap',
+    title: 'Double-tap to start autoscroll',
+    titlePl: 'Dwukrotne dotknięcie uruchamia przewijanie',
+    subtitle: 'Double-tap anywhere on lyrics to start scrolling (single tap stops it)',
+    subtitlePl: 'Dwukrotnie dotknij tekstu, aby uruchomić przewijanie (pojedyncze zatrzymuje)',
+    keywords: 'double tap autoscroll start gesture dwukrotne dotknięcie autoprzewijanie gest',
+    category: _SettingsCategory.autoscroll,
+  ),
+  _SearchableSettingEntry(
     keyId: 'hardware_controls',
     title: 'Volume keys & headset button',
     titlePl: 'Przyciski głośności i słuchawek',
@@ -324,6 +333,15 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     subtitle: 'Export, merge, restore backups, or import Android v1 .bak',
     subtitlePl: 'Eksportuj, łącz, przywracaj kopie lub importuj plik v1 .bak',
     keywords: 'backup export import restore migration bak json drive kopia dysk',
+    category: _SettingsCategory.backup,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'editor_version_history',
+    title: 'Keep editor version history',
+    titlePl: 'Zachowuj historię wersji w edytorze',
+    subtitle: 'Save up to 10 automatic local rollback snapshots whenever you edit a custom song',
+    subtitlePl: 'Zapisuj automatycznie do 10 lokalnych kopii wersji przy każdej edycji własnej piosenki',
+    keywords: 'history snapshots rollback version editor custom songs historia wersji migawki edytor',
     category: _SettingsCategory.backup,
   ),
   _SearchableSettingEntry(
@@ -1491,6 +1509,27 @@ class _AutoscrollSettingsBody extends ConsumerWidget {
           value: settings.autoscrollAutostart,
           onChanged: (v) => save(settings.copyWith(autoscrollAutostart: v)),
         ),
+        wrap(
+          'autoscroll_double_tap',
+          SwitchListTile(
+            key: const ValueKey<String>('autoscroll_double_tap_start_switch'),
+            title: Text(
+              s.t(
+                'Double-tap to start autoscroll',
+                'Dwukrotne dotknięcie uruchamia przewijanie',
+              ),
+            ),
+            subtitle: Text(
+              s.t(
+                'Double-tap anywhere on lyrics to start scrolling (single tap stops it)',
+                'Dwukrotnie dotknij tekstu, aby uruchomić przewijanie (pojedyncze zatrzymuje)',
+              ),
+            ),
+            value: settings.autoscrollDoubleTapStart,
+            onChanged: (v) =>
+                save(settings.copyWith(autoscrollDoubleTapStart: v)),
+          ),
+        ),
         SwitchListTile(
           title: Text(
             s.t('Auto-advance to next song', 'Przejdź do następnej piosenki'),
@@ -2507,10 +2546,8 @@ class _BackupAccountSettingsBodyState
     setState(() => _busy = true);
     try {
       final report = await ref
-          .read(driveBackupClientProvider)
-          .restoreFromDrive(
-            backupService: ref.read(portableBackupServiceProvider),
-          );
+          .read(libraryControllerProvider.notifier)
+          .restoreFromDrive();
       if (report == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -2526,7 +2563,6 @@ class _BackupAccountSettingsBodyState
         }
         return;
       }
-      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -3356,6 +3392,34 @@ class _BackupAccountSettingsBodyState
           ],
         ],
         const Divider(),
+        _SectionLabel(s.t('Editor History', 'Historia edytora')),
+        wrap(
+          'editor_version_history',
+          SwitchListTile(
+            key: const ValueKey<String>('editor_keep_version_history_switch'),
+            title: Text(
+              s.t(
+                'Keep editor version history',
+                'Zachowuj historię wersji w edytorze',
+              ),
+            ),
+            subtitle: Text(
+              s.t(
+                'Save up to 10 automatic local rollback snapshots whenever you edit a custom song',
+                'Zapisuj automatycznie do 10 lokalnych kopii wersji przy każdej edycji własnej piosenki',
+              ),
+            ),
+            value: settings.editorKeepVersionHistory,
+            onChanged: (v) => unawaited(
+              ref
+                  .read(libraryControllerProvider.notifier)
+                  .updateSettings(
+                    settings.copyWith(editorKeepVersionHistory: v),
+                  ),
+            ),
+          ),
+        ),
+        const Divider(),
         _SectionLabel(s.t('Privacy & Data', 'Prywatność i dane')),
         ListTile(
           leading: Icon(Icons.delete_forever_outlined, color: colorScheme.error),
@@ -3520,7 +3584,7 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
         const Divider(),
         ListTile(
           leading: const Icon(Icons.info_outline),
-          title: const Text('Songbook 2.0.0'),
+          title: const Text('Songbook $kAppVersion'),
           subtitle: Text(
             s.t(
               'Catalog v${library.syncState.catalogVersion} · rev ${library.syncState.lastRevision} · ${library.publicSongs.length} song${library.publicSongs.length == 1 ? '' : 's'}',

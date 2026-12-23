@@ -11,9 +11,11 @@ import '../../core/api/api_providers.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/catalog_store.dart';
 import '../../core/storage/device_identity_service.dart';
+import '../../core/storage/drift/drift_user_data_store.dart';
 import '../../core/storage/migration/legacy_v1_migrator.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/user_data_store.dart';
+import '../../platform/client_info.dart';
 import '../../platform/secure_kv.dart';
 
 /// Build-time OAuth 2.0 client ID for optional 1-tap Google Drive sync.
@@ -93,7 +95,7 @@ class PortableBackupService {
     final snapshot = await userDataStore.exportSnapshot();
     final payload = <String, Object?>{
       ...snapshot.toJson(),
-      'app_version': '2.0.0',
+      'app_version': kAppVersion,
       'exported_at': DateTime.now().toUtc().toIso8601String(),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
@@ -183,6 +185,16 @@ class PortableBackupService {
   Future<({UserDataSnapshot snapshot, int remappedCount})>
   _remapSnapshotLegacyIds(UserDataSnapshot snapshot) async {
     final legacyMap = await catalogStore.getLegacyIdToUuidMap();
+    return remapSnapshotLegacyIdsWithMap(snapshot, legacyMap);
+  }
+
+  /// Remaps legacy numeric public song IDs across songs, favourites, playlists,
+  /// history, tweaks, and tombstone / LWW timestamp maps using [legacyMap].
+  static ({UserDataSnapshot snapshot, int remappedCount})
+  remapSnapshotLegacyIdsWithMap(
+    UserDataSnapshot snapshot,
+    Map<int, String> legacyMap,
+  ) {
     if (legacyMap.isEmpty) return (snapshot: snapshot, remappedCount: 0);
     var count = 0;
 
@@ -242,21 +254,55 @@ class PortableBackupService {
         historyByKey[next.storageKey] = next;
       }
     }
-    final tweaksByKey = <String, SongTweak>{};
+    final tweaksByKey = <String, ({SongTweak tweak, bool wasLegacy})>{};
     for (final tweak in snapshot.tweaks) {
+      final wasLegacy = tweak.songRef.needsLegacyRemap;
       final m = remapRef(tweak.songRef);
-      tweaksByKey[m.storageKey] = tweak.copyWith(songRef: m);
+      final next = tweak.copyWith(songRef: m);
+      final prev = tweaksByKey[m.storageKey];
+      if (prev == null || (prev.wasLegacy && !wasLegacy)) {
+        tweaksByKey[m.storageKey] = (tweak: next, wasLegacy: wasLegacy);
+      }
     }
+
+    final sync = snapshot.crossTrackSyncState;
+    final remappedDelFavs = DriftUserDataStore.remapLegacyPublicKeyTimestamps(
+      sync.deletedFavourites,
+      legacyMap,
+      normalizeTombstone: true,
+    );
+    final remappedFavTs = DriftUserDataStore.remapLegacyPublicKeyTimestamps(
+      sync.favouriteUpdatedAtMs,
+      legacyMap,
+    );
+    final remappedTweakTs = DriftUserDataStore.remapLegacyPublicKeyTimestamps(
+      sync.tweakUpdatedAtMs,
+      legacyMap,
+    );
+    count +=
+        remappedDelFavs.remappedCount +
+        remappedFavTs.remappedCount +
+        remappedTweakTs.remappedCount;
+    final mappedSync =
+        (remappedDelFavs.changed ||
+            remappedFavTs.changed ||
+            remappedTweakTs.changed)
+        ? sync.copyWith(
+            deletedFavourites: remappedDelFavs.map,
+            favouriteUpdatedAtMs: remappedFavTs.map,
+            tweakUpdatedAtMs: remappedTweakTs.map,
+          )
+        : sync;
 
     return (
       snapshot: UserDataSnapshot(
         schemaVersion: snapshot.schemaVersion,
         customSongs: mappedSongs,
-        crossTrackSyncState: snapshot.crossTrackSyncState,
+        crossTrackSyncState: mappedSync,
         favourites: mappedFavs,
         playlists: mappedPlaylists,
         history: historyByKey.values.toList(growable: false),
-        tweaks: tweaksByKey.values.toList(growable: false),
+        tweaks: [for (final item in tweaksByKey.values) item.tweak],
         settings: snapshot.settings,
       ),
       remappedCount: count,
@@ -749,13 +795,22 @@ class PortableBackupService {
     return {for (final k in keys) k: m[k]!};
   }
 
+  /// Rating prompt counters merged monotonically rather than via LWW.
+  static const Set<String> monotonicRatingKeys = <String>{
+    'rating_prompt_shown',
+    'rating_songs_opened_count',
+    'rating_milestones',
+  };
+
   /// Portable settings JSON with device-local fields and custom-song-domain
   /// fields stripped so `songbook-settings.json` tracks only settings backup.
-  static Map<String, Object?> _portableSettingsMap(AppSettings settings) {
+  static Map<String, Object?> portableSettingsMap(AppSettings settings) {
     final map = Map<String, Object?>.from(settings.toJson());
     map.remove('last_drive_backup_timestamp');
     map.remove('local_backup_folder_uri');
     map.remove('auto_backup_to_local_folder');
+    map.remove('sync_backup_automatically');
+    map.remove('keep_custom_songs_in_sync');
     map.remove('custom_song_folders');
     map.remove('custom_songs_ordering_id');
     return map;
@@ -770,7 +825,7 @@ class PortableBackupService {
     return <String, Object?>{
       'schema_version': snapshot.schemaVersion,
       'kind': 'custom_songs',
-      'app_version': '2.0.0',
+      'app_version': kAppVersion,
       'exported_at': DateTime.now().toUtc().toIso8601String(),
       'custom_songs': [for (final s in snapshot.customSongs) s.toJson()],
       'custom_song_folders': snapshot.settings.customSongFolders,
@@ -900,15 +955,25 @@ class PortableBackupService {
   static Map<String, Object?> exportSettingsPayload(
     UserDataSnapshot snapshot, {
     int settingsUpdatedAtMs = 0,
+    Map<String, int> settingsFieldUpdatedAtMs = const {},
+    String? adminToken,
+    int adminTokenUpdatedAtMs = 0,
   }) {
     final sync = snapshot.crossTrackSyncState;
+    final cleanAdminToken = adminToken?.trim() ?? '';
     return <String, Object?>{
       'schema_version': snapshot.schemaVersion,
       'kind': 'settings',
-      'app_version': '2.0.0',
+      'app_version': kAppVersion,
       'exported_at': DateTime.now().toUtc().toIso8601String(),
       'settings_updated_at_ms': settingsUpdatedAtMs,
-      'settings': _portableSettingsMap(snapshot.settings),
+      if (settingsFieldUpdatedAtMs.isNotEmpty)
+        'settings_field_updated_at_ms': _sortedIntMap(settingsFieldUpdatedAtMs),
+      if (cleanAdminToken.isNotEmpty || adminTokenUpdatedAtMs > 0) ...{
+        'admin_token': cleanAdminToken,
+        'admin_token_updated_at_ms': adminTokenUpdatedAtMs,
+      },
+      'settings': portableSettingsMap(snapshot.settings),
       'playlists': [for (final p in snapshot.playlists) p.toJson()],
       'favourites': [for (final f in snapshot.favourites) f.toJson()],
       'tweaks': [for (final t in snapshot.tweaks) t.toJson()],
@@ -922,22 +987,30 @@ class PortableBackupService {
   }
 
   /// Deterministic content digest over the Settings file domain (settings,
-  /// playlists, favorites, tweaks, and their tombstones/timestamps).
-  static String computeSettingsDigest(UserDataSnapshot snapshot) {
+  /// admin token hash, playlists, favorites, tweaks, and their metadata).
+  static String computeSettingsDigest(
+    UserDataSnapshot snapshot, {
+    String? adminToken,
+  }) {
     final playlists = List<Playlist>.of(snapshot.playlists)
       ..sort((a, b) => a.id.compareTo(b.id));
     final favs = snapshot.favourites.map((f) => f.storageKey).toList()..sort();
     final tweaks = List<SongTweak>.of(snapshot.tweaks)
       ..sort((a, b) => a.songRef.storageKey.compareTo(b.songRef.storageKey));
     final sync = snapshot.crossTrackSyncState;
-    final portableSettings = _portableSettingsMap(snapshot.settings);
-    final sortedSettingsKeys = portableSettings.keys.toList()..sort();
+    final portableMap = portableSettingsMap(snapshot.settings);
+    final sortedSettingsKeys = portableMap.keys.toList()..sort();
     final canonicalSettings = <String, Object?>{
-      for (final k in sortedSettingsKeys) k: portableSettings[k],
+      for (final k in sortedSettingsKeys) k: portableMap[k],
     };
+    final cleanToken = adminToken?.trim() ?? '';
+    final adminTokenHash = cleanToken.isEmpty
+        ? ''
+        : sha256.convert(utf8.encode(cleanToken)).toString();
 
     final canonical = jsonEncode(<String, Object?>{
       'settings': canonicalSettings,
+      'admin_token_hash': adminTokenHash,
       'playlists': [for (final p in playlists) p.toJson()],
       'favs': favs,
       'tweaks': [for (final t in tweaks) t.toJson()],
@@ -950,13 +1023,23 @@ class PortableBackupService {
     return sha256.convert(utf8.encode(canonical)).toString();
   }
 
-  /// Merges a parsed `songbook-settings.json` payload into [local], updating
-  /// settings, playlists, favorites, tweaks, and history while keeping custom
-  /// songs and custom song folders untouched.
-  static UserDataSnapshot mergeSettingsPayload(
+  /// Merges a parsed `songbook-settings.json` payload into [local] using
+  /// per-preference Last-Write-Wins timestamps (plus `admin_token` LWW),
+  /// keeping custom songs and custom song folders untouched.
+  static ({
+    UserDataSnapshot snapshot,
+    Map<String, int> fieldTimestamps,
+    int settingsUpdatedAtMs,
+    String adminToken,
+    int adminTokenUpdatedAtMs,
+  })
+  mergeSettingsPayloadWithMeta(
     UserDataSnapshot local,
     Map<String, Object?> remoteJson, {
     int localSettingsUpdatedAtMs = 0,
+    Map<String, int> localFieldTimestamps = const {},
+    String? localAdminToken,
+    int localAdminTokenUpdatedAtMs = 0,
   }) {
     final rawSyncState = remoteJson['cross_track_sync_state'];
     final legacySyncMap = rawSyncState is Map
@@ -994,13 +1077,17 @@ class PortableBackupService {
             ),
     ];
     final rawSettings = remoteJson['settings'];
-    final remoteSettings = rawSettings is Map
-        ? AppSettings.fromJson(
-            rawSettings.map((k, v) => MapEntry(k.toString(), v)),
-          )
+    final rawSettingsMap = rawSettings is Map
+        ? rawSettings.map((k, v) => MapEntry(k.toString(), v))
+        : null;
+    final remoteSettings = rawSettingsMap != null
+        ? AppSettings.fromJson(rawSettingsMap)
         : null;
     final remoteSettingsUpdatedAtMs =
         (remoteJson['settings_updated_at_ms'] as num?)?.toInt() ?? 0;
+    final remoteFieldTimestamps = _parseIntMap(
+      remoteJson['settings_field_updated_at_ms'],
+    );
 
     final incoming = UserDataSnapshot(
       schemaVersion:
@@ -1036,12 +1123,44 @@ class PortableBackupService {
 
     final merged = mergeSnapshots(local, incoming);
 
-    final preferRemotePrefs =
-        remoteSettings != null &&
-        (remoteSettingsUpdatedAtMs > localSettingsUpdatedAtMs ||
-            localSettingsUpdatedAtMs == 0);
-    final baseSettings = preferRemotePrefs ? remoteSettings : local.settings;
-    final mergedSettings = baseSettings.copyWith(
+    final localPortable = portableSettingsMap(local.settings);
+    final remotePortable = remoteSettings != null
+        ? portableSettingsMap(remoteSettings)
+        : const <String, Object?>{};
+    final mergedPortable = Map<String, Object?>.of(localPortable);
+    final mergedFieldTs = <String, int>{};
+
+    final allPrefKeys = <String>{
+      ...localPortable.keys,
+      ...remotePortable.keys,
+    }..removeAll(monotonicRatingKeys);
+
+    final cleanLocalFieldTs = Map<String, int>.of(localFieldTimestamps)
+      ..removeWhere((k, _) => monotonicRatingKeys.contains(k));
+    final cleanRemoteFieldTs = Map<String, int>.of(remoteFieldTimestamps)
+      ..removeWhere((k, _) => monotonicRatingKeys.contains(k));
+    final localHasFieldTs = cleanLocalFieldTs.isNotEmpty;
+    final remoteHasFieldTs = cleanRemoteFieldTs.isNotEmpty;
+    for (final key in allPrefKeys) {
+      final hasRemote = remoteSettings != null && remotePortable.containsKey(key);
+      final lTs =
+          cleanLocalFieldTs[key] ??
+          (localHasFieldTs ? 0 : localSettingsUpdatedAtMs);
+      final rTs = hasRemote
+          ? (cleanRemoteFieldTs[key] ??
+                (remoteHasFieldTs ? 0 : remoteSettingsUpdatedAtMs))
+          : 0;
+      if (hasRemote &&
+          (rTs > lTs || (lTs == 0 && localSettingsUpdatedAtMs == 0))) {
+        mergedPortable[key] = remotePortable[key];
+      }
+      final maxTs = rTs > lTs ? rTs : lTs;
+      if (maxTs > 0) {
+        mergedFieldTs[key] = maxTs;
+      }
+    }
+
+    final mergedSettings = AppSettings.fromJson(mergedPortable).copyWith(
       // Preserve custom-songs-domain fields from local.
       customSongFolders: local.settings.customSongFolders,
       customSongsOrdering: local.settings.customSongsOrdering,
@@ -1057,23 +1176,66 @@ class PortableBackupService {
       ratingMilestones: merged.settings.ratingMilestones,
     );
 
-    return UserDataSnapshot(
-      schemaVersion: local.schemaVersion,
-      customSongs: local.customSongs,
-      crossTrackSyncState: local.crossTrackSyncState.copyWith(
-        deletedPlaylists: merged.crossTrackSyncState.deletedPlaylists,
-        deletedFavourites: merged.crossTrackSyncState.deletedFavourites,
-        favouriteUpdatedAtMs: merged.crossTrackSyncState.favouriteUpdatedAtMs,
-        playlistUpdatedAtMs: merged.crossTrackSyncState.playlistUpdatedAtMs,
-        tweakUpdatedAtMs: merged.crossTrackSyncState.tweakUpdatedAtMs,
+    final cleanLocalToken = localAdminToken?.trim() ?? '';
+    final hasRemoteTokenField = remoteJson.containsKey('admin_token');
+    final cleanRemoteToken =
+        (remoteJson['admin_token'] as String?)?.trim() ?? '';
+    final remoteAdminTs =
+        (remoteJson['admin_token_updated_at_ms'] as num?)?.toInt() ?? 0;
+
+    String mergedAdminToken = cleanLocalToken;
+    int mergedAdminTs = localAdminTokenUpdatedAtMs;
+    if (hasRemoteTokenField) {
+      if (remoteAdminTs > localAdminTokenUpdatedAtMs ||
+          (localAdminTokenUpdatedAtMs == 0 &&
+              cleanLocalToken.isEmpty &&
+              cleanRemoteToken.isNotEmpty)) {
+        mergedAdminToken = cleanRemoteToken;
+        mergedAdminTs = remoteAdminTs;
+      }
+    }
+
+    final mergedMaxSettingsTs = remoteSettingsUpdatedAtMs >
+            localSettingsUpdatedAtMs
+        ? remoteSettingsUpdatedAtMs
+        : localSettingsUpdatedAtMs;
+
+    return (
+      snapshot: UserDataSnapshot(
+        schemaVersion: local.schemaVersion,
+        customSongs: local.customSongs,
+        crossTrackSyncState: local.crossTrackSyncState.copyWith(
+          deletedPlaylists: merged.crossTrackSyncState.deletedPlaylists,
+          deletedFavourites: merged.crossTrackSyncState.deletedFavourites,
+          favouriteUpdatedAtMs: merged.crossTrackSyncState.favouriteUpdatedAtMs,
+          playlistUpdatedAtMs: merged.crossTrackSyncState.playlistUpdatedAtMs,
+          tweakUpdatedAtMs: merged.crossTrackSyncState.tweakUpdatedAtMs,
+        ),
+        favourites: merged.favourites,
+        playlists: merged.playlists,
+        history: merged.history,
+        tweaks: merged.tweaks,
+        settings: mergedSettings,
       ),
-      favourites: merged.favourites,
-      playlists: merged.playlists,
-      history: merged.history,
-      tweaks: merged.tweaks,
-      settings: mergedSettings,
+      fieldTimestamps: mergedFieldTs,
+      settingsUpdatedAtMs: mergedMaxSettingsTs,
+      adminToken: mergedAdminToken,
+      adminTokenUpdatedAtMs: mergedAdminTs,
     );
   }
+
+  /// Merges a parsed `songbook-settings.json` payload into [local], updating
+  /// settings, playlists, favorites, tweaks, and history while keeping custom
+  /// songs and custom song folders untouched.
+  static UserDataSnapshot mergeSettingsPayload(
+    UserDataSnapshot local,
+    Map<String, Object?> remoteJson, {
+    int localSettingsUpdatedAtMs = 0,
+  }) => mergeSettingsPayloadWithMeta(
+    local,
+    remoteJson,
+    localSettingsUpdatedAtMs: localSettingsUpdatedAtMs,
+  ).snapshot;
 }
 
 @immutable
@@ -1184,8 +1346,13 @@ class DriveBackupClient {
 
   final StreamController<DriveAuthEvent> _authEventsController =
       StreamController<DriveAuthEvent>.broadcast();
+  final StreamController<void> _adminTokenSyncedController =
+      StreamController<void>.broadcast();
 
   Stream<DriveAuthEvent> get authEvents => _authEventsController.stream;
+
+  /// Emits whenever Google Drive sync updates the locally stored admin token.
+  Stream<void> get adminTokenSynced => _adminTokenSyncedController.stream;
 
   void notifyAuthError(String error) {
     if (!_authEventsController.isClosed) {
@@ -1196,6 +1363,9 @@ class DriveBackupClient {
   void dispose() {
     if (!_authEventsController.isClosed) {
       unawaited(_authEventsController.close());
+    }
+    if (!_adminTokenSyncedController.isClosed) {
+      unawaited(_adminTokenSyncedController.close());
     }
   }
 
@@ -1228,6 +1398,10 @@ class DriveBackupClient {
       'songbook.drive.settings_digest';
   static const String _localSettingsUpdatedAtKey =
       'songbook.drive.local_settings_updated_ms';
+  static const String _localSettingsFieldTsKey =
+      'songbook.drive.local_settings_field_ts';
+  static const String _localAdminTokenUpdatedAtKey =
+      'songbook.drive.local_admin_token_updated_ms';
   static const String _sharesFolderName = 'Shares';
   static const String _roleSharesFolder = 'shares_folder';
   static const String _rolePublicShare = 'public_share';
@@ -1238,6 +1412,51 @@ class DriveBackupClient {
   String _clientId;
   bool _serverOAuthEnabled = false;
   Future<String>? _inFlightRefresh;
+  Future<void> _syncLock = Future<void>.value();
+
+  Future<T> _withSyncLock<T>(Future<T> Function() action) {
+    final prev = _syncLock;
+    final completer = Completer<void>();
+    _syncLock = completer.future;
+    return () async {
+      await prev;
+      try {
+        return await action();
+      } finally {
+        completer.complete();
+      }
+    }();
+  }
+
+  static Map<String, int> _mergeMaxIntMaps(
+    Map<String, int> a,
+    Map<String, int> b,
+  ) {
+    final out = Map<String, int>.of(a);
+    for (final entry in b.entries) {
+      final prev = out[entry.key] ?? 0;
+      if (entry.value > prev) out[entry.key] = entry.value;
+    }
+    return out;
+  }
+
+  Future<UserDataSnapshot> _mergeAndImportSnapshot(
+    UserDataStore store,
+    ({UserDataSnapshot snapshot, bool shouldWrite}) Function(
+      UserDataSnapshot latestLocal,
+    )
+    mergeFn,
+  ) async {
+    if (store is DriftUserDataStore) {
+      return store.mergeAndImportSnapshot(mergeFn);
+    }
+    final latestLocal = await store.exportSnapshot();
+    final result = mergeFn(latestLocal);
+    if (result.shouldWrite) {
+      await store.importSnapshot(result.snapshot, replace: true);
+    }
+    return result.snapshot;
+  }
 
   String get clientId => _clientId;
 
@@ -1383,11 +1602,86 @@ class DriveBackupClient {
     await kv.delete(_pendingStateKey);
   }
 
+  Future<Map<String, int>> _readLocalFieldTimestamps() async {
+    final raw = await kv.read(_localSettingsFieldTsKey);
+    if (raw == null || raw.trim().isEmpty) return <String, int>{};
+    try {
+      final decoded = jsonDecode(raw);
+      return PortableBackupService._parseIntMap(decoded);
+    } catch (_) {
+      return <String, int>{};
+    }
+  }
+
+  Future<void> _writeLocalFieldTimestamps(Map<String, int> map) async {
+    await kv.write(
+      _localSettingsFieldTsKey,
+      jsonEncode(PortableBackupService._sortedIntMap(map)),
+    );
+  }
+
   /// Records when local app settings were edited so two-way settings sync can
   /// resolve preference conflicts via Last-Write-Wins.
   Future<void> markLocalSettingsModified([int? timestampMs]) async {
-    final ts = timestampMs ?? DateTime.now().millisecondsSinceEpoch;
+    final prev =
+        int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ?? 0;
+    final rawTs = timestampMs ?? DateTime.now().millisecondsSinceEpoch;
+    final ts = rawTs > prev ? rawTs : prev + 1;
     await kv.write(_localSettingsUpdatedAtKey, '$ts');
+  }
+
+  /// Records per-key modification timestamps for individual settings keys
+  /// (and `'admin_token'`) so two-way sync merges conflicting edits per field
+  /// via Last-Write-Wins instead of overwriting unrelated preferences.
+  Future<void> markLocalSettingsKeysModified(
+    Iterable<String> keys, [
+    int? timestampMs,
+    Iterable<String>? existingPrefKeys,
+  ]) async {
+    final keyList = keys
+        .where((k) => !PortableBackupService.monotonicRatingKeys.contains(k))
+        .toSet();
+    if (keyList.isEmpty) return;
+    final prevOverall =
+        int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ?? 0;
+    final prevAdminTs =
+        int.tryParse(await kv.read(_localAdminTokenUpdatedAtKey) ?? '') ?? 0;
+    final fieldTs = await _readLocalFieldTimestamps()
+      ..removeWhere(
+        (k, _) => PortableBackupService.monotonicRatingKeys.contains(k),
+      );
+    var maxExisting = prevOverall > prevAdminTs ? prevOverall : prevAdminTs;
+    for (final v in fieldTs.values) {
+      if (v > maxExisting) maxExisting = v;
+    }
+    final rawTs = timestampMs ?? DateTime.now().millisecondsSinceEpoch;
+    final ts = rawTs > maxExisting ? rawTs : maxExisting + 1;
+
+    final touchesAnyPref = keyList.any((k) => k != 'admin_token');
+    if (touchesAnyPref && fieldTs.isEmpty && prevOverall > 0) {
+      final backfillSource =
+          existingPrefKeys ??
+          PortableBackupService.portableSettingsMap(AppSettings()).keys;
+      for (final prefKey in backfillSource) {
+        if (!PortableBackupService.monotonicRatingKeys.contains(prefKey)) {
+          fieldTs[prefKey] = prevOverall;
+        }
+      }
+    }
+
+    var touchedPrefs = false;
+    for (final key in keyList) {
+      if (key == 'admin_token') {
+        await kv.write(_localAdminTokenUpdatedAtKey, '$ts');
+      } else {
+        fieldTs[key] = ts;
+        touchedPrefs = true;
+      }
+    }
+    if (touchedPrefs) {
+      await _writeLocalFieldTimestamps(fieldTs);
+      await kv.write(_localSettingsUpdatedAtKey, '$ts');
+    }
   }
 
   /// Runs a daily automatic Drive sync if enabled, signed in, and not yet
@@ -1499,27 +1793,31 @@ class DriveBackupClient {
       }
     }
 
-    final localFresh = await backupService.userDataStore.exportSnapshot();
-    final localFreshDigest = PortableBackupService.computeCustomSongsDigest(
-      localFresh,
-    );
-
-    var merged = localFresh;
+    UserDataSnapshot merged;
     var pulled = false;
     if (remoteMap != null) {
-      merged = PortableBackupService.mergeCustomSongsPayload(
-        localFresh,
-        remoteMap,
+      final fetchedMap = remoteMap;
+      merged = await _mergeAndImportSnapshot(
+        backupService.userDataStore,
+        (latestLocal) {
+          final latestLocalDigest =
+              PortableBackupService.computeCustomSongsDigest(latestLocal);
+          final next = PortableBackupService.mergeCustomSongsPayload(
+            latestLocal,
+            fetchedMap,
+          );
+          final nextDigest = PortableBackupService.computeCustomSongsDigest(
+            next,
+          );
+          final localChanged =
+              nextDigest != latestLocalDigest ||
+              _hasCustomSongHistoryDiff(latestLocal, next);
+          if (localChanged) pulled = true;
+          return (snapshot: next, shouldWrite: localChanged);
+        },
       );
-      final mergedDigestAfterPull =
-          PortableBackupService.computeCustomSongsDigest(merged);
-      final localChanged =
-          mergedDigestAfterPull != localFreshDigest ||
-          _hasCustomSongHistoryDiff(localFresh, merged);
-      if (localChanged) {
-        await backupService.userDataStore.importSnapshot(merged, replace: true);
-        pulled = true;
-      }
+    } else {
+      merged = await backupService.userDataStore.exportSnapshot();
     }
 
     var mergedDigest = PortableBackupService.computeCustomSongsDigest(merged);
@@ -1559,23 +1857,26 @@ class DriveBackupClient {
                   latestMap,
                 ),
               );
-          final latestLocal =
-              await backupService.userDataStore.exportSnapshot();
-          final latestLocalDigest =
-              PortableBackupService.computeCustomSongsDigest(latestLocal);
-          merged = PortableBackupService.mergeCustomSongsPayload(
-            latestLocal,
-            latestMap,
+          merged = await _mergeAndImportSnapshot(
+            backupService.userDataStore,
+            (latestLocal) {
+              final latestLocalDigest =
+                  PortableBackupService.computeCustomSongsDigest(latestLocal);
+              final next = PortableBackupService.mergeCustomSongsPayload(
+                latestLocal,
+                latestMap,
+              );
+              final nextDigest = PortableBackupService.computeCustomSongsDigest(
+                next,
+              );
+              final localChanged =
+                  nextDigest != latestLocalDigest ||
+                  _hasCustomSongHistoryDiff(latestLocal, next);
+              if (localChanged) pulled = true;
+              return (snapshot: next, shouldWrite: localChanged);
+            },
           );
           mergedDigest = PortableBackupService.computeCustomSongsDigest(merged);
-          if (mergedDigest != latestLocalDigest ||
-              _hasCustomSongHistoryDiff(latestLocal, merged)) {
-            await backupService.userDataStore.importSnapshot(
-              merged,
-              replace: true,
-            );
-            pulled = true;
-          }
           finalMd5 = latestMeta.md5Checksum;
           needsPush = mergedDigest != latestRemoteDigest;
         }
@@ -1598,16 +1899,119 @@ class DriveBackupClient {
     return (pulled: pulled, pushed: pushed, merged: merged);
   }
 
+  Future<
+    ({
+      bool pulled,
+      UserDataSnapshot merged,
+      String adminToken,
+      int adminTokenTs,
+      int settingsTs,
+      Map<String, int> fieldTs,
+    })
+  >
+  _pullAndMergeSettingsAtomically({
+    required PortableBackupService backupService,
+    required Map<String, Object?> remoteMap,
+    DeviceIdentityService? identityService,
+  }) async {
+    final localSettingsTsBefore =
+        int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ?? 0;
+    final localFieldTsBefore = await _readLocalFieldTimestamps();
+    final localAdminTokenBefore =
+        (await identityService?.getAdminToken())?.trim() ?? '';
+    final localAdminTsBefore =
+        int.tryParse(await kv.read(_localAdminTokenUpdatedAtKey) ?? '') ?? 0;
+
+    var pulled = false;
+    var mergedAdminToken = localAdminTokenBefore;
+    var mergedFieldTs = localFieldTsBefore;
+    var mergedSettingsTs = localSettingsTsBefore;
+    var mergedAdminTs = localAdminTsBefore;
+
+    final merged = await _mergeAndImportSnapshot(
+      backupService.userDataStore,
+      (latestLocal) {
+        final latestLocalDigest = PortableBackupService.computeSettingsDigest(
+          latestLocal,
+          adminToken: localAdminTokenBefore,
+        );
+        final mergeRes = PortableBackupService.mergeSettingsPayloadWithMeta(
+          latestLocal,
+          remoteMap,
+          localSettingsUpdatedAtMs: localSettingsTsBefore,
+          localFieldTimestamps: localFieldTsBefore,
+          localAdminToken: localAdminTokenBefore,
+          localAdminTokenUpdatedAtMs: localAdminTsBefore,
+        );
+        mergedAdminToken = mergeRes.adminToken;
+        mergedFieldTs = mergeRes.fieldTimestamps;
+        mergedSettingsTs = mergeRes.settingsUpdatedAtMs;
+        mergedAdminTs = mergeRes.adminTokenUpdatedAtMs;
+        final mergedDigestAfterPull =
+            PortableBackupService.computeSettingsDigest(
+              mergeRes.snapshot,
+              adminToken: mergedAdminToken,
+            );
+        final localChanged =
+            mergedDigestAfterPull != latestLocalDigest ||
+            _hasHistoryDiff(latestLocal, mergeRes.snapshot);
+        if (localChanged) pulled = true;
+        return (snapshot: mergeRes.snapshot, shouldWrite: localChanged);
+      },
+    );
+
+    final currentFieldTs = await _readLocalFieldTimestamps();
+    final finalFieldTs = _mergeMaxIntMaps(mergedFieldTs, currentFieldTs);
+    await _writeLocalFieldTimestamps(finalFieldTs);
+
+    final currentSettingsTs =
+        int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ?? 0;
+    final finalSettingsTs = currentSettingsTs > mergedSettingsTs
+        ? currentSettingsTs
+        : mergedSettingsTs;
+    await kv.write(_localSettingsUpdatedAtKey, '$finalSettingsTs');
+
+    final currentAdminTs =
+        int.tryParse(await kv.read(_localAdminTokenUpdatedAtKey) ?? '') ?? 0;
+    final finalAdminTs = currentAdminTs > mergedAdminTs
+        ? currentAdminTs
+        : mergedAdminTs;
+    await kv.write(_localAdminTokenUpdatedAtKey, '$finalAdminTs');
+
+    var effectiveAdminToken = mergedAdminToken;
+    if (identityService != null && currentAdminTs > localAdminTsBefore) {
+      effectiveAdminToken =
+          (await identityService.getAdminToken())?.trim() ?? '';
+    } else if (identityService != null &&
+        mergedAdminToken != localAdminTokenBefore) {
+      await identityService.setAdminToken(
+        mergedAdminToken.isEmpty ? null : mergedAdminToken,
+      );
+      pulled = true;
+      if (!_adminTokenSyncedController.isClosed) {
+        _adminTokenSyncedController.add(null);
+      }
+    }
+
+    return (
+      pulled: pulled,
+      merged: merged,
+      adminToken: effectiveAdminToken,
+      adminTokenTs: finalAdminTs,
+      settingsTs: finalSettingsTs,
+      fieldTs: finalFieldTs,
+    );
+  }
+
   Future<({bool pulled, bool pushed, UserDataSnapshot merged})>
   _syncSettingsFile({
     required PortableBackupService backupService,
     required bool forcePull,
+    DeviceIdentityService? identityService,
   }) async {
     var remoteMeta = await findSettingsFile();
     final lastSyncedMd5 = await kv.read(_lastSyncedSettingsMd5Key);
     final lastSyncedLocalDigest = await kv.read(_lastSyncedSettingsDigestKey);
-    final localSettingsUpdatedAtMs =
-        int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ?? 0;
     final remoteChanged =
         remoteMeta != null &&
         (forcePull ||
@@ -1617,51 +2021,56 @@ class DriveBackupClient {
 
     Map<String, Object?>? remoteMap;
     String? remoteDigest;
-    int remoteSettingsTs = 0;
     if (remoteMeta != null && remoteChanged) {
       final rawRemote = await readDriveFile(remoteMeta.id);
       remoteMap = _parseRemoteJsonMap(rawRemote);
       if (remoteMap != null) {
-        remoteSettingsTs =
-            (remoteMap['settings_updated_at_ms'] as num?)?.toInt() ?? 0;
+        final remoteOnlyMerged =
+            PortableBackupService.mergeSettingsPayloadWithMeta(
+              UserDataSnapshot(),
+              remoteMap,
+              localSettingsUpdatedAtMs: 0,
+            );
         remoteDigest = PortableBackupService.computeSettingsDigest(
-          PortableBackupService.mergeSettingsPayload(
-            UserDataSnapshot(),
-            remoteMap,
-            localSettingsUpdatedAtMs: 0,
-          ),
+          remoteOnlyMerged.snapshot,
+          adminToken: remoteOnlyMerged.adminToken,
         );
       }
     }
 
-    final localFresh = await backupService.userDataStore.exportSnapshot();
-    final localFreshDigest = PortableBackupService.computeSettingsDigest(
-      localFresh,
-    );
-
-    var merged = localFresh;
+    UserDataSnapshot merged;
+    String mergedAdminToken;
+    int localSettingsUpdatedAtMs;
+    Map<String, int> localFieldTs;
+    int localAdminTokenTs;
     var pulled = false;
+
     if (remoteMap != null) {
-      merged = PortableBackupService.mergeSettingsPayload(
-        localFresh,
-        remoteMap,
-        localSettingsUpdatedAtMs: localSettingsUpdatedAtMs,
+      final pullRes = await _pullAndMergeSettingsAtomically(
+        backupService: backupService,
+        remoteMap: remoteMap,
+        identityService: identityService,
       );
-      final mergedDigestAfterPull =
-          PortableBackupService.computeSettingsDigest(merged);
-      final localChanged =
-          mergedDigestAfterPull != localFreshDigest ||
-          _hasHistoryDiff(localFresh, merged);
-      if (localChanged) {
-        await backupService.userDataStore.importSnapshot(merged, replace: true);
-        pulled = true;
-      }
-      if (remoteSettingsTs > localSettingsUpdatedAtMs) {
-        await kv.write(_localSettingsUpdatedAtKey, '$remoteSettingsTs');
-      }
+      pulled = pullRes.pulled;
+      merged = pullRes.merged;
+      mergedAdminToken = pullRes.adminToken;
+      localAdminTokenTs = pullRes.adminTokenTs;
+      localSettingsUpdatedAtMs = pullRes.settingsTs;
+      localFieldTs = pullRes.fieldTs;
+    } else {
+      merged = await backupService.userDataStore.exportSnapshot();
+      mergedAdminToken = (await identityService?.getAdminToken())?.trim() ?? '';
+      localSettingsUpdatedAtMs =
+          int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ?? 0;
+      localFieldTs = await _readLocalFieldTimestamps();
+      localAdminTokenTs =
+          int.tryParse(await kv.read(_localAdminTokenUpdatedAtKey) ?? '') ?? 0;
     }
 
-    var mergedDigest = PortableBackupService.computeSettingsDigest(merged);
+    var mergedDigest = PortableBackupService.computeSettingsDigest(
+      merged,
+      adminToken: mergedAdminToken,
+    );
     var needsPush =
         remoteMeta == null ||
         (remoteDigest != null && mergedDigest != remoteDigest) ||
@@ -1691,40 +2100,32 @@ class DriveBackupClient {
         final latestRaw = await readDriveFile(latestMeta.id);
         final latestMap = _parseRemoteJsonMap(latestRaw);
         if (latestMap != null) {
-          final latestRemoteTs =
-              (latestMap['settings_updated_at_ms'] as num?)?.toInt() ?? 0;
+          final latestOnlyMerged =
+              PortableBackupService.mergeSettingsPayloadWithMeta(
+                UserDataSnapshot(),
+                latestMap,
+                localSettingsUpdatedAtMs: 0,
+              );
           final latestRemoteDigest =
               PortableBackupService.computeSettingsDigest(
-                PortableBackupService.mergeSettingsPayload(
-                  UserDataSnapshot(),
-                  latestMap,
-                  localSettingsUpdatedAtMs: 0,
-                ),
+                latestOnlyMerged.snapshot,
+                adminToken: latestOnlyMerged.adminToken,
               );
-          final latestLocal =
-              await backupService.userDataStore.exportSnapshot();
-          final latestLocalDigest =
-              PortableBackupService.computeSettingsDigest(latestLocal);
-          final latestLocalSettingsTs =
-              int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ??
-              0;
-          merged = PortableBackupService.mergeSettingsPayload(
-            latestLocal,
-            latestMap,
-            localSettingsUpdatedAtMs: latestLocalSettingsTs,
+          final pullRes = await _pullAndMergeSettingsAtomically(
+            backupService: backupService,
+            remoteMap: latestMap,
+            identityService: identityService,
           );
-          mergedDigest = PortableBackupService.computeSettingsDigest(merged);
-          if (mergedDigest != latestLocalDigest ||
-              _hasHistoryDiff(latestLocal, merged)) {
-            await backupService.userDataStore.importSnapshot(
-              merged,
-              replace: true,
-            );
-            pulled = true;
-          }
-          if (latestRemoteTs > latestLocalSettingsTs) {
-            await kv.write(_localSettingsUpdatedAtKey, '$latestRemoteTs');
-          }
+          if (pullRes.pulled) pulled = true;
+          merged = pullRes.merged;
+          mergedAdminToken = pullRes.adminToken;
+          localAdminTokenTs = pullRes.adminTokenTs;
+          localSettingsUpdatedAtMs = pullRes.settingsTs;
+          localFieldTs = pullRes.fieldTs;
+          mergedDigest = PortableBackupService.computeSettingsDigest(
+            merged,
+            adminToken: mergedAdminToken,
+          );
           finalMd5 = latestMeta.md5Checksum;
           needsPush = mergedDigest != latestRemoteDigest;
         }
@@ -1732,16 +2133,23 @@ class DriveBackupClient {
     }
 
     if (needsPush) {
-      var effectiveSettingsTs =
-          int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ?? 0;
+      var effectiveSettingsTs = localSettingsUpdatedAtMs;
       if (effectiveSettingsTs == 0) {
         effectiveSettingsTs = DateTime.now().millisecondsSinceEpoch;
         await kv.write(_localSettingsUpdatedAtKey, '$effectiveSettingsTs');
+      }
+      var effectiveAdminTs = localAdminTokenTs;
+      if (mergedAdminToken.isNotEmpty && effectiveAdminTs == 0) {
+        effectiveAdminTs = DateTime.now().millisecondsSinceEpoch;
+        await kv.write(_localAdminTokenUpdatedAtKey, '$effectiveAdminTs');
       }
       final exportJson = const JsonEncoder.withIndent('  ').convert(
         PortableBackupService.exportSettingsPayload(
           merged,
           settingsUpdatedAtMs: effectiveSettingsTs,
+          settingsFieldUpdatedAtMs: localFieldTs,
+          adminToken: mergedAdminToken,
+          adminTokenUpdatedAtMs: effectiveAdminTs,
         ),
       );
       final uploaded = await uploadSettingsJsonWithMeta(exportJson);
@@ -1758,14 +2166,15 @@ class DriveBackupClient {
 
   /// Two-way Google Drive sync split into two files inside `Songbook/`:
   /// - `songbook-custom-songs.json` (custom songs, folders, ordering, tombstones)
-  /// - `songbook-settings.json` (settings, playlists, favorites, tweaks, history)
+  /// - `songbook-settings.json` (settings, admin token, playlists, favorites, tweaks, history)
   Future<DriveSyncResult> syncWithDriveNow({
     required PortableBackupService backupService,
+    DeviceIdentityService? identityService,
     AppSettings? settings,
     Future<void> Function(AppSettings next)? onSettingsUpdated,
     bool forcePull = false,
     DriveSyncScope scope = DriveSyncScope.all,
-  }) async {
+  }) => _withSyncLock(() async {
     await resolveConfiguration();
     var pulled = false;
     var pushed = false;
@@ -1788,6 +2197,7 @@ class DriveBackupClient {
       final res = await _syncSettingsFile(
         backupService: backupService,
         forcePull: forcePull,
+        identityService: identityService,
       );
       pulled = pulled || res.pulled;
       pushed = pushed || res.pushed;
@@ -1814,49 +2224,112 @@ class DriveBackupClient {
       syncedCustomSongs: syncSongs,
       syncedSettings: syncSettings,
     );
-  }
+  });
 
   /// Pulls and merges both `songbook-custom-songs.json` and
   /// `songbook-settings.json` from Google Drive (whichever exist) without
   /// pushing local edits back. Returns `null` if neither file exists on Drive.
   Future<BackupImportReport?> restoreFromDrive({
     required PortableBackupService backupService,
-  }) async {
+    DeviceIdentityService? identityService,
+  }) => _withSyncLock(() async {
     await resolveConfiguration();
     final songsFile = await findCustomSongsFile();
     final settingsFile = await findSettingsFile();
     if (songsFile == null && settingsFile == null) {
       return null;
     }
-    var merged = await backupService.userDataStore.exportSnapshot();
+    // Download all remote payloads before reading local DB/KV so concurrent
+    // local edits made during network I/O are never overwritten by stale reads.
+    Map<String, Object?>? songsMap;
     if (songsFile != null) {
       final rawSongs = await readDriveFile(songsFile.id);
-      final map = _parseRemoteJsonMap(rawSongs);
-      if (map != null) {
-        merged = PortableBackupService.mergeCustomSongsPayload(merged, map);
-      }
+      songsMap = _parseRemoteJsonMap(rawSongs);
     }
+    Map<String, Object?>? settingsMap;
     if (settingsFile != null) {
       final rawSettings = await readDriveFile(settingsFile.id);
-      final map = _parseRemoteJsonMap(rawSettings);
-      if (map != null) {
-        final localSettingsTs =
-            int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ?? 0;
-        merged = PortableBackupService.mergeSettingsPayload(
-          merged,
-          map,
-          localSettingsUpdatedAtMs: localSettingsTs,
+      settingsMap = _parseRemoteJsonMap(rawSettings);
+    }
+
+    final localSettingsTsBefore =
+        int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ?? 0;
+    final localFieldTsBefore = await _readLocalFieldTimestamps();
+    final localAdminTokenBefore =
+        (await identityService?.getAdminToken())?.trim() ?? '';
+    final localAdminTsBefore =
+        int.tryParse(await kv.read(_localAdminTokenUpdatedAtKey) ?? '') ?? 0;
+
+    Map<String, int>? mergedFieldTs;
+    int? mergedSettingsTs;
+    int? mergedAdminTs;
+    var mergedAdminToken = localAdminTokenBefore;
+
+    final merged = await _mergeAndImportSnapshot(
+      backupService.userDataStore,
+      (latestLocal) {
+        var next = latestLocal;
+        if (songsMap != null) {
+          next = PortableBackupService.mergeCustomSongsPayload(next, songsMap);
+        }
+        if (settingsMap != null) {
+          final res = PortableBackupService.mergeSettingsPayloadWithMeta(
+            next,
+            settingsMap,
+            localSettingsUpdatedAtMs: localSettingsTsBefore,
+            localFieldTimestamps: localFieldTsBefore,
+            localAdminToken: localAdminTokenBefore,
+            localAdminTokenUpdatedAtMs: localAdminTsBefore,
+          );
+          next = res.snapshot;
+          mergedFieldTs = res.fieldTimestamps;
+          mergedSettingsTs = res.settingsUpdatedAtMs;
+          mergedAdminTs = res.adminTokenUpdatedAtMs;
+          mergedAdminToken = res.adminToken;
+        }
+        return (
+          snapshot: next,
+          shouldWrite: songsMap != null || settingsMap != null,
         );
+      },
+    );
+
+    if (settingsMap != null && mergedFieldTs != null) {
+      final currentFieldTs = await _readLocalFieldTimestamps();
+      await _writeLocalFieldTimestamps(
+        _mergeMaxIntMaps(mergedFieldTs!, currentFieldTs),
+      );
+      final currentSettingsTs =
+          int.tryParse(await kv.read(_localSettingsUpdatedAtKey) ?? '') ?? 0;
+      await kv.write(
+        _localSettingsUpdatedAtKey,
+        '${currentSettingsTs > mergedSettingsTs! ? currentSettingsTs : mergedSettingsTs!}',
+      );
+      final currentAdminTs =
+          int.tryParse(await kv.read(_localAdminTokenUpdatedAtKey) ?? '') ?? 0;
+      await kv.write(
+        _localAdminTokenUpdatedAtKey,
+        '${currentAdminTs > mergedAdminTs! ? currentAdminTs : mergedAdminTs!}',
+      );
+      if (identityService != null &&
+          mergedAdminToken != localAdminTokenBefore &&
+          currentAdminTs <= localAdminTsBefore) {
+        await identityService.setAdminToken(
+          mergedAdminToken.isEmpty ? null : mergedAdminToken,
+        );
+        if (!_adminTokenSyncedController.isClosed) {
+          _adminTokenSyncedController.add(null);
+        }
       }
     }
-    await backupService.userDataStore.importSnapshot(merged, replace: true);
+
     return BackupImportReport(
       customSongsCount: merged.customSongs.length,
       playlistsCount: merged.playlists.length,
       favouritesCount: merged.favourites.length,
       tweaksCount: merged.tweaks.length,
     );
-  }
+  });
 
   /// Searches the signed-in user's Google Drive for a legacy Songbook v1
   /// composite backup (`songbook-backup.bak`). Returns `null` if not signed in
@@ -1984,6 +2457,8 @@ class DriveBackupClient {
     await kv.delete(_lastSyncedSettingsMd5Key);
     await kv.delete(_lastSyncedSettingsDigestKey);
     await kv.delete(_localSettingsUpdatedAtKey);
+    await kv.delete(_localSettingsFieldTsKey);
+    await kv.delete(_localAdminTokenUpdatedAtKey);
     if (!_authEventsController.isClosed) {
       _authEventsController.add(const DriveAuthEvent(signedIn: false));
     }

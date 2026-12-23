@@ -412,9 +412,12 @@ class Sb1ShareCodec {
     if (b64.isEmpty) {
       throw const FormatException('Empty SB1 share payload');
     }
+    if (b64.length > LegacyShareCodec.maxEncodedChars) {
+      throw const FormatException('SB1 share payload is too large');
+    }
     final padded = base64Url.normalize(b64);
     final compressed = base64Url.decode(padded);
-    final rawBytes = const ZLibDecoder().decodeBytes(compressed);
+    final rawBytes = LegacyShareCodec.decodeZlibBounded(compressed);
     final decoded = jsonDecode(utf8.decode(rawBytes));
     if (decoded is! Map) {
       throw const FormatException('Invalid SB1 JSON object');

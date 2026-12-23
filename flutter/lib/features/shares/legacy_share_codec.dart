@@ -57,7 +57,146 @@ abstract final class LegacyShareCodec {
     return null;
   }
 
-  static const int _maxDecompressedBytes = 2 * 1024 * 1024;
+  static const int maxCompressedBytes = 2 * 1024 * 1024;
+  static const int maxDecompressedBytes = 2 * 1024 * 1024;
+  static const int maxEncodedChars = ((maxCompressedBytes + 2) ~/ 3) * 4;
+
+  /// Streaming bounded zlib inflate that aborts immediately if decoded output
+  /// exceeds [maxDecompressed] bytes on both native and web platforms.
+  static Uint8List decodeZlibBounded(
+    List<int> compressed, {
+    int maxCompressed = maxCompressedBytes,
+    int maxDecompressed = maxDecompressedBytes,
+  }) {
+    if (compressed.isEmpty) {
+      throw const FormatException('Empty compressed share payload');
+    }
+    if (compressed.length > maxCompressed) {
+      throw const FormatException('Shared song payload is too large');
+    }
+    final input = InputMemoryStream(
+      compressed,
+      byteOrder: ByteOrder.bigEndian,
+    );
+    final output = _BoundedOutputStream(maxDecompressed);
+    _decodeZlibStreamBounded(input, output);
+    return output.getBytes();
+  }
+
+  /// Streaming bounded gzip inflate (with zlib fallback for legacy inputs)
+  /// that aborts immediately if decoded output exceeds [maxDecompressed] bytes
+  /// on both native and web platforms.
+  static Uint8List decodeGzipBounded(
+    List<int> compressed, {
+    int maxCompressed = maxCompressedBytes,
+    int maxDecompressed = maxDecompressedBytes,
+  }) {
+    if (compressed.isEmpty) {
+      throw const FormatException('Empty compressed share payload');
+    }
+    if (compressed.length > maxCompressed) {
+      throw const FormatException('Shared song payload is too large');
+    }
+    final input = InputMemoryStream(
+      compressed,
+      byteOrder: ByteOrder.littleEndian,
+    );
+    final output = _BoundedOutputStream(maxDecompressed);
+    var members = 0;
+    while (!input.isEOS) {
+      final startPos = input.position;
+      if (!_readGzipHeader(input)) {
+        if (members != 0) {
+          throw const FormatException('Trailing data after gzip member');
+        }
+        input.position = startPos;
+        input.byteOrder = ByteOrder.bigEndian;
+        _decodeZlibStreamBounded(input, output);
+        return output.getBytes();
+      }
+      final memberStart = output.length;
+      final inflate = Inflate.lazy(input, output: output);
+      while (inflate.inflateBlock()) {}
+      if (input.length < 8) {
+        throw const FormatException('Truncated gzip share payload');
+      }
+      final crc = input.readUint32();
+      final size = input.readUint32();
+      final memberBytes = output.subset(memberStart);
+      if (memberBytes.length % 0x100000000 != size) {
+        throw const FormatException('Gzip share payload length mismatch');
+      }
+      if (getCrc32(memberBytes) != crc) {
+        throw const FormatException('Invalid gzip share payload checksum');
+      }
+      members++;
+    }
+    if (members == 0) {
+      throw const FormatException('Empty gzip share payload');
+    }
+    return output.getBytes();
+  }
+
+  static void _decodeZlibStreamBounded(
+    InputStream input,
+    _BoundedOutputStream output,
+  ) {
+    if (input.length < 2) {
+      throw const FormatException('Truncated zlib share payload');
+    }
+    final cmf = input.readByte();
+    final flg = input.readByte();
+    if ((cmf & 0x0f) != 8 || (cmf >> 4) > 7 || ((cmf * 256) + flg) % 31 != 0) {
+      throw const FormatException('Invalid zlib share header');
+    }
+    if ((flg & 0x20) != 0) {
+      throw const FormatException('Preset zlib dictionaries are unsupported');
+    }
+    final inflate = Inflate.lazy(input, output: output);
+    while (inflate.inflateBlock()) {}
+    if (input.length < 4) {
+      throw const FormatException('Truncated zlib share checksum');
+    }
+    final adler =
+        (input.readByte() << 24) |
+        (input.readByte() << 16) |
+        (input.readByte() << 8) |
+        input.readByte();
+    final bytes = output.getBytes();
+    if (getAdler32(bytes) != adler) {
+      throw const FormatException('Invalid zlib share checksum');
+    }
+  }
+
+  static bool _readGzipHeader(InputStream input) {
+    if (input.length < 10) return false;
+    final sig = input.readUint16();
+    if (sig != 0x8b1f) return false;
+    final method = input.readByte();
+    if (method != 8) return false;
+    final flags = input.readByte();
+    input.skip(6); // mtime (4) + xfl (1) + os (1)
+    if ((flags & 0x04) != 0) {
+      if (input.length < 2) return false;
+      final extraLen = input.readUint16();
+      if (input.length < extraLen) return false;
+      input.skip(extraLen);
+    }
+    if ((flags & 0x08) != 0 && !_skipNullTerminated(input)) return false;
+    if ((flags & 0x10) != 0 && !_skipNullTerminated(input)) return false;
+    if ((flags & 0x02) != 0) {
+      if (input.length < 2) return false;
+      input.skip(2);
+    }
+    return true;
+  }
+
+  static bool _skipNullTerminated(InputStream input) {
+    while (!input.isEOS) {
+      if (input.readByte() == 0) return true;
+    }
+    return false;
+  }
 
   static LegacySharedSong decode(String encoded) {
     final normalized = encoded
@@ -65,16 +204,12 @@ abstract final class LegacyShareCodec {
         .replaceAll('.', '+')
         .replaceAll('_', '/')
         .replaceAll('-', '=');
-    final padded = base64.normalize(normalized);
-    final compressed = base64Decode(padded);
-    if (compressed.length > _maxDecompressedBytes) {
+    if (normalized.length > maxEncodedChars) {
       throw const FormatException('Shared song payload is too large');
     }
-    final decodedBytes = const GZipDecoder().decodeBytes(compressed);
-    if (decodedBytes.length > _maxDecompressedBytes) {
-      throw const FormatException('Shared song payload exceeds size limit');
-    }
-    final protoBytes = Uint8List.fromList(decodedBytes);
+    final padded = base64.normalize(normalized);
+    final compressed = base64Decode(padded);
+    final protoBytes = decodeGzipBounded(compressed);
     return _decodeProto(protoBytes);
   }
 
@@ -191,4 +326,67 @@ abstract final class LegacyShareCodec {
     writeVarint(song.chordsNotation.id);
     return out.toBytes();
   }
+}
+
+class _BoundedOutputStream extends OutputStream {
+  _BoundedOutputStream(this.maxLength)
+    : _inner = OutputMemoryStream(),
+      super(byteOrder: ByteOrder.littleEndian);
+
+  final int maxLength;
+  final OutputMemoryStream _inner;
+  int _written = 0;
+
+  void _reserve(int count) {
+    if (count < 0 || count > maxLength - _written) {
+      throw const FormatException('Shared song payload exceeds size limit');
+    }
+    _written += count;
+  }
+
+  @override
+  int get length => _inner.length;
+
+  @override
+  void clear() {
+    _written = 0;
+    _inner.clear();
+  }
+
+  @override
+  void flush() => _inner.flush();
+
+  @override
+  void writeByte(int value) {
+    _reserve(1);
+    _inner.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    final count = length ?? bytes.length;
+    _reserve(count);
+    _inner.writeBytes(bytes, length: count);
+  }
+
+  @override
+  void writeRange(Uint8List bytes, int start, int end) {
+    _reserve(end - start);
+    _inner.writeRange(bytes, start, end);
+  }
+
+  @override
+  void writeStream(InputStream stream) {
+    _reserve(stream.length);
+    _inner.writeStream(stream);
+  }
+
+  @override
+  void writeBackReference(int distance, int count) {
+    _reserve(count);
+    _inner.writeBackReference(distance, count);
+  }
+
+  @override
+  Uint8List subset(int start, [int? end]) => _inner.subset(start, end);
 }

@@ -1,0 +1,7 @@
+Songbook 2.0.2:
+- Hardened Google Drive sync atomicity and per-preference LWW merges
+- Improved v1 migration and daily backup CRDT merging & legacy ID remapping
+- Bounded share decoding to prevent malformed-link crashes
+- Fixed SongCast queue navigation, leave/reconnect races, and lyrics wrap clamp
+- Hardened Android tuner mic/audio threads, backup exclusions, and Linux OAuth
+- Added Admin editor unsaved-changes guard and auth race fixes

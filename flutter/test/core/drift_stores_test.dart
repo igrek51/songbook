@@ -327,5 +327,71 @@ void main() {
       expect(afterCapo.autoscrollSpeed, 0.25);
       expect(afterCapo.capo, 5);
     });
+
+    test('remapLegacyPublicSongIds remaps tombstone and LWW timestamp maps keeping max on collision', () async {
+      await userStore.saveCrossTrackSyncState(
+        CrossTrackSyncState(
+          deletedFavourites: const {
+            'public:653': 1700000005, // seconds -> 1,700,000,005,000 ms (newer)
+            'public:uuid-653': 1700000001000,
+            'public:42': 1700000002,
+          },
+          favouriteUpdatedAtMs: const {
+            'public:653': 1000,
+            'public:uuid-653': 9000,
+            'public:42': 4000,
+          },
+          tweakUpdatedAtMs: const {
+            'public:653': 7000,
+            'public:uuid-653': 3000,
+            'custom:local-1': 5555,
+          },
+        ),
+      );
+
+      final count = await userStore.remapLegacyPublicSongIds(const {
+        653: 'uuid-653',
+        42: 'uuid-42',
+      });
+      expect(count, 5);
+
+      final sync = await userStore.getCrossTrackSyncState();
+      expect(sync.deletedFavourites, {
+        'public:uuid-653': 1700000005,
+        'public:uuid-42': 1700000002,
+      });
+      expect(sync.favouriteUpdatedAtMs, {
+        'public:uuid-653': 9000,
+        'public:uuid-42': 4000,
+      });
+      expect(sync.tweakUpdatedAtMs, {
+        'public:uuid-653': 7000,
+        'custom:local-1': 5555,
+      });
+    });
+
+    test('importSnapshot replace:false merges timestamp maps by max timestamp', () async {
+      await userStore.saveCrossTrackSyncState(
+        CrossTrackSyncState(
+          localTrash: const {'s1': 1000, 's2': 5000},
+          favouriteUpdatedAtMs: const {'public:f1': 2000, 'public:f2': 8000},
+          customSongsOrderingUpdatedAtMs: 1000,
+        ),
+      );
+      await userStore.importSnapshot(
+        UserDataSnapshot(
+          crossTrackSyncState: CrossTrackSyncState(
+            localTrash: const {'s1': 4000, 's2': 2000},
+            favouriteUpdatedAtMs: const {'public:f1': 6000, 'public:f2': 3000},
+            customSongsOrderingUpdatedAtMs: 7000,
+          ),
+        ),
+        replace: false,
+      );
+      final sync = await userStore.getCrossTrackSyncState();
+      expect(sync.localTrash, {'s1': 4000, 's2': 5000});
+      expect(sync.favouriteUpdatedAtMs, {'public:f1': 6000, 'public:f2': 8000});
+      expect(sync.customSongsOrderingUpdatedAtMs, 7000);
+    });
   });
 }

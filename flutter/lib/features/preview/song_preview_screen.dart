@@ -1713,10 +1713,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         : 0.0;
 
     final pinnedActions = settings.previewTopBarActions;
-    final hasToolbar = pinnedActions.isNotEmpty;
-    final menuActions = PreviewTopBarAction.values
-        .where((a) => !pinnedActions.contains(a))
-        .toList(growable: false);
+    final hasToolbar = settings.showPreviewToolbar && pinnedActions.isNotEmpty;
+    final menuActions = hasToolbar
+        ? PreviewTopBarAction.values
+              .where((a) => !pinnedActions.contains(a))
+              .toList(growable: false)
+        : PreviewTopBarAction.values;
 
     final titleFontSize = item.title.length > 48
         ? 14.5
@@ -2001,6 +2003,15 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                     onSelected: (choice) {
                                       if (choice == 'info') {
                                         openSongInfo();
+                                      } else if (choice == 'toggle_toolbar') {
+                                        unawaited(
+                                          _libraryController.updateSettings(
+                                            settings.copyWith(
+                                              showPreviewToolbar:
+                                                  !settings.showPreviewToolbar,
+                                            ),
+                                          ),
+                                        );
                                       } else if (choice == 'share') {
                                         unawaited(
                                           showShareSongDialog(
@@ -2102,6 +2113,31 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                         ),
                                       if (menuActions.isNotEmpty)
                                         const PopupMenuDivider(),
+                                      if (pinnedActions.isNotEmpty)
+                                        PopupMenuItem<String>(
+                                          value: 'toggle_toolbar',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: Icon(
+                                              hasToolbar
+                                                  ? Icons
+                                                        .visibility_off_outlined
+                                                  : Icons.visibility_outlined,
+                                            ),
+                                            title: Text(
+                                              hasToolbar
+                                                  ? s.t(
+                                                      'Hide toolbar',
+                                                      'Ukryj pasek narzędzi',
+                                                    )
+                                                  : s.t(
+                                                      'Show toolbar',
+                                                      'Pokaż pasek narzędzi',
+                                                    ),
+                                            ),
+                                          ),
+                                        ),
                                       PopupMenuItem<String>(
                                         value: 'share',
                                         child: ListTile(
@@ -2412,9 +2448,15 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                               _autoscrollController.stop();
                             }
                           },
-                          onCanvasDoubleTap: _hasDismissibleDockedPanel
+                          onCanvasDoubleTap:
+                              _hasDismissibleDockedPanel ||
+                                  !settings.autoscrollDoubleTapStart
                               ? null
-                              : _toggleAutoscrollWithHud,
+                              : () {
+                                  if (!_autoscrollController.isRunning) {
+                                    _toggleAutoscrollWithHud();
+                                  }
+                                },
                           onManualScrollLines: (delta) {
                             _autoscrollController.onManualScroll(delta);
                             _broadcastPresenterScroll();

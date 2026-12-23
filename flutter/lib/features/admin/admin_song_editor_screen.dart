@@ -101,11 +101,64 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
   String _originalContent = '';
   String _originalLang = '';
   String _originalRank = '';
+  String _originalTempo = '';
+  String _originalMetre = '';
+  String _originalStrumming = '';
+  String _originalAuthor = '';
+  String _originalComment = '';
+  String _originalTags = '';
   int? _originalKey;
   int? _originalCapo;
+  ChordsNotation _originalNotation = ChordsNotation.english;
   List<String> _originalArtistIds = const [];
+  bool _isDirty = false;
+  bool _suppressDirtyTracking = false;
 
   bool get _isNewSong => _currentSong == null;
+
+  Iterable<TextEditingController> get _trackedControllers => [
+    _titleCtrl,
+    _langCtrl,
+    _rankCtrl,
+    _tempoCtrl,
+    _metreCtrl,
+    _strummingCtrl,
+    _authorCtrl,
+    _commentCtrl,
+    _tagsCtrl,
+    _contentCtrl,
+  ];
+
+  bool _computeIsDirty() {
+    if (_titleCtrl.text != _originalTitle ||
+        _contentCtrl.text != _originalContent ||
+        _langCtrl.text != _originalLang ||
+        _rankCtrl.text != _originalRank ||
+        _tempoCtrl.text != _originalTempo ||
+        _metreCtrl.text != _originalMetre ||
+        _strummingCtrl.text != _originalStrumming ||
+        _authorCtrl.text != _originalAuthor ||
+        _commentCtrl.text != _originalComment ||
+        _tagsCtrl.text != _originalTags ||
+        _key != _originalKey ||
+        _capo != _originalCapo ||
+        _notation != _originalNotation) {
+      return true;
+    }
+    if (_selectedArtists.length != _originalArtistIds.length) return true;
+    for (var i = 0; i < _selectedArtists.length; i++) {
+      if (_selectedArtists[i].id != _originalArtistIds[i]) return true;
+    }
+    return false;
+  }
+
+  void _syncDirtyState() {
+    if (_suppressDirtyTracking) return;
+    final next = _computeIsDirty();
+    if (next != _isDirty && mounted) {
+      setState(() => _isDirty = next);
+    }
+  }
 
   @override
   void initState() {
@@ -138,57 +191,151 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
     _loadFromSong(_currentSong);
     if (_isNewSong) {
       _metadataExpanded = true;
-      if (widget.initialTitle != null && widget.initialTitle!.trim().isNotEmpty) {
-        _titleCtrl.text = widget.initialTitle!.trim();
-      }
-      if (widget.initialArtist != null &&
-          widget.initialArtist!.trim().isNotEmpty) {
-        final allArtists = collectCatalogArtists(
-          ref.read(libraryControllerProvider),
-        );
-        final match = matchProposalArtists(widget.initialArtist, allArtists);
-        _selectedArtists = List<Artist>.of(match.matched);
-        if (match.unmatched.isNotEmpty) {
-          _initialArtistSearch = match.unmatched.join(', ');
+      _suppressDirtyTracking = true;
+      try {
+        if (widget.initialTitle != null &&
+            widget.initialTitle!.trim().isNotEmpty) {
+          _titleCtrl.text = widget.initialTitle!.trim();
+          _originalTitle = _titleCtrl.text;
         }
+        if (widget.initialArtist != null &&
+            widget.initialArtist!.trim().isNotEmpty) {
+          final allArtists = collectCatalogArtists(
+            ref.read(libraryControllerProvider),
+          );
+          final match = matchProposalArtists(widget.initialArtist, allArtists);
+          _selectedArtists = List<Artist>.of(match.matched);
+          _originalArtistIds = _selectedArtists.map((a) => a.id).toList();
+          if (match.unmatched.isNotEmpty) {
+            _initialArtistSearch = match.unmatched.join(', ');
+          }
+        }
+      } finally {
+        _suppressDirtyTracking = false;
       }
+    }
+    for (final ctrl in _trackedControllers) {
+      ctrl.addListener(_syncDirtyState);
     }
   }
 
   void _loadFromSong(Song? song, {String? versionId}) {
-    _currentSong = song;
-    final ver = song == null
-        ? null
-        : (versionId != null
-              ? song.versions.where((v) => v.id == versionId).firstOrNull ??
-                    song.defaultVersion
-              : song.defaultVersion);
-    _editingVersionId = ver?.id;
-    _selectedArtists = song == null ? <Artist>[] : List<Artist>.of(song.artists);
+    _suppressDirtyTracking = true;
+    try {
+      _currentSong = song;
+      final ver = song == null
+          ? null
+          : (versionId != null
+                ? song.versions.where((v) => v.id == versionId).firstOrNull ??
+                      song.defaultVersion
+                : song.defaultVersion);
+      _editingVersionId = ver?.id;
+      _selectedArtists = song == null ? <Artist>[] : List<Artist>.of(song.artists);
 
-    _titleCtrl.text = song?.title ?? '';
-    _langCtrl.text = ver?.language ?? 'en';
-    _rankCtrl.text = song?.rank?.toString() ?? '';
-    _tempoCtrl.text = ver?.tempoBpm?.toString() ?? '';
-    _metreCtrl.text = ver?.metre ?? '';
-    _strummingCtrl.text = ver?.strummingPattern ?? '';
-    _authorCtrl.text = song?.author ?? '';
-    _commentCtrl.text = song?.comment ?? '';
-    _tagsCtrl.text = song?.tags.join(', ') ?? '';
-    _contentCtrl.text = ver?.content ?? '';
+      _titleCtrl.text = song?.title ?? '';
+      _langCtrl.text = ver?.language ?? 'en';
+      _rankCtrl.text = song?.rank?.toString() ?? '';
+      _tempoCtrl.text = ver?.tempoBpm?.toString() ?? '';
+      _metreCtrl.text = ver?.metre ?? '';
+      _strummingCtrl.text = ver?.strummingPattern ?? '';
+      _authorCtrl.text = song?.author ?? '';
+      _commentCtrl.text = song?.comment ?? '';
+      _tagsCtrl.text = song?.tags.join(', ') ?? '';
+      _contentCtrl.text = ver?.content ?? '';
 
-    _key = ver?.key ?? song?.key;
-    _capo = ver?.capo ?? song?.capo;
-    _notation = ver?.chordsNotation ?? ChordsNotation.english;
+      _key = ver?.key ?? song?.key;
+      _capo = ver?.capo ?? song?.capo;
+      _notation = ver?.chordsNotation ?? ChordsNotation.english;
 
-    _originalTitle = _titleCtrl.text;
-    _originalContent = _contentCtrl.text;
-    _originalLang = _langCtrl.text;
-    _originalRank = _rankCtrl.text;
-    _originalKey = _key;
-    _originalCapo = _capo;
-    _originalArtistIds = _selectedArtists.map((a) => a.id).toList();
-    _editorSession.resetTracking();
+      _originalTitle = _titleCtrl.text;
+      _originalContent = _contentCtrl.text;
+      _originalLang = _langCtrl.text;
+      _originalRank = _rankCtrl.text;
+      _originalTempo = _tempoCtrl.text;
+      _originalMetre = _metreCtrl.text;
+      _originalStrumming = _strummingCtrl.text;
+      _originalAuthor = _authorCtrl.text;
+      _originalComment = _commentCtrl.text;
+      _originalTags = _tagsCtrl.text;
+      _originalKey = _key;
+      _originalCapo = _capo;
+      _originalNotation = _notation;
+      _originalArtistIds = _selectedArtists.map((a) => a.id).toList();
+      _isDirty = false;
+      _editorSession.resetTracking();
+    } finally {
+      _suppressDirtyTracking = false;
+    }
+  }
+
+  Future<void> _switchVersion(Song song, String versionId) async {
+    if (_computeIsDirty()) {
+      final s = AppStrings.of(context);
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+            s.t('Discard unsaved changes?', 'Odrzucić niezapisane zmiany?'),
+          ),
+          content: Text(
+            s.t(
+              'Switching versions will discard your unsaved edits to this version.',
+              'Zmiana wersji odrzuci niezapisane zmiany w tej wersji.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(s.t('Keep editing', 'Kontynuuj edycję')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(s.t('Discard', 'Odrzuć')),
+            ),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+    }
+    setState(() => _loadFromSong(song, versionId: versionId));
+  }
+
+  Future<void> _confirmLeaveScreen() async {
+    final s = AppStrings.of(context);
+    final action = await showDialog<_UnsavedExitAction>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.t('Unsaved changes', 'Niezapisane zmiany')),
+        content: Text(
+          s.t(
+            'You have unsaved changes to this official song.',
+            'Masz niezapisane zmiany w tej oficjalnej piosence.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(_UnsavedExitAction.cancel),
+            child: Text(s.cancelLabel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(_UnsavedExitAction.discard),
+            child: Text(s.t('Discard', 'Odrzuć')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(_UnsavedExitAction.save),
+            child: Text(s.saveLabel),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || action == null || action == _UnsavedExitAction.cancel) {
+      return;
+    }
+    if (action == _UnsavedExitAction.discard) {
+      Navigator.of(context).pop();
+      return;
+    }
+    await _confirmAndSave();
   }
 
   @override
@@ -708,7 +855,13 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
             ),
     );
 
-    return Scaffold(
+    return PopScope<Object?>(
+      canPop: !_isDirty && !_saving,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop || _saving) return;
+        unawaited(_confirmLeaveScreen());
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(
           _isNewSong
@@ -911,6 +1064,7 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -938,9 +1092,12 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
                         'v${v.versionNumber}${v.isDefault ? ' (${s.t('default', 'domyślna')})' : ''}',
                       ),
                       selected: v.id == _editingVersionId,
-                      onSelected: (_) => setState(
-                        () => _loadFromSong(song, versionId: v.id),
-                      ),
+                      onSelected: (selected) {
+                        if (!selected || v.id == _editingVersionId || _saving) {
+                          return;
+                        }
+                        unawaited(_switchVersion(song, v.id));
+                      },
                     ),
                 ],
               ),
@@ -965,6 +1122,7 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
               onChanged: (next) => setState(() {
                 _selectedArtists = next;
                 _initialArtistSearch = null;
+                _isDirty = _computeIsDirty();
               }),
             ),
             const SizedBox(height: 8),
@@ -1023,6 +1181,7 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
                             if (v != null) {
                               setState(() {
                                 _notation = v;
+                                _isDirty = _computeIsDirty();
                                 _editorSession.runValidation();
                               });
                             }
@@ -1062,7 +1221,10 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
                     ],
                     onChanged: _saving
                         ? null
-                        : (v) => setState(() => _key = v),
+                        : (v) => setState(() {
+                            _key = v;
+                            _isDirty = _computeIsDirty();
+                          }),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1088,7 +1250,10 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
                     ],
                     onChanged: _saving
                         ? null
-                        : (v) => setState(() => _capo = v),
+                        : (v) => setState(() {
+                            _capo = v;
+                            _isDirty = _computeIsDirty();
+                          }),
                   ),
                 ),
               ],
@@ -1181,6 +1346,8 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
     );
   }
 }
+
+enum _UnsavedExitAction { cancel, discard, save }
 
 class _OfficialSaveDecision {
   const _OfficialSaveDecision({

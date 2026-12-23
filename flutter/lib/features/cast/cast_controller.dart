@@ -234,6 +234,14 @@ class CastController extends Notifier<CastUiState> {
     }
   }
 
+  void _dropIfStaleJoin(CastService service, int gen, String joinedShortId) {
+    if (!_disposed &&
+        gen != _joinGeneration &&
+        state.shortId != joinedShortId) {
+      unawaited(service.dropFromSession(joinedShortId).catchError((Object _) {}));
+    }
+  }
+
   Future<bool> rejoinPreviousRoom() async {
     final gen = ++_joinGeneration;
     _teardownTransport();
@@ -241,9 +249,15 @@ class CastController extends Notifier<CastUiState> {
     try {
       final service = ref.read(castServiceProvider);
       final joined = await service.rejoinSession();
-      if (_disposed || gen != _joinGeneration) return false;
+      if (_disposed || gen != _joinGeneration) {
+        _dropIfStaleJoin(service, gen, joined.shortId);
+        return false;
+      }
       final session = await service.getSession(joined.shortId);
-      if (_disposed || gen != _joinGeneration) return false;
+      if (_disposed || gen != _joinGeneration) {
+        _dropIfStaleJoin(service, gen, joined.shortId);
+        return false;
+      }
       state = state.copyWith(
         isBusy: false,
         shortId: joined.shortId,
@@ -300,9 +314,15 @@ class CastController extends Notifier<CastUiState> {
     try {
       final service = ref.read(castServiceProvider);
       final joined = await service.createOrRejoinSession(name);
-      if (_disposed || gen != _joinGeneration) return false;
+      if (_disposed || gen != _joinGeneration) {
+        _dropIfStaleJoin(service, gen, joined.shortId);
+        return false;
+      }
       final session = await service.getSession(joined.shortId);
-      if (_disposed || gen != _joinGeneration) return false;
+      if (_disposed || gen != _joinGeneration) {
+        _dropIfStaleJoin(service, gen, joined.shortId);
+        return false;
+      }
       state = state.copyWith(
         isBusy: false,
         shortId: joined.shortId,
@@ -350,9 +370,15 @@ class CastController extends Notifier<CastUiState> {
     try {
       final service = ref.read(castServiceProvider);
       final joined = await service.joinSession(shortId, name);
-      if (_disposed || gen != _joinGeneration) return false;
+      if (_disposed || gen != _joinGeneration) {
+        _dropIfStaleJoin(service, gen, joined.shortId);
+        return false;
+      }
       final session = await service.getSession(joined.shortId);
-      if (_disposed || gen != _joinGeneration) return false;
+      if (_disposed || gen != _joinGeneration) {
+        _dropIfStaleJoin(service, gen, joined.shortId);
+        return false;
+      }
       state = state.copyWith(
         isBusy: false,
         shortId: joined.shortId,
@@ -384,6 +410,7 @@ class CastController extends Notifier<CastUiState> {
   }
 
   Future<void> leaveRoom() async {
+    _joinGeneration++;
     final room = state.shortId;
     _teardownTransport();
     state = state.copyWith(
@@ -403,7 +430,10 @@ class CastController extends Notifier<CastUiState> {
   /// Authoritative state reconciliation (`GET /api/v2/cast/{shortId}`).
   Future<void> refreshSession() async {
     final shortId = state.shortId;
-    if (shortId == null || shortId.isEmpty) return;
+    if (_disposed || shortId == null || shortId.isEmpty) {
+      _refreshQueued = false;
+      return;
+    }
     if (_refreshInFlight) {
       _refreshQueued = true;
       return;
@@ -411,42 +441,40 @@ class CastController extends Notifier<CastUiState> {
     _refreshInFlight = true;
     try {
       final session = await ref.read(castServiceProvider).getSession(shortId);
-      if (state.shortId == shortId) {
-        final prevSession = state.session;
-        CastRoomEvent? roomEvent;
-        if (prevSession != null && prevSession.shortId == session.shortId) {
-          roomEvent = _detectRoomEvent(prevSession, session);
-        }
-        state = state.copyWith(
-          session: session,
-          clearError: true,
-          latestEvent: roomEvent,
-        );
+      if (_disposed || state.shortId != shortId) return;
+      final prevSession = state.session;
+      CastRoomEvent? roomEvent;
+      if (prevSession != null && prevSession.shortId == session.shortId) {
+        roomEvent = _detectRoomEvent(prevSession, session);
       }
+      state = state.copyWith(
+        session: session,
+        clearError: true,
+        latestEvent: roomEvent,
+      );
     } on ApiException catch (e) {
-      if (state.shortId == shortId) {
-        if (e.statusCode == 404) {
-          _refreshQueued = false;
-          _teardownTransport();
-          state = state.copyWith(
-            status: CastConnectionStatus.disconnected,
-            clearRoom: true,
-            clearSession: true,
-            reconnectAttempts: 0,
-            error: 'This SongCast room has ended or expired.',
-          );
-        } else {
-          state = state.copyWith(error: 'Sync warning: $e');
-        }
-      }
-    } catch (e) {
-      if (state.shortId == shortId) {
+      if (_disposed || state.shortId != shortId) return;
+      if (e.statusCode == 404) {
+        _refreshQueued = false;
+        _teardownTransport();
+        state = state.copyWith(
+          status: CastConnectionStatus.disconnected,
+          clearRoom: true,
+          clearSession: true,
+          reconnectAttempts: 0,
+          error: 'This SongCast room has ended or expired.',
+        );
+      } else {
         state = state.copyWith(error: 'Sync warning: $e');
       }
+    } catch (e) {
+      if (_disposed || state.shortId != shortId) return;
+      state = state.copyWith(error: 'Sync warning: $e');
     } finally {
       _refreshInFlight = false;
-      if (_refreshQueued) {
-        _refreshQueued = false;
+      final shouldRetry = _refreshQueued;
+      _refreshQueued = false;
+      if (shouldRetry && !_disposed && state.shortId == shortId) {
         unawaited(refreshSession());
       }
     }
@@ -496,12 +524,14 @@ class CastController extends Notifier<CastUiState> {
               name: playlist.name,
               songs: built.songs,
             );
+            if (_disposed || state.shortId != shortId) return;
           }
           if (built.targetMappedIndex != null) {
             await castService.selectPlaylistItem(
               shortId,
               index: built.targetMappedIndex!,
             );
+            if (_disposed || state.shortId != shortId) return;
             final isNonDefaultVersion =
                 version != null &&
                 item.publicSong != null &&
@@ -517,8 +547,10 @@ class CastController extends Notifier<CastUiState> {
                 songTransposition: transposition,
                 metadata: metadata,
               );
+              if (_disposed || state.shortId != shortId) return;
             } else if (transposition != 0) {
               await castService.updateTransposition(shortId, transposition);
+              if (_disposed || state.shortId != shortId) return;
             }
             await refreshSession();
             return;
@@ -536,18 +568,23 @@ class CastController extends Notifier<CastUiState> {
         songTransposition: transposition,
         metadata: metadata,
       );
+      if (_disposed || state.shortId != shortId) return;
       await refreshSession();
     } catch (e) {
+      if (_disposed || state.shortId != shortId) return;
       state = state.copyWith(error: 'Failed to cast song: $e');
     }
   }
 
   Future<void> clearPresentedSong() async {
     if (!state.isPresenter || state.shortId == null) return;
+    final shortId = state.shortId!;
     try {
-      await ref.read(castServiceProvider).deselectSong(state.shortId!);
+      await ref.read(castServiceProvider).deselectSong(shortId);
+      if (_disposed || state.shortId != shortId) return;
       await refreshSession();
     } catch (e) {
+      if (_disposed || state.shortId != shortId) return;
       state = state.copyWith(error: 'Failed to clear song: $e');
     }
   }
@@ -838,11 +875,14 @@ class CastController extends Notifier<CastUiState> {
   Future<void> sendChat(String text) async {
     final clean = text.trim();
     if (!state.isInRoom || clean.isEmpty) return;
+    final shortId = state.shortId!;
     _pendingLocalChatTexts.add(clean);
     try {
-      await ref.read(castServiceProvider).sendChatMessage(state.shortId!, clean);
+      await ref.read(castServiceProvider).sendChatMessage(shortId, clean);
+      if (_disposed || state.shortId != shortId) return;
       await refreshSession();
     } catch (e) {
+      if (_disposed || state.shortId != shortId) return;
       _pendingLocalChatTexts.remove(clean);
       state = state.copyWith(error: 'Could not send message: $e');
     }
@@ -998,7 +1038,7 @@ class CastController extends Notifier<CastUiState> {
 
   void _scheduleReconnect(String shortId, {WebSocketChannel? channel}) {
     if (_disposed || state.shortId != shortId) return;
-    if (channel != null && _channel != null && !identical(_channel, channel)) {
+    if (channel != null && !identical(_channel, channel)) {
       return;
     }
     _teardownSocketOnly();

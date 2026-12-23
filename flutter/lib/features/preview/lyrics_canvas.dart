@@ -1219,7 +1219,9 @@ class _LyricsCustomPainter extends CustomPainter {
           )..layout();
           final maxWrapX = size.width - tp.width - 2;
           final rawX = horizontalPadding + frag.x * fontSize - scrollX;
-          final paintX = rawX.clamp(horizontalPadding, maxWrapX);
+          final paintX = rawX
+              .clamp(horizontalPadding, math.max(horizontalPadding, maxWrapX))
+              .toDouble();
           tp.paint(
             canvas,
             Offset(paintX, y + (lineHeight - tp.height) / 2),

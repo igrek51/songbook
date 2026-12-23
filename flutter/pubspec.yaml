@@ -2,7 +2,7 @@ name: songbook
 description: "Song lyrics viewer with chords for guitar, ukulele, mandolin, piano and singing."
 publish_to: 'none'
 
-version: 2.0.0+2000
+version: 2.0.2+2002
 
 environment:
   sdk: ^3.14.0

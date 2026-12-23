@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../features/settings/backup_service.dart';
 import '../../../platform/secure_kv.dart';
+import '../../models/models.dart';
 import '../catalog_store.dart';
 import '../device_identity_service.dart';
+import '../drift/drift_user_data_store.dart';
 import '../storage_providers.dart';
 import '../user_data_store.dart';
 import 'legacy_v1_dir_reader.dart';
@@ -211,12 +214,74 @@ class LegacyV1AutoMigrator {
         dailyCustomSongBackups: scan.dailyCustomSongBackups,
       );
 
-      // Non-destructive merge: preserves any existing v2 songs/playlists.
-      await userStore.importSnapshot(result.snapshot, replace: false);
+      final legacyToUuid = await catalogStore.getLegacyIdToUuidMap();
+      final remappedIncoming =
+          PortableBackupService.remapSnapshotLegacyIdsWithMap(
+            result.snapshot,
+            legacyToUuid,
+          ).snapshot;
 
-      // Apply v1 settings only on initial automatic migration, not manual re-import.
-      if (!force) {
-        await userStore.saveSettings(result.snapshot.settings);
+      // CRDT merge: preserves newer v2 edits, tombstones, folders, and tweaks.
+      UserDataSnapshot mergeV1Snapshot(UserDataSnapshot existing) {
+        final merged = PortableBackupService.mergeSnapshots(
+          existing,
+          remappedIncoming,
+        );
+        if (force) return merged;
+
+        final currentMap = PortableBackupService.portableSettingsMap(
+          existing.settings,
+        )..removeWhere(
+          (k, _) => PortableBackupService.monotonicRatingKeys.contains(k),
+        );
+        final defaultMap = PortableBackupService.portableSettingsMap(
+          AppSettings(),
+        )..removeWhere(
+          (k, _) => PortableBackupService.monotonicRatingKeys.contains(k),
+        );
+        var isDefault = currentMap.length == defaultMap.length;
+        if (isDefault) {
+          for (final key in defaultMap.keys) {
+            if (jsonEncode(currentMap[key]) != jsonEncode(defaultMap[key])) {
+              isDefault = false;
+              break;
+            }
+          }
+        }
+        if (!isDefault) return merged;
+
+        final nextSettings = remappedIncoming.settings.copyWith(
+          customSongFolders: merged.settings.customSongFolders,
+          customSongsOrdering: merged.settings.customSongsOrdering,
+          lastDriveBackupTimestamp: existing.settings.lastDriveBackupTimestamp,
+          localBackupFolderUri: existing.settings.localBackupFolderUri,
+          autoBackupToLocalFolder: existing.settings.autoBackupToLocalFolder,
+          syncBackupAutomatically: existing.settings.syncBackupAutomatically,
+          keepCustomSongsInSync: existing.settings.keepCustomSongsInSync,
+          ratingPromptShown: merged.settings.ratingPromptShown,
+          ratingSongsOpenedCount: merged.settings.ratingSongsOpenedCount,
+          ratingMilestones: merged.settings.ratingMilestones,
+        );
+        return UserDataSnapshot(
+          schemaVersion: merged.schemaVersion,
+          customSongs: merged.customSongs,
+          crossTrackSyncState: merged.crossTrackSyncState,
+          favourites: merged.favourites,
+          playlists: merged.playlists,
+          history: merged.history,
+          tweaks: merged.tweaks,
+          settings: nextSettings,
+        );
+      }
+
+      final store = userStore;
+      if (store is DriftUserDataStore) {
+        await store.mergeAndImportSnapshot(
+          (existing) => (snapshot: mergeV1Snapshot(existing), shouldWrite: true),
+        );
+      } else {
+        final existing = await store.exportSnapshot();
+        await store.importSnapshot(mergeV1Snapshot(existing), replace: true);
       }
 
       if (result.migratedDeviceId != null &&
@@ -224,24 +289,22 @@ class LegacyV1AutoMigrator {
         await deviceIdentity.setDeviceId(result.migratedDeviceId!);
       }
 
-      // Remap legacy integer public song IDs to catalog UUIDs if catalog is seeded.
-      final songs = await catalogStore.getAllSongs();
-      if (songs.isNotEmpty) {
-        final legacyToUuid = <int, String>{
-          for (final s in songs)
-            if (s.legacyId != null) s.legacyId!: s.id,
-        };
-        if (legacyToUuid.isNotEmpty) {
-          await userStore.remapLegacyPublicSongIds(legacyToUuid);
-        }
+      // Remap any remaining legacy integer public song IDs in Drift.
+      if (legacyToUuid.isNotEmpty) {
+        await userStore.remapLegacyPublicSongIds(legacyToUuid);
       }
 
-      // Post-write verification: confirm every migrated custom song landed in Drift.
+      // Post-write verification: confirm every migrated custom song landed in Drift
+      // (unless intentionally kept deleted by a newer v2 tombstone).
       final persistedSongs = await userStore.getCustomSongs();
+      final persistedTrash =
+          (await userStore.getCrossTrackSyncState()).localTrash;
       final persistedIds = {for (final s in persistedSongs) s.id};
       final missingIds = [
         for (final s in result.snapshot.customSongs)
-          if (!persistedIds.contains(s.id)) s.id,
+          if (!persistedIds.contains(s.id) &&
+              !persistedTrash.containsKey(s.id))
+            s.id,
       ];
       if (missingIds.isNotEmpty) {
         final err =
@@ -304,14 +367,58 @@ class LegacyV1AutoMigrator {
   }
 
   /// Safely merges custom songs from a specific v1 daily backup snapshot
-  /// (`backup/customsongs/YYYY-MM-DD-customsongs.json`) into Drift.
+  /// (`backup/customsongs/YYYY-MM-DD-customsongs.json`) into Drift via LWW CRDT
+  /// merge, bumping `updateTimeMs` and clearing matching tombstones so an
+  /// explicit restore wins over older versions or prior deletions.
   Future<int> importDailyBackup(LegacyDailyBackupInfo backup) async {
     final songs = _migrator.parseCustomSongsExport(backup.content);
     if (songs.isEmpty) return 0;
-    await userStore.importSnapshot(
-      UserDataSnapshot(customSongs: songs),
-      replace: false,
-    );
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    int tombstoneToMs(int ts) =>
+        ts <= 0 ? 0 : (ts < 100000000000 ? ts * 1000 : ts);
+
+    UserDataSnapshot mergeDailyRestore(UserDataSnapshot existing) {
+      final existingById = {for (final s in existing.customSongs) s.id: s};
+      final cleanedTrash = Map<String, int>.of(
+        existing.crossTrackSyncState.localTrash,
+      );
+      final bumpedSongs = <CustomSong>[];
+      for (final song in songs) {
+        final prevAlive = existingById[song.id]?.updateTimeMs ?? 0;
+        final prevDel = tombstoneToMs(cleanedTrash.remove(song.id) ?? 0);
+        var maxPrev = song.updateTimeMs;
+        if (prevAlive > maxPrev) maxPrev = prevAlive;
+        if (prevDel > maxPrev) maxPrev = prevDel;
+        final bumpedTs = nowMs > maxPrev ? nowMs : maxPrev + 1;
+        bumpedSongs.add(song.copyWith(updateTimeMs: bumpedTs));
+      }
+      final cleanedExisting = UserDataSnapshot(
+        schemaVersion: existing.schemaVersion,
+        customSongs: existing.customSongs,
+        crossTrackSyncState: existing.crossTrackSyncState.copyWith(
+          localTrash: cleanedTrash,
+        ),
+        favourites: existing.favourites,
+        playlists: existing.playlists,
+        history: existing.history,
+        tweaks: existing.tweaks,
+        settings: existing.settings,
+      );
+      return PortableBackupService.mergeSnapshots(
+        cleanedExisting,
+        UserDataSnapshot(customSongs: bumpedSongs),
+      );
+    }
+
+    final store = userStore;
+    if (store is DriftUserDataStore) {
+      await store.mergeAndImportSnapshot(
+        (existing) => (snapshot: mergeDailyRestore(existing), shouldWrite: true),
+      );
+    } else {
+      final existing = await store.exportSnapshot();
+      await store.importSnapshot(mergeDailyRestore(existing), replace: true);
+    }
     final persisted = await userStore.getCustomSongs();
     final scan = await inspectDeviceV1Data();
     await _saveStatus(

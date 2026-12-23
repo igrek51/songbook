@@ -380,18 +380,97 @@ class DriftUserDataStore implements UserDataStore {
     });
   }
 
+  static int _tombstoneToMs(int ts) =>
+      ts <= 0 ? 0 : (ts < 100000000000 ? ts * 1000 : ts);
+
+  static Map<String, int> _mergeMaxTimestampMaps(
+    Map<String, int> a,
+    Map<String, int> b, {
+    bool normalizeTombstone = false,
+  }) {
+    final out = Map<String, int>.of(a);
+    int cmpVal(int v) => normalizeTombstone ? _tombstoneToMs(v) : v;
+    for (final entry in b.entries) {
+      final prev = out[entry.key];
+      if (prev == null || cmpVal(entry.value) > cmpVal(prev)) {
+        out[entry.key] = entry.value;
+      }
+    }
+    return out;
+  }
+
+  /// Remaps `public:<legacyId>` keys inside a timestamp/tombstone map to
+  /// `public:<uuid>` using [legacyIdToUuid], keeping the max timestamp on
+  /// key collisions.
+  static ({Map<String, int> map, int remappedCount, bool changed})
+  remapLegacyPublicKeyTimestamps(
+    Map<String, int> source,
+    Map<int, String> legacyIdToUuid, {
+    bool normalizeTombstone = false,
+  }) {
+    if (source.isEmpty || legacyIdToUuid.isEmpty) {
+      return (map: source, remappedCount: 0, changed: false);
+    }
+    final out = <String, int>{};
+    var remapped = 0;
+    var changed = false;
+    int cmpVal(int v) => normalizeTombstone ? _tombstoneToMs(v) : v;
+
+    for (final entry in source.entries) {
+      var key = entry.key;
+      if (key.startsWith('public:')) {
+        final rawId = key.substring('public:'.length);
+        final legacyId = int.tryParse(rawId);
+        if (legacyId != null && rawId == legacyId.toString()) {
+          final uuid = legacyIdToUuid[legacyId];
+          if (uuid != null) {
+            key = 'public:$uuid';
+            remapped++;
+            changed = true;
+          }
+        }
+      }
+      final prev = out[key];
+      if (prev == null || cmpVal(entry.value) > cmpVal(prev)) {
+        out[key] = entry.value;
+      }
+    }
+    return (map: out, remappedCount: remapped, changed: changed);
+  }
+
+  Future<UserDataSnapshot> _exportSnapshotInTx() async {
+    return UserDataSnapshot(
+      customSongs: await getCustomSongs(),
+      crossTrackSyncState: await getCrossTrackSyncState(),
+      favourites: await getFavourites(),
+      playlists: await getPlaylists(),
+      history: await getHistory(),
+      tweaks: await getAllTweaks(),
+      settings: await getSettings(),
+    );
+  }
+
   @override
   Future<UserDataSnapshot> exportSnapshot() {
+    return _db.transaction(_exportSnapshotInTx);
+  }
+
+  /// Atomically reads the latest local snapshot, invokes [mergeFn], and writes
+  /// back the merged snapshot inside a single database transaction when
+  /// `shouldWrite` is true.
+  Future<UserDataSnapshot> mergeAndImportSnapshot(
+    ({UserDataSnapshot snapshot, bool shouldWrite}) Function(
+      UserDataSnapshot latestLocal,
+    )
+    mergeFn,
+  ) {
     return _db.transaction(() async {
-      return UserDataSnapshot(
-        customSongs: await getCustomSongs(),
-        crossTrackSyncState: await getCrossTrackSyncState(),
-        favourites: await getFavourites(),
-        playlists: await getPlaylists(),
-        history: await getHistory(),
-        tweaks: await getAllTweaks(),
-        settings: await getSettings(),
-      );
+      final latestLocal = await _exportSnapshotInTx();
+      final result = mergeFn(latestLocal);
+      if (result.shouldWrite) {
+        await _importSnapshotInTx(result.snapshot, replace: true);
+      }
+      return result.snapshot;
     });
   }
 
@@ -400,175 +479,195 @@ class DriftUserDataStore implements UserDataStore {
     UserDataSnapshot snapshot, {
     bool replace = true,
   }) async {
-    await _db.transaction(() async {
-      if (replace) {
-        await _db.delete(_db.customSongsTable).go();
-        await _db.delete(_db.favouritesTable).go();
-        await _db.delete(_db.playlistsTable).go();
-        await _db.delete(_db.historyTable).go();
-        await _db.delete(_db.songTweaksTable).go();
-      }
+    await _db.transaction(
+      () => _importSnapshotInTx(snapshot, replace: replace),
+    );
+  }
 
-      if (snapshot.customSongs.isNotEmpty) {
-        await _db.batch((batch) {
-          batch.insertAllOnConflictUpdate(
-            _db.customSongsTable,
-            snapshot.customSongs
-                .map(_customSongToCompanion)
-                .toList(growable: false),
-          );
-        });
-      }
+  Future<void> _importSnapshotInTx(
+    UserDataSnapshot snapshot, {
+    required bool replace,
+  }) async {
+    if (replace) {
+      await _db.delete(_db.customSongsTable).go();
+      await _db.delete(_db.favouritesTable).go();
+      await _db.delete(_db.playlistsTable).go();
+      await _db.delete(_db.historyTable).go();
+      await _db.delete(_db.songTweaksTable).go();
+    }
 
-      if (replace) {
-        await saveCrossTrackSyncState(snapshot.crossTrackSyncState);
-      } else {
-        final existingSync = await getCrossTrackSyncState();
-        final incomingSync = snapshot.crossTrackSyncState;
-        await saveCrossTrackSyncState(
-          existingSync.copyWith(
-            lastLocalHash: existingSync.lastLocalHash.isNotEmpty
-                ? existingSync.lastLocalHash
-                : incomingSync.lastLocalHash,
-            lastRemoteHash: existingSync.lastRemoteHash.isNotEmpty
-                ? existingSync.lastRemoteHash
-                : incomingSync.lastRemoteHash,
-            localIdToRemoteMap: {
-              ...incomingSync.localIdToRemoteMap,
-              ...existingSync.localIdToRemoteMap,
-            },
-            localTrash: {...incomingSync.localTrash, ...existingSync.localTrash},
-            deletedPlaylists: {
-              ...incomingSync.deletedPlaylists,
-              ...existingSync.deletedPlaylists,
-            },
-            deletedFavourites: {
-              ...incomingSync.deletedFavourites,
-              ...existingSync.deletedFavourites,
-            },
-            favouriteUpdatedAtMs: {
-              ...incomingSync.favouriteUpdatedAtMs,
-              ...existingSync.favouriteUpdatedAtMs,
-            },
-            playlistUpdatedAtMs: {
-              ...incomingSync.playlistUpdatedAtMs,
-              ...existingSync.playlistUpdatedAtMs,
-            },
-            tweakUpdatedAtMs: {
-              ...incomingSync.tweakUpdatedAtMs,
-              ...existingSync.tweakUpdatedAtMs,
-            },
-            folderUpdatedAtMs: {
-              ...incomingSync.folderUpdatedAtMs,
-              ...existingSync.folderUpdatedAtMs,
-            },
-            deletedFolders: {
-              ...incomingSync.deletedFolders,
-              ...existingSync.deletedFolders,
-            },
-          ),
+    if (snapshot.customSongs.isNotEmpty) {
+      await _db.batch((batch) {
+        batch.insertAllOnConflictUpdate(
+          _db.customSongsTable,
+          snapshot.customSongs
+              .map(_customSongToCompanion)
+              .toList(growable: false),
         );
-      }
+      });
+    }
 
-      if (snapshot.favourites.isNotEmpty) {
-        final favBaseOrder = replace
-            ? 0
-            : (await _db.select(_db.favouritesTable).get()).fold<int>(
-                    -1,
-                    (m, r) => r.sortOrder > m ? r.sortOrder : m,
-                  ) +
-                  1;
-        await _db.batch((batch) {
-          batch.insertAllOnConflictUpdate(_db.favouritesTable, [
-            for (var i = 0; i < snapshot.favourites.length; i++)
-              FavouritesTableCompanion.insert(
-                storageKey: snapshot.favourites[i].storageKey,
-                songId: snapshot.favourites[i].songId,
-                isCustom: snapshot.favourites[i].isCustom,
-                legacyPublicId: Value(snapshot.favourites[i].legacyPublicId),
-                sortOrder: Value(favBaseOrder + i),
-              ),
-          ]);
-        });
-      }
+    if (replace) {
+      await saveCrossTrackSyncState(snapshot.crossTrackSyncState);
+    } else {
+      final existingSync = await getCrossTrackSyncState();
+      final incomingSync = snapshot.crossTrackSyncState;
+      final maxOrderingTs =
+          existingSync.customSongsOrderingUpdatedAtMs >=
+              incomingSync.customSongsOrderingUpdatedAtMs
+          ? existingSync.customSongsOrderingUpdatedAtMs
+          : incomingSync.customSongsOrderingUpdatedAtMs;
+      await saveCrossTrackSyncState(
+        existingSync.copyWith(
+          lastLocalHash: existingSync.lastLocalHash.isNotEmpty
+              ? existingSync.lastLocalHash
+              : incomingSync.lastLocalHash,
+          lastRemoteHash: existingSync.lastRemoteHash.isNotEmpty
+              ? existingSync.lastRemoteHash
+              : incomingSync.lastRemoteHash,
+          localIdToRemoteMap: {
+            ...incomingSync.localIdToRemoteMap,
+            ...existingSync.localIdToRemoteMap,
+          },
+          localTrash: _mergeMaxTimestampMaps(
+            existingSync.localTrash,
+            incomingSync.localTrash,
+            normalizeTombstone: true,
+          ),
+          deletedPlaylists: _mergeMaxTimestampMaps(
+            existingSync.deletedPlaylists,
+            incomingSync.deletedPlaylists,
+            normalizeTombstone: true,
+          ),
+          deletedFavourites: _mergeMaxTimestampMaps(
+            existingSync.deletedFavourites,
+            incomingSync.deletedFavourites,
+            normalizeTombstone: true,
+          ),
+          favouriteUpdatedAtMs: _mergeMaxTimestampMaps(
+            existingSync.favouriteUpdatedAtMs,
+            incomingSync.favouriteUpdatedAtMs,
+          ),
+          playlistUpdatedAtMs: _mergeMaxTimestampMaps(
+            existingSync.playlistUpdatedAtMs,
+            incomingSync.playlistUpdatedAtMs,
+          ),
+          tweakUpdatedAtMs: _mergeMaxTimestampMaps(
+            existingSync.tweakUpdatedAtMs,
+            incomingSync.tweakUpdatedAtMs,
+          ),
+          folderUpdatedAtMs: _mergeMaxTimestampMaps(
+            existingSync.folderUpdatedAtMs,
+            incomingSync.folderUpdatedAtMs,
+          ),
+          deletedFolders: _mergeMaxTimestampMaps(
+            existingSync.deletedFolders,
+            incomingSync.deletedFolders,
+            normalizeTombstone: true,
+          ),
+          customSongsOrderingUpdatedAtMs: maxOrderingTs,
+        ),
+      );
+    }
 
-      if (snapshot.playlists.isNotEmpty) {
-        final plBaseOrder = replace
-            ? 0
-            : (await _db.select(_db.playlistsTable).get()).fold<int>(
-                    -1,
-                    (m, r) => r.sortOrder > m ? r.sortOrder : m,
-                  ) +
-                  1;
-        await _db.batch((batch) {
-          batch.insertAllOnConflictUpdate(_db.playlistsTable, [
-            for (var i = 0; i < snapshot.playlists.length; i++)
-              PlaylistsTableCompanion.insert(
-                id: snapshot.playlists[i].id,
-                name: snapshot.playlists[i].name,
-                songsJson: jsonEncode([
-                  for (final s in snapshot.playlists[i].songs) s.toJson(),
-                ]),
-                sortOrder: Value(plBaseOrder + i),
-              ),
-          ]);
-        });
-      }
+    if (snapshot.favourites.isNotEmpty) {
+      final favBaseOrder = replace
+          ? 0
+          : (await _db.select(_db.favouritesTable).get()).fold<int>(
+                  -1,
+                  (m, r) => r.sortOrder > m ? r.sortOrder : m,
+                ) +
+                1;
+      await _db.batch((batch) {
+        batch.insertAllOnConflictUpdate(_db.favouritesTable, [
+          for (var i = 0; i < snapshot.favourites.length; i++)
+            FavouritesTableCompanion.insert(
+              storageKey: snapshot.favourites[i].storageKey,
+              songId: snapshot.favourites[i].songId,
+              isCustom: snapshot.favourites[i].isCustom,
+              legacyPublicId: Value(snapshot.favourites[i].legacyPublicId),
+              sortOrder: Value(favBaseOrder + i),
+            ),
+        ]);
+      });
+    }
 
-      if (snapshot.history.isNotEmpty) {
-        final dedupedHistory = <String, HistoryEntry>{};
-        for (final entry in snapshot.history) {
-          final prev = dedupedHistory[entry.storageKey];
-          if (prev == null || entry.timestampMs > prev.timestampMs) {
-            dedupedHistory[entry.storageKey] = entry;
-          }
+    if (snapshot.playlists.isNotEmpty) {
+      final plBaseOrder = replace
+          ? 0
+          : (await _db.select(_db.playlistsTable).get()).fold<int>(
+                  -1,
+                  (m, r) => r.sortOrder > m ? r.sortOrder : m,
+                ) +
+                1;
+      await _db.batch((batch) {
+        batch.insertAllOnConflictUpdate(_db.playlistsTable, [
+          for (var i = 0; i < snapshot.playlists.length; i++)
+            PlaylistsTableCompanion.insert(
+              id: snapshot.playlists[i].id,
+              name: snapshot.playlists[i].name,
+              songsJson: jsonEncode([
+                for (final s in snapshot.playlists[i].songs) s.toJson(),
+              ]),
+              sortOrder: Value(plBaseOrder + i),
+            ),
+        ]);
+      });
+    }
+
+    if (snapshot.history.isNotEmpty) {
+      final dedupedHistory = <String, HistoryEntry>{};
+      for (final entry in snapshot.history) {
+        final prev = dedupedHistory[entry.storageKey];
+        if (prev == null || entry.timestampMs > prev.timestampMs) {
+          dedupedHistory[entry.storageKey] = entry;
         }
-        final cappedHistory = dedupedHistory.values.toList()
-          ..sort((a, b) => b.timestampMs.compareTo(a.timestampMs));
+      }
+      final cappedHistory = dedupedHistory.values.toList()
+        ..sort((a, b) => b.timestampMs.compareTo(a.timestampMs));
+      await _db.batch((batch) {
+        batch.insertAllOnConflictUpdate(_db.historyTable, [
+          for (final entry in cappedHistory.take(50))
+            HistoryTableCompanion.insert(
+              storageKey: entry.storageKey,
+              songId: entry.isArtist
+                  ? entry.artistName!.trim()
+                  : entry.songRef.songId,
+              isCustom: entry.isArtist ? false : entry.songRef.isCustom,
+              legacyPublicId: Value(
+                entry.isArtist ? null : entry.songRef.legacyPublicId,
+              ),
+              timestampMs: entry.timestampMs,
+            ),
+        ]);
+      });
+    }
+
+    if (snapshot.tweaks.isNotEmpty) {
+      final nonDefaultTweaks = snapshot.tweaks
+          .where((t) => !t.isDefault)
+          .toList(growable: false);
+      if (nonDefaultTweaks.isNotEmpty) {
         await _db.batch((batch) {
-          batch.insertAllOnConflictUpdate(_db.historyTable, [
-            for (final entry in cappedHistory.take(50))
-              HistoryTableCompanion.insert(
-                storageKey: entry.storageKey,
-                songId: entry.isArtist
-                    ? entry.artistName!.trim()
-                    : entry.songRef.songId,
-                isCustom: entry.isArtist ? false : entry.songRef.isCustom,
-                legacyPublicId: Value(
-                  entry.isArtist ? null : entry.songRef.legacyPublicId,
-                ),
-                timestampMs: entry.timestampMs,
+          batch.insertAllOnConflictUpdate(_db.songTweaksTable, [
+            for (final tweak in nonDefaultTweaks)
+              SongTweaksTableCompanion.insert(
+                storageKey: tweak.songRef.storageKey,
+                songId: tweak.songRef.songId,
+                isCustom: tweak.songRef.isCustom,
+                legacyPublicId: Value(tweak.songRef.legacyPublicId),
+                transposition: Value(tweak.transposition),
+                capo: Value(tweak.capo?.clamp(0, 12)),
+                autoscrollSpeed: Value(tweak.autoscrollSpeed),
               ),
           ]);
         });
       }
+    }
 
-      if (snapshot.tweaks.isNotEmpty) {
-        final nonDefaultTweaks = snapshot.tweaks
-            .where((t) => !t.isDefault)
-            .toList(growable: false);
-        if (nonDefaultTweaks.isNotEmpty) {
-          await _db.batch((batch) {
-            batch.insertAllOnConflictUpdate(_db.songTweaksTable, [
-              for (final tweak in nonDefaultTweaks)
-                SongTweaksTableCompanion.insert(
-                  storageKey: tweak.songRef.storageKey,
-                  songId: tweak.songRef.songId,
-                  isCustom: tweak.songRef.isCustom,
-                  legacyPublicId: Value(tweak.songRef.legacyPublicId),
-                  transposition: Value(tweak.transposition),
-                  capo: Value(tweak.capo?.clamp(0, 12)),
-                  autoscrollSpeed: Value(tweak.autoscrollSpeed),
-                ),
-            ]);
-          });
-        }
-      }
-
-      if (replace) {
-        await saveSettings(snapshot.settings);
-      }
-    });
+    if (replace) {
+      await saveSettings(snapshot.settings);
+    }
   }
 
   @override
@@ -718,6 +817,37 @@ class DriftUserDataStore implements UserDataStore {
               ),
           ]);
         });
+      }
+
+      // 6. Remap public:<legacyId> keys in tombstones & LWW timestamp maps.
+      final syncState = await getCrossTrackSyncState();
+      final remappedDelFavs = remapLegacyPublicKeyTimestamps(
+        syncState.deletedFavourites,
+        legacyIdToUuid,
+        normalizeTombstone: true,
+      );
+      final remappedFavTs = remapLegacyPublicKeyTimestamps(
+        syncState.favouriteUpdatedAtMs,
+        legacyIdToUuid,
+      );
+      final remappedTweakTs = remapLegacyPublicKeyTimestamps(
+        syncState.tweakUpdatedAtMs,
+        legacyIdToUuid,
+      );
+      if (remappedDelFavs.changed ||
+          remappedFavTs.changed ||
+          remappedTweakTs.changed) {
+        remappedCount +=
+            remappedDelFavs.remappedCount +
+            remappedFavTs.remappedCount +
+            remappedTweakTs.remappedCount;
+        await saveCrossTrackSyncState(
+          syncState.copyWith(
+            deletedFavourites: remappedDelFavs.map,
+            favouriteUpdatedAtMs: remappedFavTs.map,
+            tweakUpdatedAtMs: remappedTweakTs.map,
+          ),
+        );
       }
     });
 

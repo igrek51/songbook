@@ -1981,6 +1981,75 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Song Preview 3-dot menu toggles Hide toolbar / Show toolbar and keeps actions reachable',
+    (tester) async {
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '${AppRoutes.song}/public/uuid-wish',
+      );
+
+      final playlistsBtn = find.byKey(
+        const ValueKey<String>('preview_playlists_action_btn'),
+      );
+      expect(playlistsBtn, findsOneWidget);
+
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hide toolbar'), findsOneWidget);
+      await tester.tap(find.text('Hide toolbar'));
+      await tester.pumpAndSettle();
+
+      expect(playlistsBtn, findsNothing);
+
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Show toolbar'), findsOneWidget);
+      expect(find.text('Transpose'), findsOneWidget);
+      expect(find.text('Autoscroll'), findsOneWidget);
+
+      await tester.tap(find.text('Show toolbar'));
+      await tester.pumpAndSettle();
+      expect(playlistsBtn, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'LyricsCanvasWidget clamps line-wrapper x safely on very narrow viewport with large font',
+    (tester) async {
+      final controller = LyricsCanvasController();
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 24,
+              height: 300,
+              child: LyricsCanvasWidget(
+                controller: controller,
+                rawContent:
+                    '[G]This is a very long line of lyrics that must wrap aggressively on a tiny viewport',
+                sourceNotation: ChordsNotation.english,
+                targetNotation: ChordsNotation.english,
+                displayStyle: ChordsDisplayStyle.chordsAbove,
+                fontFamily: FontFamilyPreference.sans,
+                fontSize: 32,
+                transposition: 0,
+                forceSharps: false,
+                horizontalScroll: false,
+                showEyeFocus: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _StubCastController extends CastController {

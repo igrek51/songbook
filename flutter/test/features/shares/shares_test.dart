@@ -1274,4 +1274,56 @@ void main() {
       );
     },
   );
+
+  group('Bounded share decompression guards', () {
+    test('Sb1ShareCodec and LegacyShareCodec reject decompression bombs and oversized inputs', () {
+      // 4 MiB of zeros compresses to only a few kilobytes (classic zip/deflate bomb).
+      final bombRaw = Uint8List(4 * 1024 * 1024);
+
+      final zlibBomb = const ZLibEncoder().encode(bombRaw, level: 9);
+      expect(zlibBomb.length, lessThan(20 * 1024));
+      final sb1Bomb =
+          'SB1:${base64UrlEncode(zlibBomb).replaceAll('=', '')}';
+      expect(() => Sb1ShareCodec.decode(sb1Bomb), throwsFormatException);
+
+      final gzipBomb = const GZipEncoder().encode(bombRaw);
+      expect(gzipBomb.length, lessThan(20 * 1024));
+      final legacyBomb = base64Encode(gzipBomb)
+          .replaceAll('+', '.')
+          .replaceAll('/', '_')
+          .replaceAll('=', '-');
+      expect(() => LegacyShareCodec.decode(legacyBomb), throwsFormatException);
+
+      // Multi-member gzip bomb (three 1 MiB members = 3 MiB total > 2 MiB limit).
+      final oneMb = Uint8List(1024 * 1024);
+      final singleMember = const GZipEncoder().encode(oneMb);
+      final multiMember = Uint8List.fromList([
+        ...singleMember,
+        ...singleMember,
+        ...singleMember,
+      ]);
+      final legacyMultiBomb = base64Encode(multiMember)
+          .replaceAll('+', '.')
+          .replaceAll('/', '_')
+          .replaceAll('=', '-');
+      expect(
+        () => LegacyShareCodec.decode(legacyMultiBomb),
+        throwsFormatException,
+      );
+
+      // Oversized encoded string rejected before base64 decoding.
+      final oversized = 'A' * (LegacyShareCodec.maxEncodedChars + 10);
+      expect(() => Sb1ShareCodec.decode('SB1:$oversized'), throwsFormatException);
+      expect(() => LegacyShareCodec.decode(oversized), throwsFormatException);
+
+      // Corrupted checksum fails cleanly with FormatException.
+      final validZlib = List<int>.from(
+        const ZLibEncoder().encode(utf8.encode('{"v":1,"t":"ps","id":"abc"}')),
+      );
+      validZlib[validZlib.length - 1] ^= 0xff;
+      final badChecksumSb1 =
+          'SB1:${base64UrlEncode(validZlib).replaceAll('=', '')}';
+      expect(() => Sb1ShareCodec.decode(badChecksumSb1), throwsFormatException);
+    });
+  });
 }

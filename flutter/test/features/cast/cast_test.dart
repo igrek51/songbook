@@ -22,6 +22,8 @@ import 'package:songbook/features/cast/cast_controller.dart';
 import 'package:songbook/features/cast/cast_preview_bar.dart';
 import 'package:songbook/features/cast/cast_screen.dart';
 import 'package:songbook/features/cast/cast_service.dart';
+import 'package:songbook/features/catalog/catalog_search_engine.dart';
+import 'package:songbook/features/catalog/library_controller.dart';
 import 'package:songbook/features/preview/lyrics_canvas.dart';
 import 'package:songbook/features/preview/song_preview_screen.dart';
 import 'package:songbook/features/shares/qr_code_dialog.dart';
@@ -2490,4 +2492,520 @@ void main() {
       expect(selectIndexCalls, [1, 0]);
     },
   );
+
+  testWidgets(
+    'Cast queue sheet tap navigates to live preview without GoRouterState crash after pop',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+      var currentIndex = 0;
+
+      final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast') {
+          return (200, {
+            'short_id': '445566',
+            'public_member_id': 'owner-1',
+            'member_name': 'Host',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/445566/playlist/select') {
+          final body = Map<String, Object?>.from(opts.data as Map);
+          currentIndex = (body['index'] as num).toInt();
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path == '/cast/445566') {
+          return (200, {
+            'short_id': '445566',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000010 + currentIndex,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+            ],
+            'song': {
+              'id': currentIndex == 0 ? 's1' : 's2',
+              'chosen_by': 'owner-1',
+              'title': currentIndex == 0 ? 'First Tune' : 'Second Tune',
+              'artist': 'Band',
+              'content': '[G]Playing $currentIndex',
+              'chords_notation_id': 3,
+            },
+            'playlist': {
+              'name': 'Nav Queue',
+              'current_index': currentIndex,
+              'songs': [
+                {
+                  'id': 's1',
+                  'title': 'First Tune',
+                  'artist': 'Band',
+                  'content': '[G]Playing 0',
+                  'chords_notation_id': 3,
+                },
+                {
+                  'id': 's2',
+                  'title': 'Second Tune',
+                  'artist': 'Band',
+                  'content': '[C]Playing 1',
+                  'chords_notation_id': 3,
+                },
+              ],
+            },
+            'scroll': null,
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/445566/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final router = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            castServiceProvider.overrideWithValue(castService),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Start presenting'));
+      await tester.pumpAndSettle();
+
+      // Open the queue sheet from SongCast hub (/cast) and tap the 2nd song.
+      final queueBtn = find.text('Manage');
+      await tester.scrollUntilVisible(
+        queueBtn,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(queueBtn);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Second Tune'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(currentIndex, 1);
+      expect(
+        router.routerDelegate.currentConfiguration.uri.path,
+        '${AppRoutes.song}/cast/live',
+      );
+    },
+  );
+
+  test(
+    'CastController drops stale in-flight create/join/rejoin sessions after leaveRoom',
+    () async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      final createGate = Completer<void>();
+      final joinGate = Completer<void>();
+      final rejoinSessionGate = Completer<void>();
+      final droppedRooms = <String>[];
+
+      final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast' && opts.method == 'POST') {
+          await createGate.future;
+          return (200, {
+            'short_id': '111222',
+            'public_member_id': 'owner-1',
+            'member_name': 'Host',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/333444/join') {
+          await joinGate.future;
+          return (200, {
+            'short_id': '333444',
+            'public_member_id': 'guest-1',
+            'member_name': 'Guest',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/rejoin') {
+          return (200, {
+            'short_id': '555666',
+            'public_member_id': 'owner-1',
+            'member_name': 'Host',
+            'rejoined': true,
+          });
+        }
+        if (opts.path == '/cast/555666' && opts.method == 'GET') {
+          await rejoinSessionGate.future;
+          return (200, {
+            'short_id': '555666',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000001,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+            ],
+            'song': null,
+            'playlist': null,
+            'scroll': null,
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path.endsWith('/drop')) {
+          final id = opts.path.split('/')[2];
+          droppedRooms.add(id);
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+          catalogSeedLoaderProvider.overrideWithValue(
+            _NoopSeedLoader(DriftCatalogStore(db)),
+          ),
+          castServiceProvider.overrideWithValue(castService),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final ctrl = container.read(castControllerProvider.notifier);
+
+      // 1. Stale createRoom resolved after leaveRoom.
+      final createFuture = ctrl.createRoom();
+      await Future<void>.delayed(Duration.zero);
+      await ctrl.leaveRoom();
+      createGate.complete();
+      expect(await createFuture, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(castControllerProvider).shortId, isNull);
+      expect(droppedRooms, contains('111222'));
+
+      // 2. Stale joinRoom resolved after leaveRoom.
+      final joinFuture = ctrl.joinRoom('333444');
+      await Future<void>.delayed(Duration.zero);
+      await ctrl.leaveRoom();
+      joinGate.complete();
+      expect(await joinFuture, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(castControllerProvider).shortId, isNull);
+      expect(droppedRooms, contains('333444'));
+
+      // 3. Stale rejoinPreviousRoom interrupted during getSession by leaveRoom.
+      final rejoinFuture = ctrl.rejoinPreviousRoom();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await ctrl.leaveRoom();
+      rejoinSessionGate.complete();
+      expect(await rejoinFuture, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(castControllerProvider).shortId, isNull);
+      expect(droppedRooms, contains('555666'));
+    },
+  );
+
+  test(
+    'CastController guards post-await mutations and follow-up RPCs in refreshSession, presentSongItem, clearPresentedSong, and sendChat',
+    () async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      final refreshGate = Completer<void>();
+      final setPlaylistGate = Completer<void>();
+      final deselectGate = Completer<void>();
+      final chatGate = Completer<void>();
+      var blockRefresh = false;
+      var getSessionCalls = 0;
+      var selectPlaylistItemCalls = 0;
+      var selectSongCalls = 0;
+
+      Map<String, Object?> sessionJson() => {
+        'short_id': '700800',
+        'create_timestamp': 1700000000,
+        'update_timestamp': 1700000001,
+        'ttl': 3600,
+        'members': [
+          {'public_member_id': 'owner-1', 'name': 'Host', 'type': 'owner'},
+        ],
+        'song': null,
+        'playlist': null,
+        'scroll': null,
+        'chat_messages': <Object?>[],
+        'song_transposition': 0,
+      };
+
+      final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast' && opts.method == 'POST') {
+          return (200, {
+            'short_id': '700800',
+            'public_member_id': 'owner-1',
+            'member_name': 'Host',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/700800' && opts.method == 'GET') {
+          getSessionCalls++;
+          if (blockRefresh) await refreshGate.future;
+          return (200, sessionJson());
+        }
+        if (opts.path == '/cast/700800/playlist' && opts.method == 'PUT') {
+          await setPlaylistGate.future;
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path == '/cast/700800/playlist/select') {
+          selectPlaylistItemCalls++;
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path == '/cast/700800/song' && opts.method == 'PUT') {
+          selectSongCalls++;
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path == '/cast/700800/song' && opts.method == 'DELETE') {
+          await deselectGate.future;
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path == '/cast/700800/chat' && opts.method == 'POST') {
+          await chatGate.future;
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path == '/cast/700800/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _FakeWebSocketChannel(wsController),
+      );
+      final catalogStore = DriftCatalogStore(db);
+      final testSong = Song(
+        id: 'pub-1',
+        title: 'Race Tune',
+        artists: const [Artist(id: 'a1', name: 'Band')],
+        versions: [
+          SongVersion(
+            id: 'v1',
+            songId: 'pub-1',
+            versionNumber: 1,
+            isDefault: true,
+            content: '[G]Hi',
+          ),
+        ],
+      );
+      await catalogStore.upsertSongs([testSong]);
+
+      final container = ProviderContainer(
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          catalogStoreProvider.overrideWithValue(catalogStore),
+          secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+          catalogSeedLoaderProvider.overrideWithValue(
+            _NoopSeedLoader(catalogStore),
+          ),
+          castServiceProvider.overrideWithValue(castService),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Load song into libraryControllerProvider.
+      await container.read(libraryControllerProvider.notifier).reloadFromStore();
+      final ctrl = container.read(castControllerProvider.notifier);
+      expect(await ctrl.createRoom(), isTrue);
+
+      // 1. Stale refreshSession with queued retry does not overwrite or retry after leaveRoom.
+      blockRefresh = true;
+      getSessionCalls = 0;
+      final refresh1 = ctrl.refreshSession();
+      final refresh2 = ctrl.refreshSession();
+      await Future<void>.delayed(Duration.zero);
+      await ctrl.leaveRoom();
+      refreshGate.complete();
+      await Future.wait([refresh1, refresh2]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(getSessionCalls, 1);
+      expect(container.read(castControllerProvider).shortId, isNull);
+      expect(container.read(castControllerProvider).session, isNull);
+
+      // Re-join for remaining race checks.
+      blockRefresh = false;
+      expect(await ctrl.createRoom(), isTrue);
+      getSessionCalls = 0;
+
+      // 2. presentSongItem stops before selectPlaylistItem / selectSong / refreshSession after leaveRoom.
+      final presentFuture = ctrl.presentSongItem(
+        SongListItem.fromPublic(testSong),
+        playlist: Playlist(
+          id: 'pl-1',
+          name: 'Set',
+          songs: const [SongRef(songId: 'pub-1', isCustom: false)],
+        ),
+        playlistIndex: 0,
+      );
+      await Future<void>.delayed(Duration.zero);
+      await ctrl.leaveRoom();
+      setPlaylistGate.complete();
+      await presentFuture;
+      expect(selectPlaylistItemCalls, 0);
+      expect(selectSongCalls, 0);
+      expect(getSessionCalls, 0);
+
+      // Re-join for clearPresentedSong & sendChat.
+      expect(await ctrl.createRoom(), isTrue);
+      getSessionCalls = 0;
+      final clearFuture = ctrl.clearPresentedSong();
+      await Future<void>.delayed(Duration.zero);
+      await ctrl.leaveRoom();
+      deselectGate.complete();
+      await clearFuture;
+      expect(getSessionCalls, 0);
+
+      expect(await ctrl.createRoom(), isTrue);
+      getSessionCalls = 0;
+      final chatFuture = ctrl.sendChat('hello');
+      await Future<void>.delayed(Duration.zero);
+      await ctrl.leaveRoom();
+      chatGate.complete();
+      await chatFuture;
+      expect(getSessionCalls, 0);
+    },
+  );
+
+  test(
+    'CastController ignores duplicate reconnect callbacks from a cleared or replaced socket',
+    () async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final readyCompleter = Completer<void>();
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+
+      final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast/909090/join') {
+          return (200, {
+            'short_id': '909090',
+            'public_member_id': 'guest-1',
+            'member_name': 'Guest',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/909090') {
+          return (200, {
+            'short_id': '909090',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000001,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'guest-1', 'name': 'Guest', 'type': 'guest'},
+            ],
+            'song': null,
+            'playlist': null,
+            'scroll': null,
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) => _ControllableReadyWsChannel(
+          wsController,
+          readyCompleter.future,
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+          catalogSeedLoaderProvider.overrideWithValue(
+            _NoopSeedLoader(DriftCatalogStore(db)),
+          ),
+          castServiceProvider.overrideWithValue(castService),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final ctrl = container.read(castControllerProvider.notifier);
+      expect(await ctrl.joinRoom('909090'), isTrue);
+
+      // First failure triggers reconnect and clears _channel to null.
+      wsController.addError(Exception('socket error'));
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(castControllerProvider).reconnectAttempts, 1);
+
+      // Late ready error and stream done from the SAME cleared channel must NOT double-increment.
+      readyCompleter.completeError(Exception('ready failed'));
+      await wsController.close();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(container.read(castControllerProvider).reconnectAttempts, 1);
+    },
+  );
+}
+
+class _ControllableReadyWsChannel implements WebSocketChannel {
+  _ControllableReadyWsChannel(this.incoming, this.readyFuture);
+
+  final StreamController<Object?> incoming;
+  final Future<void> readyFuture;
+  // ignore: close_sinks
+  final _FakeWebSocketSink _sink = _FakeWebSocketSink();
+
+  @override
+  int? get closeCode => _sink.closed ? 1000 : null;
+
+  @override
+  String? get closeReason => null;
+
+  @override
+  String? get protocol => null;
+
+  @override
+  Future<void> get ready => readyFuture;
+
+  @override
+  WebSocketSink get sink => _sink;
+
+  @override
+  Stream<Object?> get stream => incoming.stream;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

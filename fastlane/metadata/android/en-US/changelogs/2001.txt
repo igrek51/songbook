@@ -1,0 +1,7 @@
+Songbook 2.0.1:
+- Improved Android App Links for /app/ and shared song/playlist links
+- Per-preference Last-Write-Wins Google Drive sync & admin token sync
+- Hide/Show toolbar option in Song Preview menu
+- New Settings toggles: Double-tap to start autoscroll & editor version history
+- Browser-aware "Install as a Web App" guide on Web
+- Tighter playlist top bar spacing for longer titles

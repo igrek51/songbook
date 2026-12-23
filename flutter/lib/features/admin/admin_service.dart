@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,8 @@ import '../../core/api/api_providers.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/storage_providers.dart';
 import '../account/account_models.dart';
+import '../catalog/library_controller.dart';
+import '../settings/backup_service.dart';
 
 DateTime? _parseDate(Object? raw) {
   if (raw is String && raw.isNotEmpty) {
@@ -643,9 +647,14 @@ class AdminAuthState {
 
 class AdminAuthNotifier extends Notifier<AdminAuthState> {
   bool _checkedStartup = false;
+  int _authGeneration = 0;
 
   @override
   AdminAuthState build() {
+    final sub = ref.read(driveBackupClientProvider).adminTokenSynced.listen((_) {
+      unawaited(restoreSession());
+    });
+    ref.onDispose(sub.cancel);
     if (!_checkedStartup) {
       _checkedStartup = true;
       Future<void>.microtask(restoreSession);
@@ -654,9 +663,12 @@ class AdminAuthNotifier extends Notifier<AdminAuthState> {
   }
 
   Future<void> restoreSession() async {
+    final gen = ++_authGeneration;
     final identity = ref.read(deviceIdentityServiceProvider);
     final stored = await identity.getAdminToken();
+    if (!ref.mounted || gen != _authGeneration) return;
     if (stored == null || stored.trim().isEmpty) {
+      state = const AdminAuthState();
       return;
     }
     state = const AdminAuthState(isChecking: true);
@@ -664,13 +676,17 @@ class AdminAuthNotifier extends Notifier<AdminAuthState> {
       final info = await ref
           .read(adminServiceProvider)
           .verifyToken(explicitToken: stored);
+      if (!ref.mounted || gen != _authGeneration) return;
       state = AdminAuthState(tokenInfo: info);
     } on ApiException catch (e) {
+      if (!ref.mounted || gen != _authGeneration) return;
       if (e.statusCode == 401 || e.statusCode == 403) {
         await identity.setAdminToken(null);
+        if (!ref.mounted || gen != _authGeneration) return;
       }
       state = const AdminAuthState();
     } catch (_) {
+      if (!ref.mounted || gen != _authGeneration) return;
       state = const AdminAuthState();
     }
   }
@@ -680,16 +696,25 @@ class AdminAuthNotifier extends Notifier<AdminAuthState> {
     if (token.isEmpty) {
       throw const FormatException('Please enter an admin token.');
     }
+    final gen = ++_authGeneration;
     final previousState = state;
     state = AdminAuthState(tokenInfo: previousState.tokenInfo, isChecking: true);
     try {
       final info = await ref
           .read(adminServiceProvider)
           .verifyToken(explicitToken: token);
+      if (!ref.mounted || gen != _authGeneration) return info;
       await ref.read(deviceIdentityServiceProvider).setAdminToken(token);
+      if (!ref.mounted || gen != _authGeneration) return info;
+      await ref
+          .read(driveBackupClientProvider)
+          .markLocalSettingsKeysModified(const ['admin_token']);
+      if (!ref.mounted || gen != _authGeneration) return info;
+      ref.read(libraryControllerProvider.notifier).scheduleDriveSettingsSync();
       state = AdminAuthState(tokenInfo: info);
       return info;
     } catch (e) {
+      if (!ref.mounted || gen != _authGeneration) rethrow;
       state = AdminAuthState(
         tokenInfo: previousState.tokenInfo,
         error: e.toString(),
@@ -699,7 +724,14 @@ class AdminAuthNotifier extends Notifier<AdminAuthState> {
   }
 
   Future<void> signOut() async {
+    final gen = ++_authGeneration;
     await ref.read(deviceIdentityServiceProvider).setAdminToken(null);
+    if (!ref.mounted || gen != _authGeneration) return;
+    await ref
+        .read(driveBackupClientProvider)
+        .markLocalSettingsKeysModified(const ['admin_token']);
+    if (!ref.mounted || gen != _authGeneration) return;
+    ref.read(libraryControllerProvider.notifier).scheduleDriveSettingsSync();
     state = const AdminAuthState();
   }
 }

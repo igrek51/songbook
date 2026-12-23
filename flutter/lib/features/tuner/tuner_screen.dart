@@ -242,7 +242,7 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
   }
 
   Future<void> _stopListening() async {
-    _startAttemptId++;
+    final stopAttempt = ++_startAttemptId;
     _isListening = false;
     _isStarting = false;
     final sub = _chunkSub;
@@ -251,10 +251,10 @@ class _TunerScreenState extends ConsumerState<TunerScreen>
       unawaited(sub.cancel());
     }
     await _micStream.stop();
+    if (!mounted || stopAttempt != _startAttemptId) return;
     _ringBuffer.reset();
     _tracker.reset();
     _scrollController.stop();
-    if (!mounted) return;
     setState(() {
       _isListening = false;
       _isStarting = false;

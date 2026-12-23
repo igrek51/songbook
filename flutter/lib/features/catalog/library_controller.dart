@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -310,6 +311,7 @@ class LibraryController extends Notifier<LibraryState> {
       final backupService = ref.read(portableBackupServiceProvider);
       result = await driveClient.syncWithDriveNow(
         backupService: backupService,
+        identityService: ref.read(deviceIdentityServiceProvider),
         onSettingsUpdated: (next) =>
             updateSettings(next, triggerAutoBackup: false),
         forcePull: forcePull,
@@ -333,17 +335,54 @@ class LibraryController extends Notifier<LibraryState> {
     return result;
   }
 
+  /// Pulls and merges Google Drive backups while holding the shared Drive sync
+  /// guard so background syncs cannot race with an explicit restore.
+  Future<BackupImportReport?> restoreFromDrive() async {
+    if (state.isDriveSyncing) {
+      throw StateError('Google Drive sync is already in progress.');
+    }
+    state = state.copyWith(isDriveSyncing: true);
+    BackupImportReport? report;
+    try {
+      final driveClient = ref.read(driveBackupClientProvider);
+      final backupService = ref.read(portableBackupServiceProvider);
+      report = await driveClient.restoreFromDrive(
+        backupService: backupService,
+        identityService: ref.read(deviceIdentityServiceProvider),
+      );
+      if (report != null) {
+        await reloadFromStore();
+      }
+      state = state.copyWith(isDriveSyncing: false);
+    } catch (_) {
+      state = state.copyWith(isDriveSyncing: false);
+      rethrow;
+    }
+
+    final pendingScope = _pendingDriveSyncScope;
+    if (pendingScope != null) {
+      _pendingDriveSyncScope = null;
+      unawaited(syncWithDriveNow(silent: true, scope: pendingScope));
+    }
+    return report;
+  }
+
   Future<void> _performAutoFolderBackup(String folderUri) async {
     final bridge = ref.read(platformBridgeProvider);
     if (!bridge.supportsSafFolderBackup) return;
     final json = await ref
         .read(portableBackupServiceProvider)
         .exportPortableBackupJson();
-    await bridge.writeBackupToFolder(
+    final ok = await bridge.writeBackupToFolder(
       folderUri: folderUri,
       filename: kDriveBackupFilename,
       content: json,
     );
+    if (!ok) {
+      throw StateError(
+        'Could not write auto-backup file "$kDriveBackupFilename" to "$folderUri".',
+      );
+    }
   }
 
   Future<void> loadInitial() async {
@@ -471,6 +510,12 @@ class LibraryController extends Notifier<LibraryState> {
     ]);
 
     final loadedSettings = results[6]! as AppSettings;
+    ref
+        .read(themeModeProvider.notifier)
+        .syncFromPreference(loadedSettings.colorScheme);
+    ref
+        .read(pureBlackThemeProvider.notifier)
+        .setPureBlack(loadedSettings.pureBlackDarkTheme);
     state = state.copyWith(
       isLoading: false,
       syncState: results[0]! as CatalogSyncState,
@@ -562,17 +607,19 @@ class LibraryController extends Notifier<LibraryState> {
       prev.customSongFolders,
     );
     final customDomainChanged = orderingChanged || foldersChanged;
-    final settingsDomainChanged =
-        next.copyWith(
-          customSongsOrdering: prev.customSongsOrdering,
-          customSongFolders: prev.customSongFolders,
-          lastDriveBackupTimestamp: prev.lastDriveBackupTimestamp,
-          localBackupFolderUri: prev.localBackupFolderUri,
-          autoBackupToLocalFolder: prev.autoBackupToLocalFolder,
-          syncBackupAutomatically: prev.syncBackupAutomatically,
-          keepCustomSongsInSync: prev.keepCustomSongsInSync,
-        ) !=
-        prev;
+    final prevPortable = PortableBackupService.portableSettingsMap(prev);
+    final nextPortable = PortableBackupService.portableSettingsMap(next);
+    final allPortableKeys = <String>{
+      ...prevPortable.keys,
+      ...nextPortable.keys,
+    };
+    final changedPrefKeys = <String>[
+      for (final key in allPortableKeys)
+        if (!PortableBackupService.monotonicRatingKeys.contains(key) &&
+            jsonEncode(prevPortable[key]) != jsonEncode(nextPortable[key]))
+          key,
+    ];
+    final settingsDomainChanged = changedPrefKeys.isNotEmpty;
 
     state = state.copyWith(settings: next);
     ref.read(themeModeProvider.notifier).syncFromPreference(next.colorScheme);
@@ -592,7 +639,13 @@ class LibraryController extends Notifier<LibraryState> {
       );
     }
     if (triggerAutoBackup && settingsDomainChanged) {
-      await ref.read(driveBackupClientProvider).markLocalSettingsModified();
+      await ref
+          .read(driveBackupClientProvider)
+          .markLocalSettingsKeysModified(
+            changedPrefKeys,
+            null,
+            allPortableKeys,
+          );
     }
     if (triggerAutoBackup) {
       _scheduleAutoFolderBackup(
@@ -600,6 +653,12 @@ class LibraryController extends Notifier<LibraryState> {
         settingsChanged: settingsDomainChanged,
       );
     }
+  }
+
+  /// Schedules a debounced Google Drive settings-file sync (e.g. after admin
+  /// token sign-in or sign-out).
+  void scheduleDriveSettingsSync() {
+    _scheduleAutoFolderBackup(settingsChanged: true);
   }
 
   Future<void> toggleFavourite(SongRef refItem) async {
@@ -859,6 +918,7 @@ class LibraryController extends Notifier<LibraryState> {
 
     if (existing != null &&
         recordHistorySnapshot &&
+        state.settings.editorKeepVersionHistory &&
         (existing.content != song.content ||
             existing.title != song.title ||
             existing.artist != song.artist)) {

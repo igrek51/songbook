@@ -361,16 +361,27 @@ class _CastDockedPanelState extends ConsumerState<CastDockedPanel> {
 /// Modal bottom sheet showing the shared SongCast playlist queue (for both
 /// Presenter track switching/attaching and Spectator one-tap saving).
 Future<void> showCastQueueSheet(BuildContext context, WidgetRef ref) async {
+  final router = GoRouter.maybeOf(context);
+  final config = router?.routerDelegate.currentConfiguration;
+  final originPath = (config != null && config.isNotEmpty)
+      ? config.uri.path
+      : null;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (sheetContext) => const _CastQueueSheetBody(),
+    builder: (sheetContext) => _CastQueueSheetBody(
+      router: router,
+      originPath: originPath,
+    ),
   );
 }
 
 class _CastQueueSheetBody extends ConsumerStatefulWidget {
-  const _CastQueueSheetBody();
+  const _CastQueueSheetBody({this.router, this.originPath});
+
+  final GoRouter? router;
+  final String? originPath;
 
   @override
   ConsumerState<_CastQueueSheetBody> createState() =>
@@ -630,19 +641,20 @@ class _CastQueueSheetBodyState extends ConsumerState<_CastQueueSheetBody> {
                             ),
                             onTap: cast.isPresenter
                                 ? () async {
+                                    final router = widget.router;
+                                    final originPath = widget.originPath;
                                     await ref
                                         .read(castControllerProvider.notifier)
                                         .selectPlaylistIndex(index);
                                     if (!mounted) return;
-                                    final nav = Navigator.of(this.context);
-                                    nav.pop();
-                                    if (this.context.mounted &&
-                                        GoRouterState.of(this.context)
-                                                .uri
-                                                .path !=
+                                    Navigator.of(this.context).pop();
+                                    if (router != null &&
+                                        originPath !=
                                             '${AppRoutes.song}/cast/live') {
-                                      this.context.pushReplacement(
-                                        '${AppRoutes.song}/cast/live',
+                                      unawaited(
+                                        router.pushReplacement(
+                                          '${AppRoutes.song}/cast/live',
+                                        ),
                                       );
                                     }
                                   }

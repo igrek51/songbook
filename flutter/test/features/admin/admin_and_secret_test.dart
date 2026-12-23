@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -12,6 +13,7 @@ import 'package:songbook/core/api/api_providers.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
 import 'package:songbook/core/logging/app_log_buffer.dart';
 import 'package:songbook/core/storage/catalog_store.dart';
+import 'package:songbook/core/storage/device_identity_service.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
@@ -142,6 +144,105 @@ void main() {
       expect(detail.appVersion, '2.0.0');
       expect(detail.platform, 'Android');
     });
+
+    test(
+      'AdminAuthNotifier ignores stale restoreSession and signIn results after newer auth action',
+      () async {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final kv = InMemorySecureKvStore();
+        final identity = DeviceIdentityService(kv);
+        await identity.setAdminToken('old-token');
+
+        final restoreGate = Completer<void>();
+        final slowGoodGate = Completer<void>();
+        final slowBadGate = Completer<void>();
+
+        final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+        dio.httpClientAdapter = _MockAdminAdapter((opts) async {
+          if (opts.path == '/admin/me') {
+            final tok = opts.headers['X-Auth-Token']?.toString();
+            if (tok == 'old-token') {
+              await restoreGate.future;
+              return (401, {'detail': 'Unauthorized'});
+            }
+            if (tok == 'good-token') {
+              return (200, {
+                'id': 'tok-good',
+                'name': 'good',
+                'scopes': ['songs:write'],
+                'created_at': '2026-12-01T00:00:00Z',
+              });
+            }
+            if (tok == 'slow-good-token') {
+              await slowGoodGate.future;
+              return (200, {
+                'id': 'tok-slow-good',
+                'name': 'slow-good',
+                'scopes': ['songs:write'],
+                'created_at': '2026-12-01T00:00:00Z',
+              });
+            }
+            if (tok == 'slow-bad-token') {
+              await slowBadGate.future;
+              return (401, {'detail': 'Invalid token'});
+            }
+          }
+          return (200, const <String, Object?>{});
+        });
+
+        final container = ProviderContainer(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(kv),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(DriftCatalogStore(db)),
+            ),
+            songbookDioProvider.overrideWithValue(dio),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final auth = container.read(adminAuthProvider.notifier);
+        // Trigger stale restoreSession explicitly.
+        final restoreFuture = auth.restoreSession();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        // Newer signIn succeeds while old restoreSession is still in flight.
+        final info = await auth.signIn('good-token');
+        expect(info.name, 'good');
+        expect(container.read(adminAuthProvider).isSignedIn, isTrue);
+
+        // Stale 401 arrives -> must NOT clear token or sign out!
+        restoreGate.complete();
+        await restoreFuture;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(await identity.getAdminToken(), 'good-token');
+        expect(container.read(adminAuthProvider).isSignedIn, isTrue);
+        expect(container.read(adminAuthProvider).tokenInfo?.name, 'good');
+
+        // Stale slow signIn succeeds AFTER signOut -> must NOT persist or restore session.
+        final slowGoodFuture = auth.signIn('slow-good-token');
+        await Future<void>.delayed(Duration.zero);
+        await auth.signOut();
+        slowGoodGate.complete();
+        await slowGoodFuture;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(await identity.getAdminToken(), isNull);
+        expect(container.read(adminAuthProvider).isSignedIn, isFalse);
+
+        // Stale slow failing signIn rejects AFTER signOut -> must NOT set error on signed-out state.
+        final slowBadFuture = auth.signIn('slow-bad-token');
+        final caught = expectLater(slowBadFuture, throwsA(anything));
+        await Future<void>.delayed(Duration.zero);
+        await auth.signOut();
+        slowBadGate.complete();
+        await caught;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(container.read(adminAuthProvider).isSignedIn, isFalse);
+        expect(container.read(adminAuthProvider).error, isNull);
+      },
+    );
   });
 
   group('SecretCommander & Admin Drawer Gate', () {
