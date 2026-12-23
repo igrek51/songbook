@@ -4,7 +4,7 @@
 Songbook: Śpiewnik i Chwyty na Gitarę
 
 ## Krótki opis (maks. 80 znaków)
-Śpiewnik offline: chwyty, teksty, transpozycja, stroik, udostępnianie, własne piosenki. Bez reklam.
+Śpiewnik offline: chwyty, teksty, transpozycja, stroik, SongCast. 100% darmowy
 
 ## Pełny opis (maks. 4000 znaków)
 Śpiewnik (Songbook) to w 100% darmowa, otwartoźródłowa aplikacja bez reklam z tekstami piosenek i chwytami na gitarę, ukulele, mandolinę, pianino oraz do wspólnego śpiewania. Idealna na ognisko, próby, wspólne granie i występy na żywo - działa w pełni offline, bez abonamentów i ukrytych opłat.
