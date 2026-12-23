@@ -115,6 +115,15 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
                 path: AppRoutes.playlists,
                 builder: (context, state) =>
                     const PlaylistsScreen(embeddedInShell: true),
+                routes: [
+                  GoRoute(
+                    path: ':playlistId',
+                    builder: (context, state) => PlaylistDetailScreen(
+                      playlistId: state.pathParameters['playlistId'] ?? '',
+                      embeddedInShell: true,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

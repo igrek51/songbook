@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/router.dart';
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
 import '../../l10n/app_strings.dart';
@@ -1027,6 +1029,25 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
               ),
             ),
           ),
+        const Divider(height: 24),
+        ListTile(
+          key: const ValueKey<String>('quick_settings_open_all_settings'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.settings_outlined),
+          title: Text(s.t('All settings', 'Wszystkie ustawienia')),
+          subtitle: Text(
+            s.t(
+              'Open full Songbook settings',
+              'Otwórz pełne ustawienia Songbooka',
+            ),
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () {
+            final router = GoRouter.of(context);
+            Navigator.of(context).pop();
+            unawaited(router.push(AppRoutes.settings));
+          },
+        ),
       ],
     );
   }

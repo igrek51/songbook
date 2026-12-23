@@ -12,6 +12,7 @@ import '../features/admin/admin_service.dart';
 import '../features/cast/cast_controller.dart';
 import '../features/catalog/catalog_screens.dart';
 import '../features/catalog/library_controller.dart';
+import '../features/catalog/playlists_screen.dart';
 import '../features/catalog/song_actions.dart';
 import '../features/secret/secret_commands_dialog.dart';
 import '../features/settings/app_rating_sheet.dart';
@@ -69,6 +70,251 @@ const List<_PrimaryTab> _primaryTabs = [
     selectedIcon: Icons.history,
   ),
 ];
+
+/// Route path for primary bottom-bar / rail tab [index].
+String primaryTabRoute(int index) => _primaryTabs[index].route;
+
+String _primaryTabLabel(AppStrings s, int index) {
+  return switch (index) {
+    0 => s.tabTop,
+    1 => s.tabSearch,
+    2 => s.tabMySongs,
+    3 => s.tabPlaylists,
+    4 => s.tabHistory,
+    _ => _primaryTabs[index].label,
+  };
+}
+
+String? _extractPlaylistDetailId(String path) {
+  const prefix = '${AppRoutes.playlists}/';
+  if (!path.startsWith(prefix)) return null;
+  final rest = path.substring(prefix.length);
+  if (rest.isEmpty || rest.contains('/')) return null;
+  return Uri.decodeComponent(rest);
+}
+
+/// Compact width for [SongbookMenuAndBackLeading] when both menu and back are shown.
+const double kMenuAndBackLeadingWidth = 76.0;
+
+/// AppBar leading widget showing the Songbook drawer menu button (with unread
+/// feedback badge) and an optional back button side by side.
+class SongbookMenuAndBackLeading extends ConsumerWidget {
+  const SongbookMenuAndBackLeading({
+    super.key,
+    required this.onOpenDrawer,
+    this.onBack,
+  });
+
+  final VoidCallback onOpenDrawer;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unreadFeedback = ref.watch(unreadFeedbackCountProvider);
+    final compactStyle = IconButton.styleFrom(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: EdgeInsets.zero,
+      minimumSize: const Size(36, 40),
+    );
+    final menuBtn = IconButton(
+      tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+      style: onBack == null ? null : compactStyle,
+      icon: Badge(
+        isLabelVisible: unreadFeedback > 0,
+        child: const Icon(Icons.menu),
+      ),
+      onPressed: onOpenDrawer,
+    );
+    if (onBack == null) return menuBtn;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(width: 4),
+        menuBtn,
+        IconButton(
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          style: compactStyle,
+          icon: const Icon(Icons.arrow_back),
+          onPressed: onBack,
+        ),
+      ],
+    );
+  }
+}
+
+/// Shared responsive Songbook navigation frame (AppBar + Drawer + mobile
+/// bottom [NavigationBar] or wide [NavigationRail] with quick tool icons).
+class SongbookChromeScaffold extends ConsumerStatefulWidget {
+  const SongbookChromeScaffold({
+    super.key,
+    this.scaffoldKey,
+    required this.selectedTabIndex,
+    required this.onSelectTab,
+    required this.appBar,
+    required this.body,
+    this.banners = const [],
+    this.onDrawerChanged,
+  });
+
+  final GlobalKey<ScaffoldState>? scaffoldKey;
+  final int selectedTabIndex;
+  final ValueChanged<int> onSelectTab;
+  final PreferredSizeWidget appBar;
+  final Widget body;
+  final List<Widget> banners;
+  final DrawerCallback? onDrawerChanged;
+
+  @override
+  ConsumerState<SongbookChromeScaffold> createState() =>
+      _SongbookChromeScaffoldState();
+}
+
+class _SongbookChromeScaffoldState
+    extends ConsumerState<SongbookChromeScaffold> {
+  final GlobalKey<ScaffoldState> _internalKey = GlobalKey<ScaffoldState>();
+
+  GlobalKey<ScaffoldState> get _effectiveKey =>
+      widget.scaffoldKey ?? _internalKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final isWide = width >= kWideLayoutBreakpoint;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+
+    final mobileNavBar = NavigationBar(
+      height: keyboardOpen ? 60 : null,
+      selectedIndex: widget.selectedTabIndex,
+      onDestinationSelected: widget.onSelectTab,
+      destinations: [
+        for (var i = 0; i < _primaryTabs.length; i++)
+          NavigationDestination(
+            icon: Icon(_primaryTabs[i].icon),
+            selectedIcon: Icon(_primaryTabs[i].selectedIcon),
+            label: _primaryTabLabel(s, i),
+          ),
+      ],
+    );
+
+    final mainContent = Column(
+      children: [
+        ...widget.banners,
+        Expanded(child: widget.body),
+        if (!isWide) mobileNavBar,
+      ],
+    );
+
+    return Scaffold(
+      key: _effectiveKey,
+      onDrawerChanged: (isOpen) {
+        if (isOpen) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          if (!kIsWeb) {
+            unawaited(
+              SystemChannels.textInput.invokeMethod<void>('TextInput.hide'),
+            );
+          }
+        }
+        widget.onDrawerChanged?.call(isOpen);
+      },
+      appBar: widget.appBar,
+      drawer: SongbookDrawer(
+        currentTabIndex: widget.selectedTabIndex,
+        onSelectTab: widget.onSelectTab,
+      ),
+      body: isWide
+          ? Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: widget.selectedTabIndex,
+                  onDestinationSelected: widget.onSelectTab,
+                  labelType: NavigationRailLabelType.all,
+                  destinations: [
+                    for (var i = 0; i < _primaryTabs.length; i++)
+                      NavigationRailDestination(
+                        icon: Icon(_primaryTabs[i].icon),
+                        selectedIcon: Icon(_primaryTabs[i].selectedIcon),
+                        label: Text(_primaryTabLabel(s, i)),
+                      ),
+                  ],
+                  trailing: Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(height: 8),
+                            const SizedBox(
+                              width: 36,
+                              child: Divider(height: 1),
+                            ),
+                            const SizedBox(height: 6),
+                            IconButton(
+                              tooltip: s.tabLatest,
+                              icon: const Icon(Icons.new_releases_outlined),
+                              onPressed: () =>
+                                  unawaited(context.push(AppRoutes.latest)),
+                            ),
+                            IconButton(
+                              tooltip: s.tabArtists,
+                              icon: const Icon(Icons.people_outline),
+                              onPressed: () {
+                                ref
+                                    .read(selectedArtistProvider.notifier)
+                                    .clear();
+                                unawaited(context.push(AppRoutes.artists));
+                              },
+                            ),
+                            IconButton(
+                              tooltip: s.drawerFavourites,
+                              icon: const Icon(Icons.star_outline),
+                              onPressed: () {
+                                widget.onSelectTab(3);
+                                unawaited(context.push(AppRoutes.favourites));
+                              },
+                            ),
+                            IconButton(
+                              tooltip: s.drawerSongCast,
+                              icon: const Icon(Icons.cast_outlined),
+                              onPressed: () =>
+                                  unawaited(context.push(AppRoutes.cast)),
+                            ),
+                            IconButton(
+                              tooltip: s.drawerChordDiagrams,
+                              icon: const Icon(Icons.grid_on),
+                              onPressed: () => unawaited(
+                                context.push(AppRoutes.chordDiagrams),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: s.drawerTuner,
+                              icon: const Icon(Icons.graphic_eq),
+                              onPressed: () =>
+                                  unawaited(context.push(AppRoutes.tuner)),
+                            ),
+                            IconButton(
+                              tooltip: s.drawerSettings,
+                              icon: const Icon(Icons.settings_outlined),
+                              onPressed: () =>
+                                  unawaited(context.push(AppRoutes.settings)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const VerticalDivider(width: 1, thickness: 1),
+                Expanded(child: mainContent),
+              ],
+            )
+          : mainContent,
+    );
+  }
+}
 
 class _DrawerEntry {
   const _DrawerEntry({
@@ -158,6 +404,7 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
   bool _isDriveSignedIn = false;
   bool _isDrawerOpen = false;
   int _lastBranchIndex = -1;
+  String? _activePlaylistDetailId;
   bool _autoRatingPromptScheduled = false;
   RouterDelegate<Object>? _attachedRouterDelegate;
 
@@ -191,6 +438,17 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
 
   void _onRouterChanged() {
     if (!mounted) return;
+    final router = GoRouter.maybeOf(context);
+    final config = router?.routerDelegate.currentConfiguration;
+    final path = (config != null && config.isNotEmpty)
+        ? config.last.matchedLocation
+        : (config?.uri.path ?? '');
+    final nextPlaylistId = navigationShell.currentIndex == 3
+        ? _extractPlaylistDetailId(path)
+        : null;
+    if (nextPlaylistId != _activePlaylistDetailId) {
+      setState(() => _activePlaylistDetailId = nextPlaylistId);
+    }
     final supported = ref.read(inAppReviewSupportedProvider).value ?? false;
     _maybeScheduleAutoRatingPrompt(
       ref.read(libraryControllerProvider),
@@ -376,16 +634,7 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     return KeyEventResult.ignored;
   }
 
-  String _tabLabel(AppStrings s, int index) {
-    return switch (index) {
-      0 => s.tabTop,
-      1 => s.tabSearch,
-      2 => s.tabMySongs,
-      3 => s.tabPlaylists,
-      4 => s.tabHistory,
-      _ => _primaryTabs[index].label,
-    };
-  }
+  String _tabLabel(AppStrings s, int index) => _primaryTabLabel(s, index);
 
   @override
   Widget build(BuildContext context) {
@@ -413,8 +662,14 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
         }
       });
     }
-    final width = MediaQuery.sizeOf(context).width;
-    final isWide = width >= kWideLayoutBreakpoint;
+    final config = GoRouter.maybeOf(context)?.routerDelegate.currentConfiguration;
+    final currentPath = (config != null && config.isNotEmpty)
+        ? config.last.matchedLocation
+        : GoRouterState.of(context).uri.path;
+    final playlistDetailId = navigationShell.currentIndex == 3
+        ? _extractPlaylistDetailId(currentPath)
+        : null;
+    _activePlaylistDetailId = playlistDetailId;
     final currentTabLabel = _tabLabel(s, navigationShell.currentIndex);
     final showLangFilter =
         navigationShell.currentIndex == 0 || navigationShell.currentIndex == 1;
@@ -422,7 +677,6 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
         navigationShell.currentIndex == 4 && library.history.isNotEmpty;
     final excludedCount = library.excludedLanguages.length;
     final cast = ref.watch(castControllerProvider);
-    final unreadFeedback = ref.watch(unreadFeedbackCountProvider);
     final colorScheme = Theme.of(context).colorScheme;
 
     final liveCastSong = cast.session?.song;
@@ -545,36 +799,71 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
           )
         : null;
 
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final mobileNavBar = NavigationBar(
-      height: keyboardOpen ? 60 : null,
-      selectedIndex: navigationShell.currentIndex,
-      onDestinationSelected: _onSelectTab,
-      destinations: [
-        for (var i = 0; i < _primaryTabs.length; i++)
-          NavigationDestination(
-            icon: Icon(_primaryTabs[i].icon),
-            selectedIcon: Icon(_primaryTabs[i].selectedIcon),
-            label: _tabLabel(s, i),
-          ),
-      ],
-    );
+    final banners = <Widget>[
+      ?liveCastBanner,
+      ?storageWarningBanner,
+    ];
 
-    final mainContent = Column(
-      children: [
-        ?liveCastBanner,
-        ?storageWarningBanner,
-        Expanded(child: navigationShell),
-        if (!isWide) mobileNavBar,
-      ],
-    );
+    void handlePlaylistBack() {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(AppRoutes.playlists);
+      }
+    }
+
+    final PreferredSizeWidget appBar = playlistDetailId != null
+        ? PlaylistDetailAppBar(
+            playlistId: playlistDetailId,
+            leadingWidth: kMenuAndBackLeadingWidth,
+            titleSpacing: 4,
+            leading: SongbookMenuAndBackLeading(
+              onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+              onBack: handlePlaylistBack,
+            ),
+          )
+        : AppBar(
+            leading: SongbookMenuAndBackLeading(
+              onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+            title: Text(
+              navigationShell.currentIndex == 0 ? s.appTitle : currentTabLabel,
+            ),
+            actions: [
+              if (showLangFilter)
+                IconButton(
+                  tooltip: s.tooltipFilterLanguages,
+                  icon: Badge(
+                    isLabelVisible: excludedCount > 0,
+                    label: Text('$excludedCount'),
+                    child: const Icon(Icons.filter_list),
+                  ),
+                  onPressed: () =>
+                      unawaited(showLanguageFilterSheet(context, ref)),
+                ),
+              if (showClearHistory)
+                IconButton(
+                  tooltip: s.t('Clear history', 'Wyczyść historię'),
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                  onPressed: () =>
+                      unawaited(confirmClearHistoryDialog(context, ref)),
+                ),
+            ],
+          );
 
     return PopScope(
-      canPop: !_isDrawerOpen && navigationShell.currentIndex == 0,
+      canPop:
+          !_isDrawerOpen &&
+          playlistDetailId == null &&
+          navigationShell.currentIndex == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
           _scaffoldKey.currentState!.closeDrawer();
+          return;
+        }
+        if (playlistDetailId != null) {
+          handlePlaylistBack();
           return;
         }
         if (navigationShell.currentIndex == 2 &&
@@ -589,162 +878,18 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
         canRequestFocus: false,
         onKeyEvent: (_, event) => _handleShellKey(context, ref, event),
         child: FocusTraversalGroup(
-          child: Scaffold(
-            key: _scaffoldKey,
+          child: SongbookChromeScaffold(
+            scaffoldKey: _scaffoldKey,
+            selectedTabIndex: navigationShell.currentIndex,
+            onSelectTab: _onSelectTab,
+            banners: banners,
             onDrawerChanged: (isOpen) {
-              if (isOpen) {
-                FocusManager.instance.primaryFocus?.unfocus();
-                if (!kIsWeb) {
-                  unawaited(
-                    SystemChannels.textInput.invokeMethod<void>(
-                      'TextInput.hide',
-                    ),
-                  );
-                }
-              }
               if (_isDrawerOpen != isOpen) {
                 setState(() => _isDrawerOpen = isOpen);
               }
             },
-            appBar: AppBar(
-              leading: Builder(
-                builder: (buttonContext) => IconButton(
-                  tooltip: MaterialLocalizations.of(
-                    buttonContext,
-                  ).openAppDrawerTooltip,
-                  icon: Badge(
-                    isLabelVisible: unreadFeedback > 0,
-                    child: const Icon(Icons.menu),
-                  ),
-                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                ),
-              ),
-              title: Text(
-                navigationShell.currentIndex == 0
-                    ? s.appTitle
-                    : currentTabLabel,
-              ),
-              actions: [
-                if (showLangFilter)
-                  IconButton(
-                    tooltip: s.tooltipFilterLanguages,
-                    icon: Badge(
-                      isLabelVisible: excludedCount > 0,
-                      label: Text('$excludedCount'),
-                      child: const Icon(Icons.filter_list),
-                    ),
-                    onPressed: () =>
-                        unawaited(showLanguageFilterSheet(context, ref)),
-                  ),
-                if (showClearHistory)
-                  IconButton(
-                    tooltip: s.t('Clear history', 'Wyczyść historię'),
-                    icon: const Icon(Icons.delete_sweep_outlined),
-                    onPressed: () =>
-                        unawaited(confirmClearHistoryDialog(context, ref)),
-                  ),
-              ],
-            ),
-            drawer: SongbookDrawer(
-              currentTabIndex: navigationShell.currentIndex,
-              onSelectTab: _onSelectTab,
-            ),
-            body: isWide
-                ? Row(
-                    children: [
-                      NavigationRail(
-                        selectedIndex: navigationShell.currentIndex,
-                        onDestinationSelected: _onSelectTab,
-                        labelType: NavigationRailLabelType.all,
-                        destinations: [
-                          for (var i = 0; i < _primaryTabs.length; i++)
-                            NavigationRailDestination(
-                              icon: Icon(_primaryTabs[i].icon),
-                              selectedIcon: Icon(_primaryTabs[i].selectedIcon),
-                              label: Text(_tabLabel(s, i)),
-                            ),
-                        ],
-                        trailing: Expanded(
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const SizedBox(height: 8),
-                                  const SizedBox(
-                                    width: 36,
-                                    child: Divider(height: 1),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  IconButton(
-                                    tooltip: s.tabLatest,
-                                    icon: const Icon(
-                                      Icons.new_releases_outlined,
-                                    ),
-                                    onPressed: () =>
-                                        unawaited(context.push(AppRoutes.latest)),
-                                  ),
-                                  IconButton(
-                                    tooltip: s.tabArtists,
-                                    icon: const Icon(Icons.people_outline),
-                                    onPressed: () {
-                                      ref
-                                          .read(selectedArtistProvider.notifier)
-                                          .clear();
-                                      unawaited(
-                                        context.push(AppRoutes.artists),
-                                      );
-                                    },
-                                  ),
-                                  IconButton(
-                                    tooltip: s.drawerFavourites,
-                                    icon: const Icon(Icons.star_outline),
-                                    onPressed: () {
-                                      _onSelectTab(3);
-                                      unawaited(
-                                        context.push(AppRoutes.favourites),
-                                      );
-                                    },
-                                  ),
-                                  IconButton(
-                                    tooltip: s.drawerSongCast,
-                                    icon: const Icon(Icons.cast_outlined),
-                                    onPressed: () =>
-                                        unawaited(context.push(AppRoutes.cast)),
-                                  ),
-                                  IconButton(
-                                    tooltip: s.drawerChordDiagrams,
-                                    icon: const Icon(Icons.grid_on),
-                                    onPressed: () => unawaited(
-                                      context.push(AppRoutes.chordDiagrams),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: s.drawerTuner,
-                                    icon: const Icon(Icons.graphic_eq),
-                                    onPressed: () => unawaited(
-                                      context.push(AppRoutes.tuner),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: s.drawerSettings,
-                                    icon: const Icon(Icons.settings_outlined),
-                                    onPressed: () =>
-                                        unawaited(context.push(AppRoutes.settings)),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const VerticalDivider(width: 1, thickness: 1),
-                      Expanded(child: mainContent),
-                    ],
-                  )
-                : mainContent,
+            appBar: appBar,
+            body: navigationShell,
           ),
         ),
       ),

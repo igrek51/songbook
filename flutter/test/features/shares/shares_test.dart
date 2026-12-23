@@ -716,14 +716,31 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Mixed Campfire'), findsOneWidget);
+    expect(find.text('Playlist: Mixed Campfire'), findsNothing);
     expect(find.text('3 songs'), findsOneWidget);
     expect(find.text('Official Anthem'), findsOneWidget);
     expect(find.text('Already Mine'), findsOneWidget);
     expect(find.text('Brand New Song'), findsOneWidget);
 
-    // Shared playlist resembles normal PlaylistDetailScreen: hamburger drawer + unified vertical 3-dot menus.
+    // Shared playlist renders inside the full Songbook shell chrome:
+    // unified top bar, hamburger drawer, bottom NavigationBar / NavigationRail with Playlists focused, and 3-dot menus.
+    expect(find.byType(AppBar), findsOneWidget);
     expect(find.byIcon(Icons.menu), findsOneWidget);
     expect(find.byIcon(Icons.more_vert), findsNWidgets(3));
+    final hasRail = find.byType(NavigationRail).evaluate().isNotEmpty;
+    final hasNavBar = find.byType(NavigationBar).evaluate().isNotEmpty;
+    expect(hasRail || hasNavBar, isTrue);
+    if (hasRail) {
+      expect(
+        tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
+        3,
+      );
+    } else {
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        3,
+      );
+    }
 
     // Hamburger menu opens the full SongbookDrawer.
     await tester.tap(find.byIcon(Icons.menu));

@@ -388,6 +388,26 @@ void main() {
         (await userStore.getSettings()).chordsDisplayStyle,
         ChordsDisplayStyle.chordsAbove,
       );
+
+      // Scroll to bottom link and verify it opens all Settings.
+      final allSettingsTile = find.byKey(
+        const ValueKey<String>('quick_settings_open_all_settings'),
+      );
+      await tester.scrollUntilVisible(
+        allSettingsTile,
+        300,
+        scrollable: find.descendant(
+          of: find.byType(DraggableScrollableSheet),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(allSettingsTile);
+      await tester.pumpAndSettle();
+      expect(find.text('Quick Settings'), findsNothing);
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: find.text('Settings')),
+        findsOneWidget,
+      );
     },
   );
 

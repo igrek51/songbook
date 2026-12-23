@@ -397,7 +397,7 @@ void main() {
 
     await tester.tap(find.widgetWithText(SnackBarAction, 'Edit'));
     await tester.pumpAndSettle();
-    expect(find.text('Edit Song'), findsOneWidget);
+    expect(find.text('Song Editor'), findsOneWidget);
     expect(find.textContaining('Wish You Were Here'), findsOneWidget);
 
     final userStore = DriftUserDataStore(db);
@@ -467,6 +467,29 @@ void main() {
     expect(find.text('Campfire Set'), findsOneWidget);
     await tester.tap(find.text('Campfire Set'));
     await tester.pumpAndSettle();
+
+    // Single unified AppBar with playlist name (no "Playlist: " prefix, no Rename/Share icons), song count, menu & back, and Playlists tab focused.
+    expect(find.byType(AppBar), findsOneWidget);
+    expect(find.text('Campfire Set'), findsOneWidget);
+    expect(find.text('Playlist: Campfire Set'), findsNothing);
+    expect(find.byTooltip('Rename playlist'), findsNothing);
+    expect(find.byTooltip('Share playlist'), findsNothing);
+    expect(find.byTooltip('Add songs'), findsOneWidget);
+    expect(find.text('2 songs'), findsOneWidget);
+    expect(find.byIcon(Icons.menu), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+    final hasRail = find.byType(NavigationRail).evaluate().isNotEmpty;
+    if (hasRail) {
+      expect(
+        tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
+        3,
+      );
+    } else {
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        3,
+      );
+    }
 
     expect(find.text('Wish You Were Here'), findsOneWidget);
     expect(find.textContaining('Unavailable song'), findsOneWidget);
@@ -556,11 +579,12 @@ void main() {
       );
       final userStore = DriftUserDataStore(db);
 
-      // Open playlist detail and verify song count + rename button + Undo on remove.
+      // Open playlist detail and verify song count + no Rename/Share icons in topbar + Undo on remove.
       await tester.tap(find.text('Campfire Set'));
       await tester.pumpAndSettle();
       expect(find.text('2 songs'), findsOneWidget);
-      expect(find.byTooltip('Rename playlist'), findsOneWidget);
+      expect(find.byTooltip('Rename playlist'), findsNothing);
+      expect(find.byTooltip('Share playlist'), findsNothing);
 
       // Playlist items use regular 3-dot Song options menu (no direct X delete button).
       expect(find.byIcon(Icons.close), findsNothing);

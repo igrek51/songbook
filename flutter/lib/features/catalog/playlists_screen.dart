@@ -287,11 +287,8 @@ class PlaylistsScreen extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              PlaylistDetailScreen(playlistId: playlist.id),
-                        ),
+                      onTap: () => unawaited(
+                        context.push('${AppRoutes.playlists}/${playlist.id}'),
                       ),
                     ),
                     const Divider(height: 1),
@@ -303,10 +300,89 @@ class PlaylistsScreen extends ConsumerWidget {
   }
 }
 
-class PlaylistDetailScreen extends ConsumerWidget {
-  const PlaylistDetailScreen({super.key, required this.playlistId});
+/// Reusable single top bar for [PlaylistDetailScreen] (used directly by
+/// [SongbookAppShell] so there is only one AppBar with both hamburger menu and
+/// back navigation while keeping the Playlists tab focused).
+class PlaylistDetailAppBar extends ConsumerWidget
+    implements PreferredSizeWidget {
+  const PlaylistDetailAppBar({
+    super.key,
+    required this.playlistId,
+    required this.leading,
+    this.leadingWidth,
+    this.titleSpacing,
+  });
 
   final String playlistId;
+  final Widget leading;
+  final double? leadingWidth;
+  final double? titleSpacing;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = AppStrings.of(context);
+    final library = ref.watch(libraryControllerProvider);
+    final playlist = library.playlists
+        .where((p) => p.id == playlistId)
+        .firstOrNull;
+
+    if (playlist == null) {
+      return AppBar(
+        leadingWidth: leadingWidth,
+        titleSpacing: titleSpacing,
+        leading: leading,
+        title: Text(s.t('Playlist', 'Playlista')),
+      );
+    }
+
+    return AppBar(
+      leadingWidth: leadingWidth,
+      titleSpacing: titleSpacing,
+      leading: leading,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            playlist.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            _formatSongCount(s, playlist.songs.length),
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Colors.white70,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        IconButton(
+          tooltip: s.t('Add songs', 'Dodaj piosenki'),
+          icon: const Icon(Icons.playlist_add),
+          onPressed: () => Navigator.of(context, rootNavigator: true).push(
+            MaterialPageRoute<void>(
+              builder: (_) => PlaylistFillScreen(playlistId: playlist.id),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class PlaylistDetailScreen extends ConsumerWidget {
+  const PlaylistDetailScreen({
+    super.key,
+    required this.playlistId,
+    this.embeddedInShell = false,
+  });
+
+  final String playlistId;
+  final bool embeddedInShell;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -318,7 +394,9 @@ class PlaylistDetailScreen extends ConsumerWidget {
 
     if (playlist == null) {
       return Scaffold(
-        appBar: AppBar(title: Text(s.t('Playlist', 'Playlista'))),
+        appBar: embeddedInShell
+            ? null
+            : AppBar(title: Text(s.t('Playlist', 'Playlista'))),
         body: Center(
           child: Text(s.t('Playlist not found.', 'Nie znaleziono playlisty.')),
         ),
@@ -326,59 +404,17 @@ class PlaylistDetailScreen extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              playlist.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            Text(
-              _formatSongCount(s, playlist.songs.length),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: Colors.white70,
+      appBar: embeddedInShell
+          ? null
+          : PlaylistDetailAppBar(
+              playlistId: playlistId,
+              leadingWidth: 56,
+              leading: IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => Navigator.of(context).maybePop(),
               ),
             ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: s.t('Rename playlist', 'Zmień nazwę playlisty'),
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () async {
-              final nextName = await showPlaylistNameDialog(
-                context,
-                title: s.t('Rename playlist', 'Zmień nazwę playlisty'),
-                initialValue: playlist.name,
-              );
-              if (nextName != null && nextName.trim().isNotEmpty) {
-                await ref
-                    .read(libraryControllerProvider.notifier)
-                    .renamePlaylist(playlist.id, nextName);
-              }
-            },
-          ),
-          if (playlist.songs.isNotEmpty)
-            IconButton(
-              tooltip: s.t('Share playlist', 'Udostępnij playlistę'),
-              icon: const Icon(Icons.share_outlined),
-              onPressed: () =>
-                  unawaited(showSharePlaylistDialog(context, ref, playlist)),
-            ),
-          IconButton(
-            tooltip: s.t('Add songs', 'Dodaj piosenki'),
-            icon: const Icon(Icons.playlist_add),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => PlaylistFillScreen(playlistId: playlist.id),
-              ),
-            ),
-          ),
-        ],
-      ),
       body: playlist.songs.isEmpty
           ? EmptyStateView(
               icon: Icons.queue_music_outlined,
@@ -390,7 +426,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
               actionLabel: s.t('Add songs', 'Dodaj piosenki'),
               actionIcon: Icons.add,
               onAction: () => unawaited(
-                Navigator.of(context).push(
+                Navigator.of(context, rootNavigator: true).push(
                   MaterialPageRoute<void>(
                     builder: (_) => PlaylistFillScreen(playlistId: playlist.id),
                   ),

@@ -35,6 +35,7 @@ class AppSettings {
     this.trimWhitespaces = true,
     this.horizontalScroll = false,
     this.forceSharpNotes = false,
+    this.editorShowPreview = true,
     this.songLyricsSearch = true,
     this.refreshCatalogOnStartup = true,
     this.syncBackupAutomatically = true,
@@ -87,6 +88,7 @@ class AppSettings {
   final bool trimWhitespaces;
   final bool horizontalScroll;
   final bool forceSharpNotes;
+  final bool editorShowPreview;
   final bool songLyricsSearch;
   final bool refreshCatalogOnStartup;
   final bool syncBackupAutomatically;
@@ -133,6 +135,7 @@ class AppSettings {
     bool? trimWhitespaces,
     bool? horizontalScroll,
     bool? forceSharpNotes,
+    bool? editorShowPreview,
     bool? songLyricsSearch,
     bool? refreshCatalogOnStartup,
     bool? syncBackupAutomatically,
@@ -187,6 +190,7 @@ class AppSettings {
       trimWhitespaces: trimWhitespaces ?? this.trimWhitespaces,
       horizontalScroll: horizontalScroll ?? this.horizontalScroll,
       forceSharpNotes: forceSharpNotes ?? this.forceSharpNotes,
+      editorShowPreview: editorShowPreview ?? this.editorShowPreview,
       songLyricsSearch: songLyricsSearch ?? this.songLyricsSearch,
       refreshCatalogOnStartup:
           refreshCatalogOnStartup ?? this.refreshCatalogOnStartup,
@@ -288,6 +292,7 @@ class AppSettings {
       trimWhitespaces: (json['trim_whitespaces'] as bool?) ?? true,
       horizontalScroll: (json['horizontal_scroll'] as bool?) ?? false,
       forceSharpNotes: (json['force_sharp_notes'] as bool?) ?? false,
+      editorShowPreview: (json['editor_show_preview'] as bool?) ?? true,
       songLyricsSearch: (json['song_lyrics_search'] as bool?) ?? true,
       refreshCatalogOnStartup:
           (json['refresh_catalog_on_startup'] as bool?) ?? true,
@@ -352,6 +357,7 @@ class AppSettings {
     'trim_whitespaces': trimWhitespaces,
     'horizontal_scroll': horizontalScroll,
     'force_sharp_notes': forceSharpNotes,
+    'editor_show_preview': editorShowPreview,
     'song_lyrics_search': songLyricsSearch,
     'refresh_catalog_on_startup': refreshCatalogOnStartup,
     'sync_backup_automatically': syncBackupAutomatically,
@@ -405,6 +411,7 @@ class AppSettings {
           trimWhitespaces == other.trimWhitespaces &&
           horizontalScroll == other.horizontalScroll &&
           forceSharpNotes == other.forceSharpNotes &&
+          editorShowPreview == other.editorShowPreview &&
           songLyricsSearch == other.songLyricsSearch &&
           refreshCatalogOnStartup == other.refreshCatalogOnStartup &&
           syncBackupAutomatically == other.syncBackupAutomatically &&
@@ -452,6 +459,7 @@ class AppSettings {
     trimWhitespaces,
     horizontalScroll,
     forceSharpNotes,
+    editorShowPreview,
     songLyricsSearch,
     refreshCatalogOnStartup,
     syncBackupAutomatically,

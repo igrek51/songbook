@@ -536,12 +536,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ChoiceChip, 'Chords above'), findsOneWidget);
 
-    // Hide preview via close button in preview header.
+    // Hide preview via close button in preview header -> persisted in AppSettings!
     await tester.tap(
       find.byKey(const ValueKey<String>('editor_hide_preview_pane_btn')),
     );
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ChoiceChip, 'Chords above'), findsNothing);
+    expect((await userStore.getSettings()).editorShowPreview, isFalse);
+
+    // Reopening editor remembers the hidden-preview preference.
+    router.go('/editor/new');
+    await tester.pumpAndSettle();
+    router.go('/editor/existing-1');
+    await tester.pumpAndSettle();
+    expect(find.text('Song Editor'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Chords above'), findsNothing);
+    expect(find.byTooltip('Show preview'), findsOneWidget);
   });
 
   testWidgets('SongEditorScreen shows live chords-above warning with one-tap Fix that moves chords inline', (

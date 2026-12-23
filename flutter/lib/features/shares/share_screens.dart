@@ -14,7 +14,6 @@ import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
-import '../catalog/playlists_screen.dart';
 import '../catalog/song_actions.dart';
 import '../preview/song_preview_screen.dart';
 import '../settings/backup_service.dart';
@@ -727,6 +726,7 @@ class SharedResourceScreen extends ConsumerStatefulWidget {
 class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
   static const _uuid = Uuid();
 
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _loading = true;
   bool _loadStarted = false;
   _ShareError? _error;
@@ -990,11 +990,7 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
             label: s.openLabel,
             onPressed: () {
               if (!mounted) return;
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => PlaylistDetailScreen(playlistId: created.id),
-                ),
-              );
+              context.go('${AppRoutes.playlists}/${created.id}');
             },
           ),
         ),
@@ -1025,26 +1021,9 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
 
   Widget _buildDrawerAppBarLeading(BuildContext context) {
     final canPop = context.canPop();
-    return Builder(
-      builder: (scaffoldCtx) {
-        final menuBtn = IconButton(
-          tooltip: MaterialLocalizations.of(scaffoldCtx).openAppDrawerTooltip,
-          icon: const Icon(Icons.menu),
-          onPressed: () => Scaffold.of(scaffoldCtx).openDrawer(),
-        );
-        if (!canPop) return menuBtn;
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            menuBtn,
-            IconButton(
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () => context.pop(),
-            ),
-          ],
-        );
-      },
+    return SongbookMenuAndBackLeading(
+      onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+      onBack: canPop ? () => context.pop() : null,
     );
   }
 
@@ -1155,12 +1134,14 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final canPop = context.canPop();
     final appBarLeading = _buildDrawerAppBarLeading(context);
-    final leadingWidth = canPop ? 96.0 : null;
+    final leadingWidth = canPop ? kMenuAndBackLeadingWidth : null;
+    final titleSpacing = canPop ? 4.0 : null;
 
     if (_loading) {
-      return Scaffold(
-        drawer: const SongbookDrawer(),
-        drawerEnableOpenDragGesture: false,
+      return SongbookChromeScaffold(
+        scaffoldKey: _scaffoldKey,
+        selectedTabIndex: 3,
+        onSelectTab: (i) => context.go(primaryTabRoute(i)),
         appBar: AppBar(
           leadingWidth: leadingWidth,
           leading: appBarLeading,
@@ -1186,9 +1167,10 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
         ),
         null => s.t('Share unavailable', 'Udostępnienie niedostępne'),
       };
-      return Scaffold(
-        drawer: const SongbookDrawer(),
-        drawerEnableOpenDragGesture: false,
+      return SongbookChromeScaffold(
+        scaffoldKey: _scaffoldKey,
+        selectedTabIndex: 3,
+        onSelectTab: (i) => context.go(primaryTabRoute(i)),
         appBar: AppBar(
           leadingWidth: leadingWidth,
           leading: appBarLeading,
@@ -1267,9 +1249,10 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
     // Shared Playlist view
     final playlist = resolution.playlist;
     if (playlist == null) {
-      return Scaffold(
-        drawer: const SongbookDrawer(),
-        drawerEnableOpenDragGesture: false,
+      return SongbookChromeScaffold(
+        scaffoldKey: _scaffoldKey,
+        selectedTabIndex: 3,
+        onSelectTab: (i) => context.go(primaryTabRoute(i)),
         appBar: AppBar(
           leadingWidth: leadingWidth,
           leading: appBarLeading,
@@ -1300,11 +1283,13 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
 
     final matchingLocalPlaylist = _findMatchingLocalPlaylist(playlist, library);
 
-    return Scaffold(
-      drawer: const SongbookDrawer(),
-      drawerEnableOpenDragGesture: false,
+    return SongbookChromeScaffold(
+      scaffoldKey: _scaffoldKey,
+      selectedTabIndex: 3,
+      onSelectTab: (i) => context.go(primaryTabRoute(i)),
       appBar: AppBar(
         leadingWidth: leadingWidth,
+        titleSpacing: titleSpacing,
         leading: appBarLeading,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1344,12 +1329,8 @@ class _SharedResourceScreenState extends ConsumerState<SharedResourceScreen> {
                       key: const ValueKey<String>(
                         'shared_playlist_already_saved_btn',
                       ),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => PlaylistDetailScreen(
-                            playlistId: matchingLocalPlaylist.id,
-                          ),
-                        ),
+                      onPressed: () => context.go(
+                        '${AppRoutes.playlists}/${matchingLocalPlaylist.id}',
                       ),
                       icon: const Icon(Icons.check_circle_outline, size: 18),
                       label: Text(

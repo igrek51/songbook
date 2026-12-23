@@ -294,7 +294,6 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   int? _capo;
   DateTime? _driveModifiedTime;
   bool _showMobilePreview = false;
-  bool _showDesktopPreview = true;
   ChordsDisplayStyle? _previewStyleOverride;
   bool _initialized = false;
   bool _isDirty = false;
@@ -436,7 +435,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   }
 
   void _toggleDesktopPreview() {
-    setState(() => _showDesktopPreview = !_showDesktopPreview);
+    final settings = ref.read(libraryControllerProvider).settings;
+    unawaited(
+      ref
+          .read(libraryControllerProvider.notifier)
+          .updateSettings(
+            settings.copyWith(editorShowPreview: !settings.editorShowPreview),
+          ),
+    );
   }
 
   void _undo() => _editorSession.undo();
@@ -1198,7 +1204,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                   icon: const Icon(Icons.home_outlined),
                   onPressed: () => context.go(AppRoutes.customSongs),
                 ),
-          title: Text(s.t('Edit Song', 'Edytuj piosenkę')),
+          title: Text(s.t('Song Editor', 'Edytor piosenek')),
         ),
         body: const Center(child: CircularProgressIndicator()),
       );
@@ -1206,6 +1212,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
     final width = MediaQuery.sizeOf(context).width;
     final isSplitDesktop = width >= _splitPreviewBreakpoint;
+    final showDesktopPreview = library.settings.editorShowPreview;
     final colorScheme = Theme.of(context).colorScheme;
     final metadataParts = _metadataSummaryParts(s, library);
     final isAdmin = ref.watch(adminAuthProvider.select((a) => a.isSignedIn));
@@ -1514,14 +1521,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                         ? s.t('New Song *', 'Nowa piosenka *')
                         : s.t('New Song', 'Nowa piosenka'))
                   : (_isDirty
-                        ? s.t('Edit Song *', 'Edytuj piosenkę *')
-                        : s.t('Edit Song', 'Edytuj piosenkę')),
+                        ? s.t('Song Editor *', 'Edytor piosenek *')
+                        : s.t('Song Editor', 'Edytor piosenek')),
             ),
             actions: [
               IconButton(
                 key: const ValueKey<String>('editor_toggle_preview_btn'),
                 tooltip: isSplitDesktop
-                    ? (_showDesktopPreview
+                    ? (showDesktopPreview
                           ? s.t('Hide preview', 'Ukryj podgląd')
                           : s.t('Show preview', 'Pokaż podgląd'))
                     : (_showMobilePreview
@@ -1529,7 +1536,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                           : s.t('Live preview', 'Podgląd na żywo')),
                 icon: Icon(
                   isSplitDesktop
-                      ? (_showDesktopPreview
+                      ? (showDesktopPreview
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined)
                       : (_showMobilePreview
@@ -1591,7 +1598,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
             ],
           ),
           body: isSplitDesktop
-              ? (_showDesktopPreview
+              ? (showDesktopPreview
                     ? Row(
                         children: [
                           Expanded(flex: 5, child: editorPane),
