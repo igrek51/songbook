@@ -371,6 +371,23 @@ void main() {
     expect(find.textContaining('Queue ('), findsNothing);
     expect(find.byKey(const ValueKey<String>('cast_playlist_nav_bar')), findsOneWidget);
 
+    // Open Transpose panel on live cast song with playlist bar visible:
+    // Capo controls remain visible above (never hidden or overlaid by) the playlist bar.
+    await tester.tap(find.byTooltip('Transpose'));
+    await tester.pumpAndSettle();
+    expect(find.text('Capo'), findsOneWidget);
+    final capoY = tester.getTopLeft(find.text('Capo')).dy;
+    final playlistBarY = tester
+        .getTopLeft(find.byKey(const ValueKey<String>('cast_playlist_nav_bar')))
+        .dy;
+    expect(capoY, lessThan(playlistBarY));
+    await tester.tap(find.byTooltip('Increase capo fret'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fret 1'), findsOneWidget);
+    expect(find.text('Capo 1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close transpose panel'));
+    await tester.pumpAndSettle();
+
     // Open shared Queue sheet from the integrated Playlist Nav Bar.
     await tester.tap(find.text('Jam Queue · 1 / 1'));
     await tester.pumpAndSettle();

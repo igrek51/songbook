@@ -1474,6 +1474,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         _lastAppliedCastScrollStart = -1;
         if (hadPreviousSong ||
             nextTransposition != _transposition ||
+            _userCapo != null ||
             _spectatorShowFullLyrics ||
             _autoscrollController.isRunning) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1481,10 +1482,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             _autoscrollController.stop();
             _canvasController.resetScroll();
             if (_transposition != nextTransposition ||
+                _userCapo != null ||
                 _spectatorShowFullLyrics ||
                 _spectatorScrollPaused) {
               setState(() {
                 _transposition = nextTransposition;
+                _userCapo = null;
                 _spectatorShowFullLyrics = false;
                 _spectatorScrollPaused = false;
               });
@@ -1618,9 +1621,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
         version?.key ?? item.publicSong?.key ?? item.customSong?.key;
     final int? officialCapo =
         version?.capo ?? item.publicSong?.capo ?? item.customSong?.capo;
-    final int effectiveCapo = widget.isCastLive
-        ? (officialCapo ?? 0)
-        : (_userCapo ?? officialCapo ?? 0);
+    final int effectiveCapo = _userCapo ?? officialCapo ?? 0;
     final int? songCapo = effectiveCapo > 0 ? effectiveCapo : null;
     final strummingPattern =
         (strummingRaw != null && strummingRaw.trim().isNotEmpty)
@@ -2549,13 +2550,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                         detectedKeyLabel: _detectedKeyLabel,
                         isOfficialKey: _isOfficialKey,
                         capo: songCapo,
-                        onCapoChanged: widget.isCastLive
-                            ? null
-                            : (c) => _applyCapo(
-                                c,
-                                officialCapo: officialCapo,
-                                showHud: false,
-                              ),
+                        onCapoChanged: (c) => _applyCapo(
+                          c,
+                          officialCapo: officialCapo,
+                          showHud: false,
+                        ),
                         savePerSongEnabled: settings.restoreTransposition,
                         onToggleSavePerSong:
                             (widget.isCastLive || widget.isEphemeral)
