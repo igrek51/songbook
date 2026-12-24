@@ -185,6 +185,15 @@ class CastController extends Notifier<CastUiState> {
   /// Overridable in tests for fast heartbeat watchdog verification.
   Duration heartbeatTimeout = const Duration(seconds: 25);
 
+  /// Consecutive automatic refresh failures allowed before surfacing a snackbar.
+  static const int maxSilentReconnectFailures = 3;
+
+  /// Background/idle duration after which a supposedly connected WS is restarted on resume.
+  static const Duration staleSocketAfterResume = Duration(seconds: 10);
+
+  /// Overridable in tests for deterministic resume/staleness checks.
+  DateTime Function() clock = DateTime.now;
+
   WebSocketChannel? _channel;
   StreamSubscription<Object?>? _wsSub;
   Timer? _heartbeatTimer;
@@ -194,11 +203,53 @@ class CastController extends Notifier<CastUiState> {
   AppLifecycleListener? _lifecycleListener;
   bool _refreshInFlight = false;
   bool _refreshQueued = false;
+  bool _refreshQueuedSilent = true;
   bool _disposed = false;
   int _joinGeneration = 0;
   final List<String> _pendingLocalChatTexts = <String>[];
   int _eventSeq = 0;
   int _errorSeq = 0;
+  DateTime? _lastWsActivityAt;
+  DateTime? _backgroundedAt;
+  int _consecutiveRefreshFailures = 0;
+  bool _reportedReconnectError = false;
+
+  void _resetReconnectTracking() {
+    _lastWsActivityAt = null;
+    _backgroundedAt = null;
+    _consecutiveRefreshFailures = 0;
+    _reportedReconnectError = false;
+    _refreshQueuedSilent = true;
+  }
+
+  /// Marks the app/tab as backgrounded (phone locked or browser tab hidden).
+  @visibleForTesting
+  void handleAppBackgrounded() {
+    if (_disposed) return;
+    _backgroundedAt ??= clock();
+  }
+
+  /// Quietly reconciles room state and restarts stale/disconnected WebSockets
+  /// when the app/tab returns to the foreground.
+  @visibleForTesting
+  void handleAppResumed() {
+    if (_disposed || !state.isInRoom || state.shortId == null) return;
+    final now = clock();
+    final wasBackgroundedLong =
+        _backgroundedAt != null &&
+        now.difference(_backgroundedAt!) >= staleSocketAfterResume;
+    final lastActivity = _lastWsActivityAt;
+    final wsStale =
+        lastActivity == null ||
+        now.difference(lastActivity) >= staleSocketAfterResume;
+    _backgroundedAt = null;
+    unawaited(refreshSession(silentOnTransientError: true));
+    if (state.status != CastConnectionStatus.connected ||
+        wasBackgroundedLong ||
+        wsStale) {
+      _connectWebSocket(state.shortId!);
+    }
+  }
 
   static String _shortErrorText(Object error) {
     if (error is ApiException) {
@@ -229,14 +280,9 @@ class CastController extends Notifier<CastUiState> {
         ref.read(libraryControllerProvider).settings.castScrollControl;
     try {
       _lifecycleListener = AppLifecycleListener(
-        onResume: () {
-          if (!_disposed && state.isInRoom && state.shortId != null) {
-            unawaited(refreshSession());
-            if (state.status != CastConnectionStatus.connected) {
-              _connectWebSocket(state.shortId!);
-            }
-          }
-        },
+        onPause: handleAppBackgrounded,
+        onHide: handleAppBackgrounded,
+        onResume: handleAppResumed,
       );
     } catch (_) {
       // Pure ProviderContainer unit tests without WidgetsBinding.
@@ -297,6 +343,7 @@ class CastController extends Notifier<CastUiState> {
   Future<bool> rejoinPreviousRoom() async {
     final gen = ++_joinGeneration;
     _teardownTransport();
+    _resetReconnectTracking();
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final service = ref.read(castServiceProvider);
@@ -364,6 +411,7 @@ class CastController extends Notifier<CastUiState> {
   Future<bool> createRoom({String? memberName}) async {
     final gen = ++_joinGeneration;
     _teardownTransport();
+    _resetReconnectTracking();
     final name = (memberName?.trim().isNotEmpty == true)
         ? memberName!.trim()
         : (state.memberName.isNotEmpty
@@ -424,6 +472,7 @@ class CastController extends Notifier<CastUiState> {
     }
     final gen = ++_joinGeneration;
     _teardownTransport();
+    _resetReconnectTracking();
     final name = (memberName?.trim().isNotEmpty == true)
         ? memberName!.trim()
         : (state.memberName.isNotEmpty
@@ -480,6 +529,7 @@ class CastController extends Notifier<CastUiState> {
     _joinGeneration++;
     final room = state.shortId;
     _teardownTransport();
+    _resetReconnectTracking();
     state = state.copyWith(
       status: CastConnectionStatus.disconnected,
       clearRoom: true,
@@ -498,20 +548,29 @@ class CastController extends Notifier<CastUiState> {
   }
 
   /// Authoritative state reconciliation (`GET /api/v2/cast/{shortId}`).
-  Future<void> refreshSession() async {
+  ///
+  /// Automatic background/resume/reconnect refreshes pass
+  /// [silentOnTransientError] = `true` so transient network blips retry quietly
+  /// and only surface a snackbar after [maxSilentReconnectFailures] consecutive
+  /// failures (while 404 room expiration and explicit actions report immediately).
+  Future<void> refreshSession({bool silentOnTransientError = false}) async {
     final shortId = state.shortId;
     if (_disposed || shortId == null || shortId.isEmpty) {
       _refreshQueued = false;
+      _refreshQueuedSilent = true;
       return;
     }
     if (_refreshInFlight) {
       _refreshQueued = true;
+      _refreshQueuedSilent = _refreshQueuedSilent && silentOnTransientError;
       return;
     }
     _refreshInFlight = true;
     try {
       final session = await ref.read(castServiceProvider).getSession(shortId);
       if (_disposed || state.shortId != shortId) return;
+      _consecutiveRefreshFailures = 0;
+      _reportedReconnectError = false;
       final prevSession = state.session;
       CastRoomEvent? roomEvent;
       if (prevSession != null && prevSession.shortId == session.shortId) {
@@ -526,7 +585,9 @@ class CastController extends Notifier<CastUiState> {
       if (_disposed || state.shortId != shortId) return;
       if (e.statusCode == 404) {
         _refreshQueued = false;
+        _refreshQueuedSilent = true;
         _teardownTransport();
+        _resetReconnectTracking();
         unawaited(_clearPersistedLastRoomCode());
         state = state.copyWith(
           status: CastConnectionStatus.disconnected,
@@ -540,24 +601,60 @@ class CastController extends Notifier<CastUiState> {
           ),
         );
       } else {
-        state = state.copyWith(
-          error: 'Sync warning: ${_shortErrorText(e)}',
-          latestErrorEvent: _nextErrorEvent(e, 'SongCast sync warning'),
+        _handleRefreshTransientError(
+          e,
+          shortId: shortId,
+          silentOnTransientError: silentOnTransientError,
         );
       }
     } catch (e) {
       if (_disposed || state.shortId != shortId) return;
-      state = state.copyWith(
-        error: 'Sync warning: ${_shortErrorText(e)}',
-        latestErrorEvent: _nextErrorEvent(e, 'SongCast sync warning'),
+      _handleRefreshTransientError(
+        e,
+        shortId: shortId,
+        silentOnTransientError: silentOnTransientError,
       );
     } finally {
       _refreshInFlight = false;
       final shouldRetry = _refreshQueued;
+      final retrySilent = _refreshQueuedSilent;
       _refreshQueued = false;
+      _refreshQueuedSilent = true;
       if (shouldRetry && !_disposed && state.shortId == shortId) {
-        unawaited(refreshSession());
+        unawaited(refreshSession(silentOnTransientError: retrySilent));
       }
+    }
+  }
+
+  void _handleRefreshTransientError(
+    Object error, {
+    required String shortId,
+    required bool silentOnTransientError,
+  }) {
+    _consecutiveRefreshFailures++;
+    final shouldEmit =
+        !silentOnTransientError ||
+        (_consecutiveRefreshFailures >= maxSilentReconnectFailures &&
+            !_reportedReconnectError);
+    if (shouldEmit) {
+      if (silentOnTransientError) {
+        _reportedReconnectError = true;
+      }
+      state = state.copyWith(
+        status: silentOnTransientError
+            ? CastConnectionStatus.reconnecting
+            : state.status,
+        error: 'Sync warning: ${_shortErrorText(error)}',
+        latestErrorEvent: _nextErrorEvent(error, 'SongCast sync warning'),
+      );
+    } else if (state.status == CastConnectionStatus.connected) {
+      state = state.copyWith(status: CastConnectionStatus.reconnecting);
+    }
+    if (silentOnTransientError &&
+        _reconnectTimer == null &&
+        _channel == null &&
+        state.shortId == shortId) {
+      _scheduleReconnect(shortId);
     }
   }
 
@@ -1094,6 +1191,7 @@ class CastController extends Notifier<CastUiState> {
             return;
           }
           _resetHeartbeatWatchdog(shortId);
+          _lastWsActivityAt = clock();
           if (state.status != CastConnectionStatus.connected) {
             state = state.copyWith(
               status: CastConnectionStatus.connected,
@@ -1103,7 +1201,7 @@ class CastController extends Notifier<CastUiState> {
           }
           final event = CastService.parseWsMessage(message);
           if (event != null) {
-            unawaited(refreshSession());
+            unawaited(refreshSession(silentOnTransientError: true));
           }
         },
         onError: (_) => _scheduleReconnect(shortId, channel: channel),
@@ -1117,6 +1215,7 @@ class CastController extends Notifier<CastUiState> {
             if (_disposed || _channel != channel || state.shortId != shortId) {
               return;
             }
+            _lastWsActivityAt = clock();
             state = state.copyWith(
               status: CastConnectionStatus.connected,
               reconnectAttempts: 0,
@@ -1163,7 +1262,7 @@ class CastController extends Notifier<CastUiState> {
     _reconnectTimer = Timer(delay, () {
       if (_disposed || state.shortId != shortId) return;
       _connectWebSocket(shortId);
-      unawaited(refreshSession());
+      unawaited(refreshSession(silentOnTransientError: true));
     });
   }
 

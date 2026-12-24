@@ -3151,6 +3151,166 @@ void main() {
       expect(container.read(castControllerProvider).reconnectAttempts, 1);
     },
   );
+
+  test(
+    'CastController reconnects quietly on resume, restarts stale WS, alerts only after 3 consecutive silent failures, and keeps 404/explicit errors immediate',
+    () async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final wsController = StreamController<Object?>.broadcast();
+      addTearDown(wsController.close);
+      var wsOpens = 0;
+      var getSessionStatus = 200;
+      var now = DateTime.utc(2026, 12, 24, 12, 0, 0);
+
+      final dio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      dio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path == '/cast/334455/join') {
+          return (200, {
+            'short_id': '334455',
+            'public_member_id': 'm-1',
+            'member_name': 'Tester',
+            'rejoined': false,
+          });
+        }
+        if (opts.path == '/cast/334455') {
+          if (getSessionStatus != 200) {
+            return (getSessionStatus, {'error': 'Temporary outage'});
+          }
+          return (200, {
+            'short_id': '334455',
+            'create_timestamp': 1700000000,
+            'update_timestamp': 1700000010,
+            'ttl': 3600,
+            'members': [
+              {'public_member_id': 'm-1', 'name': 'Tester', 'type': 'member'},
+            ],
+            'song': null,
+            'playlist': null,
+            'scroll': null,
+            'chat_messages': <Object?>[],
+            'song_transposition': 0,
+          });
+        }
+        if (opts.path == '/cast/334455/drop') {
+          return (200, const <String, Object?>{});
+        }
+        throw StateError('Unexpected ${opts.method} ${opts.path}');
+      });
+
+      final castService = CastService(
+        dio: dio,
+        webSocketConnector: (_) {
+          wsOpens++;
+          return _FakeWebSocketChannel(wsController);
+        },
+      );
+      final container = ProviderContainer(
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+          catalogSeedLoaderProvider.overrideWithValue(
+            _NoopSeedLoader(DriftCatalogStore(db)),
+          ),
+          castServiceProvider.overrideWithValue(castService),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final ctrl = container.read(castControllerProvider.notifier);
+      ctrl.clock = () => now;
+      expect(await ctrl.joinRoom('334455'), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(wsOpens, 1);
+      expect(
+        container.read(castControllerProvider).status,
+        CastConnectionStatus.connected,
+      );
+
+      // Short background (<10s) with recent WS activity keeps socket open.
+      ctrl.handleAppBackgrounded();
+      now = now.add(const Duration(seconds: 3));
+      ctrl.handleAppResumed();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(wsOpens, 1);
+
+      // Long background (>=10s) restarts stale socket quietly on resume.
+      ctrl.handleAppBackgrounded();
+      now = now.add(const Duration(seconds: 15));
+      getSessionStatus = 503;
+      ctrl.handleAppResumed();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(wsOpens, 2);
+
+      // Failure #1 (from resume above): suppressed, status flips to reconnecting.
+      expect(
+        container.read(castControllerProvider).latestErrorEvent,
+        isNull,
+      );
+      expect(container.read(castControllerProvider).error, isNull);
+      expect(
+        container.read(castControllerProvider).status,
+        CastConnectionStatus.reconnecting,
+      );
+
+      // Failure #2 (silent): still suppressed.
+      await ctrl.refreshSession(silentOnTransientError: true);
+      expect(
+        container.read(castControllerProvider).latestErrorEvent,
+        isNull,
+      );
+      expect(
+        container.read(castControllerProvider).status,
+        CastConnectionStatus.reconnecting,
+      );
+
+      // Failure #3 (silent): emits error event once.
+      await ctrl.refreshSession(silentOnTransientError: true);
+      final err3 = container.read(castControllerProvider).latestErrorEvent;
+      expect(err3, isNotNull);
+      expect(
+        container.read(castControllerProvider).error,
+        contains('Temporary outage'),
+      );
+
+      // Failure #4 (silent): does NOT spam a duplicate error event.
+      await ctrl.refreshSession(silentOnTransientError: true);
+      expect(
+        container.read(castControllerProvider).latestErrorEvent?.id,
+        err3!.id,
+      );
+
+      // Recovery resets consecutive failure counter & error text.
+      getSessionStatus = 200;
+      await ctrl.refreshSession(silentOnTransientError: true);
+      expect(container.read(castControllerProvider).error, isNull);
+
+      // After recovery, a fresh silent failure is suppressed again.
+      getSessionStatus = 503;
+      await ctrl.refreshSession(silentOnTransientError: true);
+      expect(
+        container.read(castControllerProvider).latestErrorEvent?.id,
+        err3.id,
+      );
+
+      // Explicit manual refresh still reports errors immediately.
+      await ctrl.refreshSession();
+      final explicitErr =
+          container.read(castControllerProvider).latestErrorEvent;
+      expect(explicitErr!.id, greaterThan(err3.id));
+
+      // 404 room ended/expired still disconnects & reports immediately even when silent.
+      getSessionStatus = 404;
+      await ctrl.refreshSession(silentOnTransientError: true);
+      expect(container.read(castControllerProvider).isInRoom, isFalse);
+      expect(
+        container.read(castControllerProvider).latestErrorEvent!.id,
+        greaterThan(explicitErr.id),
+      );
+    },
+  );
 }
 
 class _ControllableReadyWsChannel implements WebSocketChannel {
