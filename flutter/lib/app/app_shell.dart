@@ -182,9 +182,11 @@ class _SongbookChromeScaffoldState
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= kWideLayoutBreakpoint;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    final compactSafeAreaNav = kIsWeb && bottomPadding > 0;
 
     final mobileNavBar = NavigationBar(
-      height: keyboardOpen ? 60 : null,
+      height: keyboardOpen ? 60 : (compactSafeAreaNav ? 64 : null),
       selectedIndex: widget.selectedTabIndex,
       onDestinationSelected: widget.onSelectTab,
       destinations: [
@@ -200,7 +202,13 @@ class _SongbookChromeScaffoldState
     final mainContent = Column(
       children: [
         ...widget.banners,
-        Expanded(child: widget.body),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeBottom: !isWide,
+            child: widget.body,
+          ),
+        ),
         if (!isWide) mobileNavBar,
       ],
     );

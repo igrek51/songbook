@@ -975,7 +975,7 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
   late ChordsInstrument _instrument;
   int _startFret = 1;
   late List<int> _frets;
-  final Set<int> _pianoNotes = <int>{0, 4, 7}; // C major default
+  final Set<int> _pianoNotes = <int>{};
 
   @override
   void initState() {
@@ -984,16 +984,12 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
         .read(libraryControllerProvider)
         .settings
         .chordsInstrument;
-    _frets = _defaultShapeFor(_instrument);
+    _frets = _openFretsFor(_instrument);
   }
 
-  List<int> _defaultShapeFor(ChordsInstrument inst) {
-    return switch (inst) {
-      ChordsInstrument.guitar => [-1, 3, 2, 0, 1, 0], // C major
-      ChordsInstrument.ukulele => [0, 0, 0, 3], // C major
-      ChordsInstrument.mandolin => [0, 2, 3, 0], // C major
-      ChordsInstrument.piano => [-1, 3, 2, 0, 1, 0],
-    };
+  List<int> _openFretsFor(ChordsInstrument inst) {
+    final count = InstrumentSpec.forInstrument(inst)?.stringCount ?? 6;
+    return List<int>.filled(count, 0);
   }
 
   void _switchInstrument(ChordsInstrument next) {
@@ -1072,6 +1068,9 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
     );
     final isPiano = _instrument == ChordsInstrument.piano;
     final spec = isPiano ? null : InstrumentSpec.forInstrument(_instrument)!;
+    final allMuted = !isPiano && _frets.every((f) => f < 0);
+    final allOpen = !isPiano && _frets.every((f) => f == 0);
+    final hasSelection = isPiano ? _pianoNotes.isNotEmpty : !allMuted;
     final matches = isPiano
         ? ChordDetector.detectFromNotes(
             notes: _pianoNotes,
@@ -1118,12 +1117,12 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
             spacing: 4,
             children: [
               TextButton.icon(
-                onPressed: _openAll,
+                onPressed: allOpen ? null : _openAll,
                 icon: const Icon(Icons.radio_button_unchecked, size: 16),
                 label: Text(s.t('Open all', 'Otwórz wszystkie')),
               ),
               TextButton.icon(
-                onPressed: _muteAll,
+                onPressed: allMuted ? null : _muteAll,
                 icon: const Icon(Icons.clear_all, size: 18),
                 label: Text(s.t('Mute all', 'Wycisz wszystkie')),
               ),
@@ -1131,6 +1130,54 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
           ),
       ],
     );
+
+    Widget buildTapHint() {
+      final text = isPiano
+          ? s.t(
+              'Tap piano keys below to mark notes and recognize the chord.',
+              'Dotknij klawiszy pianina poniżej, aby zaznaczyć dźwięki i rozpoznać chwyt.',
+            )
+          : s.t(
+              'Tap frets on the fretboard to mark notes and recognize the chord. Tap ○ / × to toggle open or muted strings.',
+              'Dotknij progów na gryfie, aby zaznaczyć dźwięki i rozpoznać chwyt. Dotknij ○ / ×, aby przełączać puste lub wytłumione struny.',
+            );
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Container(
+            key: const ValueKey<String>('detector_tap_hint'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: colorScheme.primaryContainer.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: colorScheme.primary.withValues(alpha: 0.2),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.touch_app_outlined,
+                  size: 18,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    text,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurface,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     Widget buildDetectedCard() => Card(
       key: const ValueKey<String>('detector_results_card'),
@@ -1141,14 +1188,14 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
           children: [
             Text(
               matches.isEmpty
-                  ? (isPiano
+                  ? (!hasSelection
                         ? s.t(
-                            'Tap keys above to detect a chord',
-                            'Dotknij klawisze powyżej, aby wykryć chwyt',
+                            'No notes selected yet',
+                            'Nie zaznaczono jeszcze dźwięków',
                           )
                         : s.t(
-                            'Tap frets above to detect a chord',
-                            'Dotknij progi powyżej, aby wykryć chwyt',
+                            'No matching chord',
+                            'Brak pasującego chwytu',
                           ))
                   : s.t('Detected chords', 'Wykryte chwyty'),
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
@@ -1953,7 +2000,9 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
           padding: EdgeInsets.all(pad),
           children: [
             buildControlsRow(),
-            SizedBox(height: isWide ? 16 : 12),
+            SizedBox(height: isWide ? 12 : 8),
+            buildTapHint(),
+            SizedBox(height: isWide ? 12 : 8),
             Center(
               child: isPiano
                   ? buildPianoSection()

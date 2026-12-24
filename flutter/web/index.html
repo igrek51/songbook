@@ -5,7 +5,7 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
   <meta name="description" content="Song lyrics viewer with chords for guitar, ukulele, mandolin, piano and singing.">
   <meta name="theme-color" content="#1564C0">
 
@@ -22,6 +22,32 @@
   <title>Songbook</title>
   <link rel="manifest" href="manifest.json">
   <link rel="privacy-policy" href="https://songbook.igrek.dev/privacy">
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #121212;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      position: fixed;
+      inset: 0;
+    }
+    @media (prefers-color-scheme: light) {
+      html, body {
+        background-color: #f8f9fa;
+      }
+    }
+    flutter-view {
+      width: 100%;
+      height: 100%;
+    }
+  </style>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>

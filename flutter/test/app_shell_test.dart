@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:songbook/app/app.dart';
+import 'package:songbook/app/app_shell.dart';
 import 'package:songbook/app/router.dart';
 import 'package:songbook/app/theme.dart';
 import 'package:songbook/core/api/api_providers.dart';
@@ -779,6 +780,45 @@ void main() {
       await tester.pumpAndSettle();
       expect(drawerTileSelected('Artists'), isTrue);
       expect(drawerTileSelected('Top'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'mobile shell removes duplicate bottom safe-area padding from body above NavigationBar',
+    (tester) async {
+      double? bodyBottomPadding;
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+      tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: SongbookChromeScaffold(
+              selectedTabIndex: 0,
+              onSelectTab: (_) {},
+              appBar: AppBar(title: const Text('Songbook')),
+              body: Builder(
+                builder: (context) {
+                  bodyBottomPadding = MediaQuery.paddingOf(context).bottom;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(bodyBottomPadding, 0.0);
+      final navBarRect = tester.getRect(find.byType(NavigationBar));
+      expect(navBarRect.bottom, closeTo(852.0, 0.5));
+      expect(find.byType(NavigationBar), findsOneWidget);
     },
   );
 }

@@ -425,20 +425,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Cmaj7'), findsWidgets);
 
-    // Switch to Detector tab -> default C major shape is detected immediately.
+    // Switch to Detector tab -> starts with all open strings and visible tap guidance.
     await tester.tap(find.text('Detector'));
     await tester.pumpAndSettle();
-    expect(find.text('Detected chords'), findsOneWidget);
-    expect(find.widgetWithText(ActionChip, 'C'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('detector_tap_hint')),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(ActionChip, 'C'), findsNothing);
+    expect(find.text('Open all'), findsOneWidget);
 
-    // Mute all strings and verify empty prompt appears, then Open all.
+    // Mute all strings -> empty state prompt appears.
     await tester.tap(find.text('Mute all'));
     await tester.pumpAndSettle();
+    expect(find.text('No notes selected yet'), findsOneWidget);
     expect(
       find.text('Mark at least 2 strings on the fretboard.'),
       findsOneWidget,
     );
     expect(find.text('Open all'), findsOneWidget);
+
+    // Open all restores open strings; tap C major frets (x-3-2-0-1-0).
+    await tester.tap(find.text('Open all'));
+    await tester.pumpAndSettle();
+    for (final key in const [
+      'detector_string_open_0',
+      'detector_cell_1_3',
+      'detector_cell_2_2',
+      'detector_cell_4_1',
+    ]) {
+      await tester.tap(find.byKey(ValueKey<String>(key)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Detected chords'), findsOneWidget);
+    expect(find.widgetWithText(ActionChip, 'C'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('detector_tap_hint')),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -1253,7 +1278,19 @@ void main() {
         findsOneWidget,
       );
 
-      // Interactive fret tapping works in horizontal detector (C major -> lift fret 1 on B string -> Cmaj7).
+      // Interactive fret tapping works in horizontal detector (start all open -> C major -> lift fret 1 on B string -> Cmaj7).
+      for (final key in const [
+        'detector_string_open_0',
+        'detector_cell_1_3',
+        'detector_cell_2_2',
+        'detector_cell_4_1',
+      ]) {
+        await tester.tap(find.byKey(ValueKey<String>(key)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ActionChip, 'C'), findsOneWidget);
+
       await tester.tap(find.byKey(const ValueKey<String>('detector_cell_4_1')));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(ActionChip, 'Cmaj7'), findsWidgets);
@@ -1293,7 +1330,17 @@ void main() {
       );
       expect(find.byTooltip('Switch to vertical fretboard'), findsNothing);
       expect(find.byTooltip('Switch to horizontal fretboard'), findsNothing);
-      expect(find.widgetWithText(ActionChip, 'C'), findsOneWidget);
+      // Piano detector also starts empty with tap guidance.
+      expect(
+        find.byKey(const ValueKey<String>('detector_tap_hint')),
+        findsOneWidget,
+      );
+      expect(find.text('No notes selected yet'), findsOneWidget);
+      expect(
+        find.text('Select at least 2 keys on the piano.'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(ActionChip, 'C'), findsNothing);
 
       final pianoBottom = tester
           .getBottomLeft(
@@ -1307,7 +1354,16 @@ void main() {
           .dy;
       expect(pianoResultsTop, greaterThanOrEqualTo(pianoBottom));
 
-      // Clear piano keys -> empty prompt; tap A1 (9), C2 (12), E2 (16), G2 (19) -> Am7.
+      // Tap C1 (0), E1 (4), G1 (7) -> C, then Clear -> empty prompt.
+      for (final key in const [0, 4, 7]) {
+        await tester.tap(
+          find.byKey(ValueKey<String>('detector_piano_key_$key')),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ActionChip, 'C'), findsOneWidget);
+
       await tester.tap(find.text('Clear'));
       await tester.pumpAndSettle();
       expect(
@@ -1915,7 +1971,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TabBar), findsOneWidget);
-      expect(find.text('Detected chords'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('detector_tap_hint')),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(ActionChip, 'C'), findsNothing);
     },
   );
 
