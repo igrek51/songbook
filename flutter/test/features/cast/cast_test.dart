@@ -352,9 +352,17 @@ void main() {
     expect(find.textContaining('Room #554433'), findsOneWidget);
     expect(find.text('Cast Acoustic Jam'), findsOneWidget);
 
-    // Open Now Playing in SongPreviewScreen -> shows BOTH CastDockedPanel (with Lobby button)
-    // and the integrated bottom Playlist Nav Bar simultaneously.
+    // Open Now Playing in SongPreviewScreen -> SongCast panel starts hidden while
+    // the integrated bottom Playlist Nav Bar is shown; tapping the SongCast icon
+    // opens CastDockedPanel with Lobby button.
     await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CastDockedPanel), findsNothing);
+    expect(find.byKey(const ValueKey<String>('cast_playlist_nav_bar')), findsOneWidget);
+    expect(find.text('Jam Queue · 1 / 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('preview_cast_action_btn')));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('SongCast #554433'), findsOneWidget);
@@ -362,7 +370,6 @@ void main() {
     expect(find.text('Lobby'), findsOneWidget);
     expect(find.textContaining('Queue ('), findsNothing);
     expect(find.byKey(const ValueKey<String>('cast_playlist_nav_bar')), findsOneWidget);
-    expect(find.text('Jam Queue · 1 / 1'), findsOneWidget);
 
     // Open shared Queue sheet from the integrated Playlist Nav Bar.
     await tester.tap(find.text('Jam Queue · 1 / 1'));
@@ -1668,10 +1675,16 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
 
-      // Slide view is active, and Full lyrics button is inside CastDockedPanel
-      // (NOT a floating ActionChip).
+      // Slide view is active; SongCast panel starts hidden until toggled from toolbar.
       expect(find.byType(LyricsCanvasWidget), findsNothing);
       expect(find.byType(ActionChip), findsNothing);
+      expect(find.byType(CastDockedPanel), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('preview_cast_action_btn')),
+      );
+      await tester.pumpAndSettle();
+
       final toggleBtn = find.byKey(
         const ValueKey<String>('cast_spectator_slide_toggle_btn'),
       );
@@ -1884,7 +1897,7 @@ void main() {
         '${AppRoutes.song}/cast/live',
       );
       expect(find.text('Wish You Were Here'), findsOneWidget);
-      expect(find.byType(CastDockedPanel), findsOneWidget);
+      expect(find.byType(CastDockedPanel), findsNothing);
     },
   );
 

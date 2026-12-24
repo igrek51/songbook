@@ -243,9 +243,6 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       },
       onError: (_, _) {},
     );
-    if (widget.isCastLive) {
-      _activePanel = _DockedPanel.cast;
-    }
     _autoscrollController = AutoscrollController(
       viewport: _canvasController,
       initialSpeed: settings.autoscrollSpeed,
@@ -293,7 +290,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       _userEditedCapo = false;
       _userEditedSpeed = false;
       _loadGeneration++;
-      _activePanel = widget.isCastLive ? _DockedPanel.cast : _DockedPanel.none;
+      _activePanel = _DockedPanel.none;
       final settings = ref.read(libraryControllerProvider).settings;
       _autoscrollController.setSpeed(
         settings.autoscrollSpeed,
