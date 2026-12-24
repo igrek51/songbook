@@ -44,6 +44,13 @@ def main() -> int:
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
 
+    # Remove Flutter's deprecated self-unregistering service worker stub so it
+    # can never replace our custom sw.js and trigger forced client.navigate() reloads.
+    legacy_sw = dst / "flutter_service_worker.js"
+    if legacy_sw.exists():
+        legacy_sw.unlink()
+        print("Removed legacy flutter_service_worker.js stub")
+
     # Stamp a content-based build hash onto entrypoint JS references so CDN /
     # browser caches never serve stale main.dart.js after a deploy.
     main_js = dst / "main.dart.js"
