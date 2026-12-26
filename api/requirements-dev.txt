@@ -1,0 +1,7 @@
+pytest==8.3.3
+mypy==1.12.1
+ansible==10.5.0
+backoff==2.2.1
+httpretty==1.1.4
+pytest-django==4.9.0
+anyio==3.7.1

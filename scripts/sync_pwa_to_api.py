@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync built Flutter Web PWA bundle (flutter/build/web/) into songbook-api/static/app/."""
+"""Sync built Flutter Web PWA bundle (flutter/build/web/) into api/static/app/."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SRC = ROOT / "flutter" / "build" / "web"
-DEFAULT_DST = ROOT.parent / "songbook-api" / "static" / "app"
+DEFAULT_DST = ROOT / "api" / "static" / "app"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Copy flutter/build/web into songbook-api/static/app."
+        description="Copy flutter/build/web into api/static/app."
     )
     parser.add_argument("--src", type=Path, default=DEFAULT_SRC)
     parser.add_argument("--dst", type=Path, default=DEFAULT_DST)

@@ -20,3 +20,11 @@ __pycache__
 *.local.*
 .bak
 AGENTS.local.md
+
+# Backend API local/private files
+/api/deploy/deploy.env
+/api/deploy/.env
+/api/db/*.sqlite
+/api/static/app/
+/api/.venv/
+/api/*.egg-info/

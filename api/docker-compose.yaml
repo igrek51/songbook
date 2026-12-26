@@ -1,0 +1,27 @@
+services:
+
+  songbook-api-v2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: songbook-api-v2:latest
+    container_name: songbook-api
+    restart: unless-stopped
+    user: '1000'
+    ports:
+      - "8000:8000"
+    volumes:
+      - songbook_db:/src/db
+      # Optional: mount a built Flutter Web PWA bundle
+      # - ./static/app:/src/static/app:ro
+    environment:
+      TIME_ZONE: 'Europe/Warsaw'
+      DEBUG: 'false'
+      DJANGO_SECRET_KEY: '${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in your environment or .env}'
+      ALLOWED_HOSTS: '${ALLOWED_HOSTS:-localhost,127.0.0.1}'
+      DJANGO_CSRF_TRUSTED_ORIGIN: '${DJANGO_CSRF_TRUSTED_ORIGIN:-}'
+    stdin_open: true
+    tty: true
+
+volumes:
+  songbook_db:

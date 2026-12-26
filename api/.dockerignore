@@ -1,0 +1,16 @@
+**/venv
+**/.venv
+**/.pytest_cache
+**/*.coverage
+**/__pycache__
+**/*.pyc
+**/*.egg-info
+deploy/deploy.env
+deploy/.env
+db/*.sqlite
+
+**/*.iml
+**/.idea
+**/.vscode
+
+.git
