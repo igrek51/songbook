@@ -148,7 +148,7 @@ class _EditorTutorialScreenState extends ConsumerState<EditorTutorialScreen> {
                 onPressed: () => context.go(AppRoutes.top),
               ),
         title: Text(
-          s.t('Chord Format Guide', 'Poradnik formatowania chwytów'),
+          s.t('Chord Format Guide', 'Poradnik formatowania akordów'),
         ),
       ),
       body: ListView(
@@ -157,7 +157,7 @@ class _EditorTutorialScreenState extends ConsumerState<EditorTutorialScreen> {
           Text(
             s.t(
               'How Songbook Formats Chords',
-              'Jak Songbook formatuje chwyty',
+              'Jak Songbook formatuje akordy',
             ),
             style: theme.textTheme.headlineSmall,
           ),
@@ -165,7 +165,7 @@ class _EditorTutorialScreenState extends ConsumerState<EditorTutorialScreen> {
           Text(
             s.t(
               'Songbook places chords inline inside square brackets right before the syllable where the chord changes. That lets the app transpose chords, wrap long lines cleanly, and switch between Chords Above, Inline, Right-Aligned, or Lyrics Only on any screen size.',
-              'Songbook umieszcza chwyty w tekście w nawiasach kwadratowych, bezpośrednio przed sylabą zmiany akordu. Dzięki temu aplikacja może transponować chwyty, estetycznie zawijać długie wersy i przełączać układ (nad tekstem, w tekście, po prawej lub sam tekst) na każdym ekranie.',
+              'Songbook umieszcza akordy w tekście w nawiasach kwadratowych, bezpośrednio przed sylabą zmiany akordu. Dzięki temu aplikacja może transponować akordy, estetycznie zawijać długie wersy i przełączać układ (nad tekstem, w tekście, po prawej lub sam tekst) na każdym ekranie.',
             ),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
@@ -196,7 +196,7 @@ class _EditorTutorialScreenState extends ConsumerState<EditorTutorialScreen> {
                         child: Text(
                           s.t(
                             'Avoid: Separate chord lines (breaks on phones)',
-                            'Unikaj: osobnych linii z chwytami (rozjeżdżają się na telefonach)',
+                            'Unikaj: osobnych linii z akordami (rozjeżdżają się na telefonach)',
                           ),
                           style: theme.textTheme.titleSmall?.copyWith(
                             color: avoidAccent,
@@ -224,7 +224,7 @@ class _EditorTutorialScreenState extends ConsumerState<EditorTutorialScreen> {
                   Text(
                     s.t(
                       'Space-aligned chords above lyrics drift off the words when text wraps, zooms, or uses a different font. Proposals submitted in this format are rejected.',
-                      'Chwyty wyrównywane spacjami nad tekstem przesuwają się względem słów przy zawijaniu wierszy, powiększaniu lub zmianie czcionki. Propozycje w tym formacie są odrzucane.',
+                      'Akordy wyrównywane spacjami nad tekstem przesuwają się względem słów przy zawijaniu wierszy, powiększaniu lub zmianie czcionki. Propozycje w tym formacie są odrzucane.',
                     ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurface.withValues(alpha: 0.88),
@@ -263,7 +263,7 @@ class _EditorTutorialScreenState extends ConsumerState<EditorTutorialScreen> {
                         child: Text(
                           s.t(
                             'Recommended: Inline [chord] syntax ("Every Breath You Take")',
-                            'Zalecane: składnia [chwyt] w tekście ("Every Breath You Take")',
+                            'Zalecane: składnia [akord] w tekście ("Every Breath You Take")',
                           ),
                           style: theme.textTheme.titleSmall?.copyWith(
                             color: recAccent,
@@ -362,13 +362,13 @@ class _EditorTutorialScreenState extends ConsumerState<EditorTutorialScreen> {
           _RuleBullet(
             text: s.t(
               'Group consecutive chords into one bracket block: "[Em C G D]" instead of "[Em] [C] [G] [D]".',
-              'Łącz kolejne chwyty w jeden nawias: "[Em C G D]" zamiast "[Em] [C] [G] [D]".',
+              'Łącz kolejne akordy w jeden nawias: "[Em C G D]" zamiast "[Em] [C] [G] [D]".',
             ),
           ),
           _RuleBullet(
             text: s.t(
               'Pasted a chords-above song? Use the "Detect & Inline" tool in the editor to convert it in one tap.',
-              'Wklejono piosenkę z chwytami nad tekstem? Użyj narzędzia "Wykryj i wstaw" w edytorze, aby przekonwertować ją jednym stuknięciem.',
+              'Wklejono piosenkę z akordami nad tekstem? Użyj narzędzia "Wykryj i wstaw" w edytorze, aby przekonwertować ją jednym stuknięciem.',
             ),
           ),
           const SizedBox(height: 16),
@@ -383,7 +383,7 @@ class _EditorTutorialScreenState extends ConsumerState<EditorTutorialScreen> {
               title: Text(
                 s.t(
                   'Full Chord Format Specification',
-                  'Pełna specyfikacja formatu chwytów',
+                  'Pełna specyfikacja formatu akordów',
                 ),
               ),
               subtitle: const Text(_chordFormatDocsUrl),

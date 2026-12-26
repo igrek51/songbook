@@ -1427,7 +1427,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                           title: Text(
                             s.t(
                               'Chord format guide',
-                              'Poradnik formatowania chwytów',
+                              'Poradnik formatowania akordów',
                             ),
                           ),
                         ),
@@ -1606,7 +1606,7 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
                         Text(
                           s.t(
                             'Tap "New song" below to write your own chords, save a copy of any catalog song, or import a .txt file.',
-                            'Stuknij "Nowa piosenka" poniżej, aby napisać własne chwyty, zapisać kopię piosenki z katalogu lub zaimportować plik .txt.',
+                            'Stuknij "Nowa piosenka" poniżej, aby napisać własne akordy, zapisać kopię piosenki z katalogu lub zaimportować plik .txt.',
                           ),
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyMedium?.copyWith(

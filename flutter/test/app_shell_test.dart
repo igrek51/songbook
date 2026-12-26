@@ -586,12 +586,12 @@ void main() {
         findsOneWidget,
       );
       await tester.scrollUntilVisible(
-        find.descendant(of: drawerFinder, matching: find.text('Własne')),
+        find.descendant(of: drawerFinder, matching: find.text('Moje Piosenki')),
         -200,
         scrollable: drawerScroll,
       );
       expect(
-        find.descendant(of: drawerFinder, matching: find.text('Własne')),
+        find.descendant(of: drawerFinder, matching: find.text('Moje Piosenki')),
         findsOneWidget,
       );
     },
@@ -784,8 +784,9 @@ void main() {
   );
 
   testWidgets(
-    'mobile shell removes duplicate bottom safe-area padding from body above NavigationBar',
+    'mobile shell removes duplicate bottom safe-area padding and keeps top padding cleared below AppBar',
     (tester) async {
+      double? bodyTopPadding;
       double? bodyBottomPadding;
       tester.view.physicalSize = const Size(393, 852);
       tester.view.devicePixelRatio = 1.0;
@@ -805,7 +806,9 @@ void main() {
               appBar: AppBar(title: const Text('Songbook')),
               body: Builder(
                 builder: (context) {
-                  bodyBottomPadding = MediaQuery.paddingOf(context).bottom;
+                  final padding = MediaQuery.paddingOf(context);
+                  bodyTopPadding = padding.top;
+                  bodyBottomPadding = padding.bottom;
                   return const SizedBox.expand();
                 },
               ),
@@ -815,6 +818,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(bodyTopPadding, 0.0);
       expect(bodyBottomPadding, 0.0);
       final navBarRect = tester.getRect(find.byType(NavigationBar));
       expect(navBarRect.bottom, closeTo(852.0, 0.5));

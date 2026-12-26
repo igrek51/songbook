@@ -136,10 +136,10 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   _SearchableSettingEntry(
     keyId: 'chords_display_style',
     title: 'Chords display style',
-    titlePl: 'Styl wyświetlania chwytów',
+    titlePl: 'Styl wyświetlania akordów',
     subtitle: 'Chords above, inline, aligned right, chords/lyrics only',
-    subtitlePl: 'Chwyty nad tekstem, w linii, po prawej, tylko chwyty/tekst',
-    keywords: 'inline above right lyrics only chords display style chwyty styl',
+    subtitlePl: 'Akordy nad tekstem, w linii, po prawej, tylko akordy/tekst',
+    keywords: 'inline above right lyrics only chords display style chwyty akordy styl',
     category: _SettingsCategory.display,
   ),
   _SearchableSettingEntry(
@@ -190,7 +190,7 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   _SearchableSettingEntry(
     keyId: 'chord_notation',
     title: 'Chord notation',
-    titlePl: 'Notacja chwytów',
+    titlePl: 'Notacja akordów',
     subtitle: 'English (B, F#), German (H, F#), German (H, Fis), Dutch (B, Fis), Solfege, Japanese',
     subtitlePl: 'Angielska (B, F#), niemiecka (H, F#), niemiecka (H, Fis), holenderska (B, Fis), solmizacyjna, japońska',
     keywords: 'notation german english dutch solfege japanese h b fis notacja niemiecka angielska holenderska',
@@ -217,28 +217,28 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   _SearchableSettingEntry(
     keyId: 'chord_diagram_orientation',
     title: 'Chord diagram orientation',
-    titlePl: 'Orientacja diagramów chwytów',
+    titlePl: 'Orientacja diagramów akordów',
     subtitle: 'Horizontal or vertical fretboard in diagrams and detector',
-    subtitlePl: 'Poziomy lub pionowy gryf w diagramach i wykrywaczu',
-    keywords: 'chord diagram detector orientation horizontal vertical fretboard diagramy wykrywacz orientacja pozioma pionowa',
+    subtitlePl: 'Poziomy lub pionowy gryf w diagramach i rozpoznawaniu akordów',
+    keywords: 'chord diagram detector orientation horizontal vertical fretboard diagramy wykrywacz rozpoznaj akordy orientacja pozioma pionowa',
     category: _SettingsCategory.chords,
   ),
   _SearchableSettingEntry(
     keyId: 'play_chord_on_tap',
     title: 'Play chord on tap',
-    titlePl: 'Odtwarzaj chwyt po kliknięciu',
+    titlePl: 'Odtwarzaj akord po kliknięciu',
     subtitle: 'Strum tapped chords on acoustic guitar in Song Preview and Editor',
-    subtitlePl: 'Odtwarzaj kliknięte chwyty na gitarze w podglądzie piosenki i edytorze',
-    keywords: 'play chord sound audio guitar tap click strum dźwięk chwyt gitara kliknięcie',
+    subtitlePl: 'Odtwarzaj kliknięte akordy na gitarze w podglądzie piosenki i edytorze',
+    keywords: 'play chord sound audio guitar tap click strum dźwięk chwyt akord gitara kliknięcie',
     category: _SettingsCategory.chords,
   ),
   _SearchableSettingEntry(
     keyId: 'open_chord_diagram_on_tap',
     title: 'Open chord diagrams on tap',
-    titlePl: 'Otwieraj diagramy chwytów po kliknięciu',
+    titlePl: 'Otwieraj diagramy akordów po kliknięciu',
     subtitle: 'Show the chord diagram sheet when tapping a chord in Song Preview',
-    subtitlePl: 'Pokaż diagramy chwytów po kliknięciu chwytu w podglądzie piosenki',
-    keywords: 'open chord diagram tap click sheet fingering diagramy chwytów kliknięcie',
+    subtitlePl: 'Pokaż diagramy akordów po kliknięciu akordu w podglądzie piosenki',
+    keywords: 'open chord diagram tap click sheet fingering diagramy chwytów akordów kliknięcie',
     category: _SettingsCategory.chords,
   ),
   _SearchableSettingEntry(
@@ -374,9 +374,9 @@ const List<_SearchableSettingEntry> _searchableEntries = [
   _SearchableSettingEntry(
     keyId: 'chord_format_guide',
     title: 'Chord format guide',
-    titlePl: 'Poradnik formatowania chwytów',
+    titlePl: 'Poradnik formatowania akordów',
     subtitle: 'Learn how to format inline chords and tabs',
-    subtitlePl: 'Zobacz jak poprawnie zapisywać chwyty w tekście i tabulatury',
+    subtitlePl: 'Zobacz jak poprawnie zapisywać akordy w tekście i tabulatury',
     keywords: 'tutorial guide format help poradnik pomoc',
     category: _SettingsCategory.about,
   ),
@@ -1072,7 +1072,7 @@ class _DisplaySettingsBody extends ConsumerWidget {
             children: [
               ListTile(
                 title: Text(
-                  s.t('Chords display style', 'Styl wyświetlania chwytów'),
+                  s.t('Chords display style', 'Styl wyświetlania akordów'),
                 ),
                 trailing: DropdownButton<ChordsDisplayStyle>(
                   value: settings.chordsDisplayStyle,
@@ -1245,13 +1245,13 @@ class _ChordsSettingsBody extends ConsumerWidget {
         wrap(
           'chord_notation',
           ListTile(
-            title: Text(s.t('Chord notation', 'Notacja chwytów')),
+            title: Text(s.t('Chord notation', 'Notacja akordów')),
             subtitle: Text(chordsNotationLabel(settings.chordsNotation, s)),
             trailing: const Icon(Icons.chevron_right),
             onTap: () async {
               final picked = await _showOptionPickerSheet<ChordsNotation>(
                 context: context,
-                title: s.t('Chord notation', 'Notacja chwytów'),
+                title: s.t('Chord notation', 'Notacja akordów'),
                 options: ChordsNotation.values,
                 selected: settings.chordsNotation,
                 labelBuilder: (n) => chordsNotationLabel(n, s),
@@ -1308,7 +1308,7 @@ class _ChordsSettingsBody extends ConsumerWidget {
                 child: Text(
                   s.t(
                     'Chord diagram orientation',
-                    'Orientacja diagramów chwytów',
+                    'Orientacja diagramów akordów',
                   ),
                   style: Theme.of(context).textTheme.bodyLarge,
                 ),
@@ -1318,7 +1318,7 @@ class _ChordsSettingsBody extends ConsumerWidget {
                 child: Text(
                   s.t(
                     'Applies to chord diagrams and chord detector fretboard',
-                    'Dotyczy diagramów chwytów oraz gryfu w wykrywaczu chwytów',
+                    'Dotyczy diagramów akordów oraz gryfu w rozpoznawaniu akordów',
                   ),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1352,12 +1352,12 @@ class _ChordsSettingsBody extends ConsumerWidget {
           'play_chord_on_tap',
           SwitchListTile(
             title: Text(
-              s.t('Play chord on tap', 'Odtwarzaj chwyt po kliknięciu'),
+              s.t('Play chord on tap', 'Odtwarzaj akord po kliknięciu'),
             ),
             subtitle: Text(
               s.t(
                 'Strum tapped chords on acoustic guitar in Song Preview and Editor',
-                'Odtwarzaj kliknięte chwyty na gitarze w podglądzie piosenki i edytorze',
+                'Odtwarzaj kliknięte akordy na gitarze w podglądzie piosenki i edytorze',
               ),
             ),
             value: settings.playChordOnTap,
@@ -1370,13 +1370,13 @@ class _ChordsSettingsBody extends ConsumerWidget {
             title: Text(
               s.t(
                 'Open chord diagrams on tap',
-                'Otwieraj diagramy chwytów po kliknięciu',
+                'Otwieraj diagramy akordów po kliknięciu',
               ),
             ),
             subtitle: Text(
               s.t(
                 'Show the chord diagram sheet when tapping a chord in Song Preview',
-                'Pokaż diagramy chwytów po kliknięciu chwytu w podglądzie piosenki',
+                'Pokaż diagramy akordów po kliknięciu akordu w podglądzie piosenki',
               ),
             ),
             value: settings.openChordDiagramOnTap,
@@ -3522,12 +3522,12 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.school_outlined),
             title: Text(
-              s.t('Chord format guide', 'Poradnik formatowania chwytów'),
+              s.t('Chord format guide', 'Poradnik formatowania akordów'),
             ),
             subtitle: Text(
               s.t(
                 'Learn how inline chords and guitar tabs work across screen sizes',
-                'Zobacz jak działają chwyty w tekście i tabulatury na różnych ekranach',
+                'Zobacz jak działają akordy w tekście i tabulatury na różnych ekranach',
               ),
             ),
             trailing: const Icon(Icons.chevron_right),

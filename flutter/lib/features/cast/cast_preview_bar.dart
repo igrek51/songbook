@@ -308,7 +308,7 @@ class _CastDockedPanelState extends ConsumerState<CastDockedPanel> {
                       key: const ValueKey<String>(
                         'cast_spectator_show_chords_chip',
                       ),
-                      label: Text(s.t('Show chords', 'Pokaż chwyty')),
+                      label: Text(s.t('Show chords', 'Pokaż akordy')),
                       selected: cast.showChords,
                       onSelected: (v) => ref
                           .read(castControllerProvider.notifier)

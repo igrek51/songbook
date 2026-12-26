@@ -704,7 +704,7 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
               Text(displayTitle, style: theme.textTheme.titleLarge),
               const SizedBox(width: 4),
               IconButton(
-                tooltip: s.t('Play chord', 'Odtwórz chwyt'),
+                tooltip: s.t('Play chord', 'Odtwórz akord'),
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.volume_up_outlined, size: 22),
                 onPressed: () => _audioPlayer(context).playChordName(
@@ -786,7 +786,7 @@ class _ChordDiagramViewerState extends State<ChordDiagramViewer> {
             Text(displayTitle, style: theme.textTheme.titleLarge),
             const SizedBox(width: 4),
             IconButton(
-              tooltip: s.t('Play chord', 'Odtwórz chwyt'),
+              tooltip: s.t('Play chord', 'Odtwórz akord'),
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.volume_up_outlined, size: 22),
               onPressed: () {

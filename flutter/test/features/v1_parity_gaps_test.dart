@@ -363,7 +363,7 @@ ET
       await tester.pumpAndSettle();
 
       expect(find.text('Szukaj'), findsOneWidget);
-      expect(find.text('Własne'), findsOneWidget);
+      expect(find.text('Moje Piosenki'), findsOneWidget);
       expect(find.text('Playlisty'), findsOneWidget);
       expect(find.text('Historia'), findsOneWidget);
 

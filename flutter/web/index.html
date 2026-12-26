@@ -47,9 +47,24 @@
       width: 100%;
       height: 100%;
     }
+    /* Solid opaque fixed top-edge anchor matching the AppBar blue so iOS 26
+       standalone PWAs suppress the extended scroll-edge dark blur over the title. */
+    .ios-status-bar-bg {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: env(safe-area-inset-top, 0px);
+      background-color: #1564C0;
+      pointer-events: none;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      z-index: 1000;
+    }
   </style>
 </head>
 <body>
+  <div class="ios-status-bar-bg" aria-hidden="true"></div>
   <script src="flutter_bootstrap.js" async></script>
   <script>
     if ('serviceWorker' in navigator) {

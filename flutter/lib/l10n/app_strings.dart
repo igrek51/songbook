@@ -74,12 +74,12 @@ class AppStrings {
 
   // App & Navigation
   String get appTitle => 'Songbook';
-  String get appSubtitle => _t('Lyrics & Chords', 'Teksty i chwyty');
+  String get appSubtitle => _t('Lyrics & Chords', 'Teksty i akordy');
   String get tabTop => _t('Top', 'Top');
   String get tabSearch => _t('Search', 'Szukaj');
   String get tabArtists => _t('Artists', 'Artyści');
   String get tabLatest => _t('Latest', 'Najnowsze');
-  String get tabMySongs => _t('My Songs', 'Własne');
+  String get tabMySongs => _t('My Songs', 'Moje Piosenki');
   String get tabPlaylists => _t('Playlists', 'Playlisty');
   String get tabHistory => _t('History', 'Historia');
 
@@ -94,7 +94,7 @@ class AppStrings {
   String get drawerHistory => _t('History', 'Historia');
   String get drawerMyProposals => _t('My Proposals', 'Moje propozycje');
   String get drawerSongCast => _t('SongCast', 'SongCast');
-  String get drawerChordDiagrams => _t('Chord Diagrams', 'Diagramy chwytów');
+  String get drawerChordDiagrams => _t('Chord Diagrams', 'Diagramy akordów');
   String get drawerTuner => _t('Chromatic Tuner', 'Stroik chromatyczny');
   String get drawerFeedback => _t('Feedback', 'Kontakt');
   String get drawerSettings => _t('Settings', 'Ustawienia');
@@ -185,7 +185,7 @@ class AppStrings {
   String categoryTitle(String id) {
     return switch (id) {
       'display' => _t('Display', 'Wygląd'),
-      'chords' => _t('Chords', 'Chwyty'),
+      'chords' => _t('Chords', 'Akordy'),
       'autoscroll' => _t('Controls', 'Sterowanie'),
       'catalog' => _t('Catalog', 'Katalog'),
       'backup' => _t('Sync & Data', 'Synchronizacja i dane'),
@@ -198,7 +198,7 @@ class AppStrings {
     return switch (id) {
       'display' => _t(
         'Theme, pure black, fonts, language, chords layout, top bar',
-        'Motyw, czysta czerń, czcionki, język, układ chwytów, pasek górny',
+        'Motyw, czysta czerń, czcionki, język, układ akordów, pasek górny',
       ),
       'chords' => _t(
         'Notation, sharps, instrument, diagram orientation, transposition',

@@ -322,7 +322,7 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                     Tooltip(
                       message: s.t(
                         'Open Chord Detector',
-                        'Otwórz wykrywacz chwytów',
+                        'Otwórz rozpoznawanie akordów',
                       ),
                       child: TextButton.icon(
                         key: const ValueKey<String>(
@@ -333,7 +333,7 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                         ),
                         icon: const Icon(Icons.touch_app_outlined, size: 18),
-                        label: Text(s.t('Detector', 'Wykrywacz')),
+                        label: Text(s.t('Detector', 'Rozpoznaj')),
                         onPressed: () {
                           final router = GoRouter.maybeOf(context);
                           final navigator = Navigator.of(context);
@@ -428,14 +428,14 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                   prefixIcon: const Icon(Icons.search, size: 20),
                   hintText: s.t(
                     'Type any chord (e.g. C#maj7)...',
-                    'Wpisz dowolny chwyt (np. C#maj7)...',
+                    'Wpisz dowolny akord (np. C#maj7)...',
                   ),
                   border: const OutlineInputBorder(),
                   isDense: true,
                   suffixIcon: _manualQuery.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: s.t('Clear chord', 'Wyczyść chwyt'),
+                          tooltip: s.t('Clear chord', 'Wyczyść akord'),
                           icon: const Icon(Icons.clear, size: 18),
                           onPressed: () {
                             _manualController.clear();
@@ -530,7 +530,7 @@ class _SongChordsSheetBodyState extends ConsumerState<_SongChordsSheetBody> {
                   child: Text(
                     s.t(
                       'No chords were recognized in this song. Type any chord name above to look it up.',
-                      'Nie rozpoznano chwytów w tej piosence. Wpisz nazwę chwytu powyżej, aby go wyszukać.',
+                      'Nie rozpoznano akordów w tej piosence. Wpisz nazwę akordu powyżej, aby go wyszukać.',
                     ),
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -660,7 +660,7 @@ class _ChordDiagramsScreenState extends ConsumerState<ChordDiagramsScreen>
             ),
             Tab(
               icon: const Icon(Icons.touch_app_outlined),
-              text: s.t('Detector', 'Wykrywacz'),
+              text: s.t('Detector', 'Rozpoznaj'),
             ),
           ],
         ),
@@ -804,7 +804,7 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
           prefixIcon: const Icon(Icons.search, size: 20),
           hintText: s.t(
             'Search chords (e.g. Am7, F#m, maj7, sus4)...',
-            'Szukaj chwytów (np. Am7, F#m, maj7, sus4)...',
+            'Szukaj akordów (np. Am7, F#m, maj7, sus4)...',
           ),
           isDense: true,
           border: const OutlineInputBorder(),
@@ -856,7 +856,7 @@ class _ChordBrowserTabState extends ConsumerState<_ChordBrowserTab> {
             child: Text(
               s.t(
                 'No chord variants match that filter.',
-                'Brak wariantów chwytów pasujących do filtra.',
+                'Brak wariantów akordów pasujących do filtra.',
               ),
             ),
           ),
@@ -1135,11 +1135,11 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
       final text = isPiano
           ? s.t(
               'Tap piano keys below to mark notes and recognize the chord.',
-              'Dotknij klawiszy pianina poniżej, aby zaznaczyć dźwięki i rozpoznać chwyt.',
+              'Dotknij klawiszy pianina poniżej, aby zaznaczyć dźwięki i rozpoznać akord.',
             )
           : s.t(
               'Tap frets on the fretboard to mark notes and recognize the chord. Tap ○ / × to toggle open or muted strings.',
-              'Dotknij progów na gryfie, aby zaznaczyć dźwięki i rozpoznać chwyt. Dotknij ○ / ×, aby przełączać puste lub wytłumione struny.',
+              'Dotknij progów na gryfie, aby zaznaczyć dźwięki i rozpoznać akord. Dotknij ○ / ×, aby przełączać puste lub wytłumione struny.',
             );
       return Center(
         child: ConstrainedBox(
@@ -1195,9 +1195,9 @@ class _ChordDetectorTabState extends ConsumerState<_ChordDetectorTab> {
                           )
                         : s.t(
                             'No matching chord',
-                            'Brak pasującego chwytu',
+                            'Brak pasującego akordu',
                           ))
-                  : s.t('Detected chords', 'Wykryte chwyty'),
+                  : s.t('Detected chords', 'Wykryte akordy'),
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),

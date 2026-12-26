@@ -531,7 +531,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
                 Text(
                   s.t(
                     'Follow along with your own preferred chord display style, font size, and instrument.',
-                    'Śledź występ z własnym stylem chwytów, rozmiarem czcionki i instrumentem.',
+                    'Śledź występ z własnym stylem akordów, rozmiarem czcionki i instrumentem.',
                   ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,

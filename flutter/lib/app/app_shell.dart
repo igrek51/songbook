@@ -203,10 +203,12 @@ class _SongbookChromeScaffoldState
       children: [
         ...widget.banners,
         Expanded(
-          child: MediaQuery.removePadding(
-            context: context,
-            removeBottom: !isWide,
-            child: widget.body,
+          child: Builder(
+            builder: (bodyContext) => MediaQuery.removePadding(
+              context: bodyContext,
+              removeBottom: !isWide,
+              child: widget.body,
+            ),
           ),
         ),
         if (!isWide) mobileNavBar,

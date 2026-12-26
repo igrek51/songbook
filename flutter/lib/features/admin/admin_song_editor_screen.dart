@@ -805,7 +805,7 @@ class _AdminSongEditorScreenState extends ConsumerState<AdminSongEditorScreen> {
         decoration: InputDecoration(
           hintText: s.t(
             'Enter lyrics with chords in [brackets], e.g. Oh can\'t you [C]see...',
-            'Wpisz tekst z chwytami w [nawiasach], np. Oh can\'t you [C]see...',
+            'Wpisz tekst z akordami w [nawiasach], np. Oh can\'t you [C]see...',
           ),
           border: const OutlineInputBorder(),
           contentPadding: const EdgeInsets.all(12),
@@ -1428,10 +1428,10 @@ class _ConfirmOfficialSongSaveDialogState
               if (!widget.isNewSong) ...[
                 Text(
                   hasContentDiff
-                      ? s.t('Lyrics & chords diff', 'Różnice w tekście i chwytach')
+                      ? s.t('Lyrics & chords diff', 'Różnice w tekście i akordach')
                       : s.t(
                           'No lyrics/chords content changes.',
-                          'Brak zmian w treści tekstu i chwytów.',
+                          'Brak zmian w treści tekstu i akordów.',
                         ),
                   style: Theme.of(context).textTheme.labelMedium,
                 ),
@@ -1482,7 +1482,7 @@ class _ConfirmOfficialSongSaveDialogState
                   ),
                   hintText: s.t(
                     'e.g. Fixed chorus chords and added capo 2',
-                    'np. Poprawiono chwyty w refrenie i dodano kapodaster 2',
+                    'np. Poprawiono akordy w refrenie i dodano kapodaster 2',
                   ),
                   border: const OutlineInputBorder(),
                   isDense: true,

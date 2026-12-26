@@ -1045,7 +1045,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                       initialValue: _notation,
                       isExpanded: true,
                       decoration: InputDecoration(
-                        labelText: s.t('Chord notation', 'Notacja chwytów'),
+                        labelText: s.t('Chord notation', 'Notacja akordów'),
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -1321,7 +1321,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               decoration: InputDecoration(
                 hintText: s.t(
                   'Write lyrics with inline chords, e.g.:\n$kExampleSongSnippet',
-                  'Wpisz tekst z chwytami w nawiasach, np.:\n$kExampleSongSnippet',
+                  'Wpisz tekst z akordami w nawiasach, np.:\n$kExampleSongSnippet',
                 ),
                 border: InputBorder.none,
               ),
@@ -1432,7 +1432,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                         Text(
                           s.t(
                             'Live preview will appear here as you type lyrics and [chords]',
-                            'Podgląd na żywo pojawi się tutaj podczas pisania tekstu i [chwytów]',
+                            'Podgląd na żywo pojawi się tutaj podczas pisania tekstu i [akordów]',
                           ),
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyMedium
@@ -1573,7 +1573,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
               IconButton(
                 tooltip: s.t(
                   'Chord format guide',
-                  'Poradnik formatowania chwytów',
+                  'Poradnik formatowania akordów',
                 ),
                 icon: const Icon(Icons.school_outlined),
                 onPressed: () =>
@@ -1861,7 +1861,7 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    s.t('AI Chord Helper', 'Asystent chwytów AI'),
+                    s.t('AI Chord Helper', 'Kompozytor AI'),
                     style: theme.textTheme.titleLarge,
                   ),
                   const SizedBox(height: 6),
@@ -1892,11 +1892,11 @@ class _AiHelperSheetState extends ConsumerState<_AiHelperSheet> {
                               _hasDraftLyrics
                                   ? s.t(
                                       'Copy this prompt into ChatGPT, Gemini, or Claude to complete or fix your current lyrics and chords, then paste the result below.',
-                                      'Skopiuj ten prompt do ChatGPT, Gemini lub Claude, aby uzupełnić lub poprawić obecny tekst i chwyty, a potem wklej wynik poniżej.',
+                                      'Skopiuj ten prompt do ChatGPT, Gemini lub Claude, aby uzupełnić lub poprawić obecny tekst i akordy, a potem wklej wynik poniżej.',
                                     )
                                   : s.t(
                                       'Enter the title and artist, copy the prompt into ChatGPT, Gemini, or Claude to look up verified lyrics and chords, then paste the result below.',
-                                      'Podaj tytuł i wykonawcę, skopiuj prompt do ChatGPT, Gemini lub Claude, aby wyszukać sprawdzone teksty i chwyty, a potem wklej wynik poniżej.',
+                                      'Podaj tytuł i wykonawcę, skopiuj prompt do ChatGPT, Gemini lub Claude, aby wyszukać sprawdzone teksty i akordy, a potem wklej wynik poniżej.',
                                     ),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colorScheme.onSurfaceVariant,

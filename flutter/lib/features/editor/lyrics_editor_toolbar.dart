@@ -12,11 +12,11 @@ import '../preview/preview_panels.dart';
 String formatPolishChordCount(int count) {
   final mod10 = count % 10;
   final mod100 = count % 100;
-  if (count == 1) return '1 chwyt';
+  if (count == 1) return '1 akord';
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    return '$count chwyty';
+    return '$count akordy';
   }
-  return '$count chwytów';
+  return '$count akordów';
 }
 
 String formatPolishSemitones(int step) {
@@ -273,11 +273,11 @@ class LyricsEditorUtils {
       ),
       EditorValidationKind.unknownChord => s.t(
         'Line $line: Unrecognized chord "$token" (${chordsNotationLabel(notation, s)}).',
-        'Linia $line: Nierozpoznany chwyt "$token" (${chordsNotationLabel(notation, s)}).',
+        'Linia $line: Nierozpoznany akord "$token" (${chordsNotationLabel(notation, s)}).',
       ),
       EditorValidationKind.chordsAboveLyrics => s.t(
         'Chords appear to be on separate lines above the lyrics. Use inline [chords] instead.',
-        'Chwyty wyglądają na umieszczone w osobnych liniach nad tekstem. Umieść je w tekście jako [chwyty].',
+        'Akordy wyglądają na umieszczone w osobnych liniach nad tekstem. Umieść je w tekście jako [akordy].',
       ),
       EditorValidationKind.formattingCleanup => s.t(
         'Line $line: Formatting can be cleaned up.',
@@ -710,7 +710,7 @@ class LyricsEditorSession {
           content: Text(
             s.t(
               'Manual edit needed on line ${issue.lineNumber}. Check brackets or chord spelling.',
-              'Wymagana ręczna poprawka w linii ${issue.lineNumber}. Sprawdź nawiasy lub pisownię chwytu.',
+              'Wymagana ręczna poprawka w linii ${issue.lineNumber}. Sprawdź nawiasy lub pisownię akordu.',
             ),
           ),
         ),
@@ -742,7 +742,7 @@ class LyricsEditorSession {
           content: Text(
             s.t(
               'Manual bracket or chord edit still needed on line ${remaining.lineNumber}.',
-              'Nadal wymagana ręczna poprawka nawiasów lub chwytu w linii ${remaining.lineNumber}.',
+              'Nadal wymagana ręczna poprawka nawiasów lub akordu w linii ${remaining.lineNumber}.',
             ),
           ),
         ),
@@ -768,7 +768,7 @@ class LyricsEditorSession {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
             children: [
               Text(
-                s.t('Chord Editor Tools', 'Narzędzia edytora chwytów'),
+                s.t('Chord Editor Tools', 'Narzędzia edytora akordów'),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
@@ -776,11 +776,11 @@ class LyricsEditorSession {
                 icon: Icons.auto_fix_high,
                 title: s.t(
                   'Detect & move chords inline',
-                  'Wykryj i wstaw chwyty w tekst',
+                  'Wykryj i wstaw akordy w tekst',
                 ),
                 subtitle: s.t(
                   'Find unmarked chords above lyrics and merge them inline',
-                  'Znajdź nieoznaczone chwyty nad tekstem i przenieś je do tekstu',
+                  'Znajdź nieoznaczone akordy nad tekstem i przenieś je do tekstu',
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -789,10 +789,10 @@ class LyricsEditorSession {
               ),
               _EditorToolTile(
                 icon: Icons.find_in_page_outlined,
-                title: s.t('Detect & mark chords', 'Wykryj i oznacz chwyty'),
+                title: s.t('Detect & mark chords', 'Wykryj i oznacz akordy'),
                 subtitle: s.t(
                   'Wrap recognized unmarked chords in [brackets]',
-                  'Oznacz rozpoznane chwyty nawiasami [ ]',
+                  'Oznacz rozpoznane akordy nawiasami [ ]',
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -816,11 +816,11 @@ class LyricsEditorSession {
                 icon: Icons.vertical_align_center,
                 title: s.t(
                   'Move chords above -> inline',
-                  'Przenieś chwyty z góry -> w tekst',
+                  'Przenieś akordy z góry -> w tekst',
                 ),
                 subtitle: s.t(
                   'Merge marked [chord] lines into the lyric line below',
-                  'Scal linie z oznaczonymi [chwytami] z linią tekstu poniżej',
+                  'Scal linie z oznaczonymi [akordami] z linią tekstu poniżej',
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -831,11 +831,11 @@ class LyricsEditorSession {
                 icon: Icons.format_align_right,
                 title: s.t(
                   'Move chords above -> right',
-                  'Przenieś chwyty z góry -> na prawo',
+                  'Przenieś akordy z góry -> na prawo',
                 ),
                 subtitle: s.t(
                   'Append marked [chord] lines to the end of lyric lines',
-                  'Dopisz oznaczone [chwyty] na końcu linii tekstu',
+                  'Dopisz oznaczone [akordy] na końcu linii tekstu',
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -846,11 +846,11 @@ class LyricsEditorSession {
                 icon: Icons.space_bar,
                 title: s.t(
                   'Align misplaced mid-word chords',
-                  'Wyrównaj chwyty w środku słów',
+                  'Wyrównaj akordy w środku słów',
                 ),
                 subtitle: s.t(
                   'Move misplaced chords like i[Am]nvalid to [Am]invalid',
-                  'Przesuń źle wstawione chwyty, np. s[Am]łowo na [Am]słowo',
+                  'Przesuń źle wstawione akordy, np. s[Am]łowo na [Am]słowo',
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -873,11 +873,11 @@ class LyricsEditorSession {
                 leading: const TransposeIcon(),
                 title: s.t(
                   'Transpose chords permanently (+1 / -1)',
-                  'Transponuj chwyty na stałe (+1 / -1)',
+                  'Transponuj akordy na stałe (+1 / -1)',
                 ),
                 subtitle: s.t(
                   'Rewrite all bracketed chords up or down a semitone',
-                  'Przepisz wszystkie chwyty w nawiasach wyżej lub niżej o półtony',
+                  'Przepisz wszystkie akordy w nawiasach wyżej lub niżej o półtony',
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -892,7 +892,7 @@ class LyricsEditorSession {
                 ),
                 subtitle: s.t(
                   'Convert German/Solfege/Dutch chords into current notation',
-                  'Zamień chwyty z notacji niemieckiej/solmizacyjnej/holenderskiej na bieżącą',
+                  'Zamień akordy z notacji niemieckiej/solmizacyjnej/holenderskiej na bieżącą',
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -930,11 +930,11 @@ class LyricsEditorSession {
                 icon: Icons.code_off,
                 title: s.t(
                   'Unmark chords (remove [ ])',
-                  'Odznacz chwyty (usuń [ ])',
+                  'Odznacz akordy (usuń [ ])',
                 ),
                 subtitle: s.t(
                   'Remove bracket symbols while keeping chord text',
-                  'Usuń nawiasy kwadratowe, zachowując nazwy chwytów',
+                  'Usuń nawiasy kwadratowe, zachowując nazwy akordów',
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -943,10 +943,10 @@ class LyricsEditorSession {
               ),
               _EditorToolTile(
                 icon: Icons.delete_sweep_outlined,
-                title: s.t('Remove all chords', 'Usuń wszystkie chwyty'),
+                title: s.t('Remove all chords', 'Usuń wszystkie akordy'),
                 subtitle: s.t(
                   'Strip all [chord] brackets and their contents',
-                  'Usuń wszystkie nawiasy [chwyt] wraz z zawartością',
+                  'Usuń wszystkie nawiasy [akord] wraz z zawartością',
                 ),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -993,7 +993,7 @@ class LyricsEditorSession {
       context: context,
       builder: (dialogContext) => SimpleDialog(
         title: Text(
-          s.t('Transpose chords permanently', 'Transponuj chwyty na stałe'),
+          s.t('Transpose chords permanently', 'Transponuj akordy na stałe'),
         ),
         children: [
           for (final step in const [-5, -2, -1, 1, 2, 5])
@@ -1021,7 +1021,7 @@ class LyricsEditorSession {
       context: context,
       builder: (dialogContext) => SimpleDialog(
         title: Text(
-          s.t('Convert chords from notation', 'Konwertuj chwyty z notacji'),
+          s.t('Convert chords from notation', 'Konwertuj akordy z notacji'),
         ),
         children: [
           for (final n in ChordsNotation.values)
@@ -1241,7 +1241,7 @@ class SongLyricsToolbar extends StatelessWidget {
                       key: const ValueKey<String>('editor_ai_helper_btn'),
                       avatar: const Icon(Icons.auto_awesome, size: 16),
                       visualDensity: VisualDensity.compact,
-                      label: Text(s.t('AI Helper', 'Asystent AI')),
+                      label: Text(s.t('AI Helper', 'Kompozytor AI')),
                       onPressed: enabled
                           ? () => unawaited(onOpenAiHelper!())
                           : null,
@@ -1262,7 +1262,7 @@ class SongLyricsToolbar extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     tooltip: s.t(
                       'Wrap selection or insert chord brackets',
-                      'Owiń zaznaczenie lub wstaw nawiasy chwytu',
+                      'Owiń zaznaczenie lub wstaw nawiasy akordu',
                     ),
                     onPressed: enabled ? session.wrapChord : null,
                   ),
@@ -1273,7 +1273,7 @@ class SongLyricsToolbar extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     tooltip: s.t(
                       'Insert opening or closing chord bracket',
-                      'Wstaw otwierający lub zamykający nawias chwytu',
+                      'Wstaw otwierający lub zamykający nawias akordu',
                     ),
                     onPressed: enabled ? session.addChordSplitter : null,
                   ),
@@ -1371,10 +1371,10 @@ class SongLyricsToolbar extends StatelessWidget {
                   horizontal: 6,
                   vertical: 3,
                 ),
-                leftTooltip: s.t('Scroll chords left', 'Przewiń chwyty w lewo'),
+                leftTooltip: s.t('Scroll chords left', 'Przewiń akordy w lewo'),
                 rightTooltip: s.t(
                   'Scroll chords right',
-                  'Przewiń chwyty w prawo',
+                  'Przewiń akordy w prawo',
                 ),
                 child: Row(
                   children: [

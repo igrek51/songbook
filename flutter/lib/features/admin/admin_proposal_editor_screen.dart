@@ -434,7 +434,7 @@ class _AdminProposalEditorScreenState
         decoration: InputDecoration(
           border: const OutlineInputBorder(),
           contentPadding: const EdgeInsets.all(12),
-          hintText: s.t('Lyrics & chords...', 'Tekst i chwyty...'),
+          hintText: s.t('Lyrics & chords...', 'Tekst i akordy...'),
         ),
         onChanged: (_) => _editorSession.handleTextFieldChanged(),
       ),
@@ -926,9 +926,9 @@ class _AdminProposalEditorScreenState
               runSpacing: 4,
               children: [
                 for (final quickNote in [
-                  s.t('Fixed chords & formatting', 'Poprawiono chwyty i formatowanie'),
+                  s.t('Fixed chords & formatting', 'Poprawiono akordy i formatowanie'),
                   s.t('Duplicate song already in catalog', 'Duplikat — piosenka jest już w katalogu'),
-                  s.t('Missing chords in [brackets]', 'Brak chwytów w [nawiasach]'),
+                  s.t('Missing chords in [brackets]', 'Brak akordów w [nawiasach]'),
                   s.t('Incomplete lyrics', 'Niekompletny tekst'),
                 ])
                   ActionChip(

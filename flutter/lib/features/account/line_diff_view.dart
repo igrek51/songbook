@@ -35,7 +35,7 @@ class LineDiffView extends StatelessWidget {
             child: Text(
               s.t(
                 'No differences in lyrics or chords.',
-                'Brak różnic w tekście i chwytach.',
+                'Brak różnic w tekście i akordach.',
               ),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,

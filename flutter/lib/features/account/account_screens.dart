@@ -521,7 +521,7 @@ class _MyProposalsScreenState extends ConsumerState<MyProposalsScreen>
                 'You can also use AI tools to quickly prepare the lyrics and chords, and propose it to the catalog later.',
             'Twoja prośba o piosenkę "${req.title}" (${req.artist}) została zapisana.\n\n'
                 'Chcesz zagrać ją szybciej? Zachęcamy do samodzielnego dodania jej we Własnych. '
-                'Możesz też użyć narzędzi AI, aby szybko przygotować tekst z chwytami, a później zaproponować piosenkę do katalogu.',
+                'Możesz też użyć narzędzi AI, aby szybko przygotować tekst z akordami, a później zaproponować piosenkę do katalogu.',
           ),
         ),
         actions: [
@@ -2093,11 +2093,11 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
         message: _chordsAbove.isChordsAbove
             ? s.t(
                 'Chords appear to be on separate lines above the lyrics without [brackets]. Open the song in the editor and use Detect & Inline to place them inline before submitting.',
-                'Chwyty wyglądają na umieszczone nad tekstem bez nawiasów [ ]. Otwórz piosenkę w edytorze i użyj Wykryj i wstaw, aby umieścić je w tekście przed wysłaniem.',
+                'Akordy wyglądają na umieszczone nad tekstem bez nawiasów [ ]. Otwórz piosenkę w edytorze i użyj Wykryj i wstaw, aby umieścić je w tekście przed wysłaniem.',
               )
             : s.t(
                 'This song does not contain any chords yet. Add inline chords (e.g. [C], [Am], [G]) before submitting a proposal.',
-                'Ta piosenka nie zawiera jeszcze żadnych chwytów. Dodaj chwyty w tekście (np. [C], [Am], [G]) przed wysłaniem propozycji.',
+                'Ta piosenka nie zawiera jeszcze żadnych akordów. Dodaj akordy w tekście (np. [C], [Am], [G]) przed wysłaniem propozycji.',
               ),
       );
     }
@@ -2113,7 +2113,7 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
         reason: _ProposalBlockReason.identicalToOriginal,
         message: s.t(
           'No changes detected compared to the original catalog song. Edit the chords, lyrics, or details before proposing an improvement.',
-          'Brak zmian w porównaniu z oryginalną piosenką z katalogu. Popraw chwyty, tekst lub szczegóły przed wysłaniem poprawki.',
+          'Brak zmian w porównaniu z oryginalną piosenką z katalogu. Popraw akordy, tekst lub szczegóły przed wysłaniem poprawki.',
         ),
       );
     }
@@ -2348,7 +2348,7 @@ class _ProposeSongDialogState extends ConsumerState<_ProposeSongDialog> {
                             child: Text(
                               s.t(
                                 'Chords appear to be on separate lines above the lyrics instead of inline in [brackets]. Consider moving them inline in the editor (Detect & Inline) before submitting.',
-                                'Chwyty wyglądają na umieszczone w osobnych liniach nad tekstem zamiast wewnątrz tekstu jako [chwyty]. Rozważ przeniesienie ich do tekstu w edytorze (Wykryj i wstaw) przed wysłaniem.',
+                                'Akordy wyglądają na umieszczone w osobnych liniach nad tekstem zamiast wewnątrz tekstu jako [akordy]. Rozważ przeniesienie ich do tekstu w edytorze (Wykryj i wstaw) przed wysłaniem.',
                               ),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),

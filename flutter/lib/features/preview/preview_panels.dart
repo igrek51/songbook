@@ -22,13 +22,13 @@ const String kExampleSongSnippet =
 String displayStyleLabel(ChordsDisplayStyle style, [AppStrings? strings]) {
   final s = strings ?? const AppStrings(Locale('en'));
   return switch (style) {
-    ChordsDisplayStyle.chordsAbove => s.t('Chords above', 'Chwyty nad tekstem'),
+    ChordsDisplayStyle.chordsAbove => s.t('Chords above', 'Akordy nad tekstem'),
     ChordsDisplayStyle.chordsInline => s.t('Inline', 'W tekście'),
     ChordsDisplayStyle.chordsAlignedRight => s.t(
       'Aligned right',
       'Wyrównane do prawej',
     ),
-    ChordsDisplayStyle.chordsOnly => s.t('Chords only', 'Tylko chwyty'),
+    ChordsDisplayStyle.chordsOnly => s.t('Chords only', 'Tylko akordy'),
     ChordsDisplayStyle.lyricsOnly => s.t('Lyrics only', 'Tylko tekst'),
   };
 }
@@ -52,7 +52,7 @@ String previewActionLabel(PreviewTopBarAction action, [AppStrings? strings]) {
     PreviewTopBarAction.autoscroll => s.t('Autoscroll', 'Autoprzewijanie'),
     PreviewTopBarAction.chordDiagrams => s.t(
       'Chord diagrams',
-      'Diagramy chwytów',
+      'Diagramy akordów',
     ),
     PreviewTopBarAction.quickSettings => s.t(
       'Quick settings',
@@ -831,7 +831,7 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         Text(
-          s.t('Chords display', 'Wyświetlanie chwytów'),
+          s.t('Chords display', 'Wyświetlanie akordów'),
           style: theme.textTheme.labelLarge,
         ),
         const SizedBox(height: 8),
@@ -877,7 +877,7 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         Text(
-          s.t('Chord notation', 'Notacja chwytów'),
+          s.t('Chord notation', 'Notacja akordów'),
           style: theme.textTheme.labelLarge,
         ),
         const SizedBox(height: 8),
