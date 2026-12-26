@@ -1,6 +1,6 @@
 # AI Agent Guide for Songbook
 
-Welcome! This repository contains both the legacy **Android Kotlin app** (`app/`) and the **Songbook v2 Flutter rewrite** (`flutter/`).
+Welcome! This repository contains the **Songbook v2 Flutter app** (`flutter/`), the **backend API server** (`api/`), and the legacy **Android Kotlin app** (`app/`).
 
 > **Public-repo hygiene:** Never commit secrets, keystores, API tokens, or proprietary Google Play config files (`google-services.json`, `.keystore.properties`, `*.jks`). Personal phone backups belong in gitignored `local_backups/`.
 
@@ -11,6 +11,7 @@ Welcome! This repository contains both the legacy **Android Kotlin app** (`app/`
 | Path | Role |
 |---|---|
 | `flutter/` | **Songbook v2** - Flutter app targeting **Web/PWA (primary)**, Android (`igrek.songbook`, `versionCode 2000+`), Linux Desktop (dev), and Android TV. |
+| `api/` | **Backend API v2** - FastAPI + Django + SQLite server (`api/docs/API_V2.md`), self-hostable via Docker Compose. |
 | `app/` | Legacy Android v1 app (`igrek.songbook.v1` for side-by-side testing). Keep intact as reference for v1 data formats during cutover. |
 | `docs/v2/` | v2 specifications: `implementation-plan.md` (chronological step-by-step Todo plan). |
 | `docs/pages/` | User manual & Chord Format Specification (`chord-format.md`). |
@@ -30,7 +31,7 @@ Keep everything in one Flutter app with feature folders and platform differences
 
 ### Key Confirmed Decisions
 - **Stack:** `flutter_riverpod` (v3 `Notifier`/`NotifierProvider`), `go_router`, `drift` (`drift_flutter` for SQLite on Android/Linux and WASM/IndexedDB on Web), `dio`, `web_socket_channel`, `archive`.
-- **Backend API v2:** `https://songbook.igrek.dev/api/v2` (canonical contract in `songbook-api/docs/API_V2.md`).
+- **Backend API v2:** `https://songbook.igrek.dev/api/v2` (canonical contract in `api/docs/API_V2.md`).
   - Device auth header: `X-Songbook-Device-Id` (never log or put in URLs; unique per device).
   - Admin auth header: `X-Auth-Token` (scoped DB token).
   - Offline catalog seed: bundled `flutter/assets/seed/catalog.json.gz` (~1.5 MB) hydrated on first launch, then incrementally synced via `/api/v2/catalog/changes` (revision cursor).
@@ -61,8 +62,9 @@ make fl-seed-catalog     # Refresh bundled offline catalog seed (assets/seed/cat
 make fl-web-build        # Release web build with --base-href=/app/
 make fl-web-serve        # Serve built web app locally at http://127.0.0.1:8080/app/
 make fl-web-screenshots  # Capture headless Chrome mobile & desktop PNGs into flutter/build/screenshots/
-make fl-web-sync-api     # Build release Web PWA and sync into ../songbook-api/static/app/
-make fl-web-deploy       # Build PWA, sync to songbook-api, and deploy to production
+make fl-web-sync-api     # Build release Web PWA and sync into api/static/app/ (gitignored)
+make fl-web-deploy       # Build PWA, sync to api/static/app/, and deploy via api/deploy/deploy_pwa.sh
+make fl-api-deploy       # Build and deploy API server via api/deploy/deploy.sh (uses DEPLOY_CONFIG_FILE or api/deploy/deploy.env)
 make fl-linux-run        # Launch Linux desktop dev window (450x800; Ctrl+Shift+W toggles desktop width)
 make fl-apk-debug        # Build debug Android APK (igrek.songbook)
 make fl-apk-release      # Build release Android APK (igrek.songbook, signed if keystore present)
