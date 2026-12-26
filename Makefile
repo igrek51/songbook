@@ -16,6 +16,10 @@ endif
 JAVA_HOME ?= /usr/lib/jvm/java-21-openjdk-amd64
 ADB := $(ANDROID_HOME)/platform-tools/adb
 
+APP_GIT_DESCRIBE := $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
+APP_BUILD_TIME := $(shell date -u "+%Y-%m-%d %H:%M UTC")
+FL_DART_DEFINES := --dart-define=APP_GIT_DESCRIBE="$(APP_GIT_DESCRIBE)" --dart-define=APP_BUILD_TIME="$(APP_BUILD_TIME)"
+
 mkdocs-local:
 	mkdocs serve
 
@@ -40,10 +44,10 @@ fl-test-golden:
 	cd $(FLUTTER_DIR) && $(FLUTTER) test --update-goldens test/golden/
 
 fl-web-run:
-	cd $(FLUTTER_DIR) && $(FLUTTER) run -d chrome
+	cd $(FLUTTER_DIR) && $(FLUTTER) run -d chrome $(FL_DART_DEFINES)
 
 fl-web-build:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build web --release --base-href=/app/ --no-web-resources-cdn --no-wasm-dry-run
+	cd $(FLUTTER_DIR) && $(FLUTTER) build web --release --base-href=/app/ --no-web-resources-cdn --no-wasm-dry-run $(FL_DART_DEFINES)
 
 fl-web-serve: fl-web-build
 	python3 -c "import http.server, socketserver, pathlib, functools; \
@@ -78,22 +82,22 @@ fl-seed-catalog:
 	python3 scripts/generate_seed.py
 
 fl-linux-run:
-	cd $(FLUTTER_DIR) && $(FLUTTER) run -d linux
+	cd $(FLUTTER_DIR) && $(FLUTTER) run -d linux $(FL_DART_DEFINES)
 
 fl-linux-build:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build linux --release
+	cd $(FLUTTER_DIR) && $(FLUTTER) build linux --release $(FL_DART_DEFINES)
 
 fl-apk-debug:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --debug --flavor play
+	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --debug --flavor play $(FL_DART_DEFINES)
 
 fl-apk-release:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor play
+	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor play $(FL_DART_DEFINES)
 
 fl-apk-foss-release:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor foss
+	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor foss $(FL_DART_DEFINES)
 
 fl-aab-release:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build appbundle --release --flavor play
+	cd $(FLUTTER_DIR) && $(FLUTTER) build appbundle --release --flavor play $(FL_DART_DEFINES)
 
 fl-apk-install:
 	$(ADB) install -r $(FLUTTER_DIR)/build/app/outputs/flutter-apk/app-play-release.apk
@@ -101,10 +105,10 @@ fl-apk-install:
 fl-android-deploy: fl-apk-release fl-apk-install
 
 fl-android-run:
-	cd $(FLUTTER_DIR) && $(FLUTTER) run --flavor play --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --release
+	cd $(FLUTTER_DIR) && $(FLUTTER) run --flavor play --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --release $(FL_DART_DEFINES)
 
 fl-android-run-debug:
-	cd $(FLUTTER_DIR) && $(FLUTTER) run --flavor play --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --debug
+	cd $(FLUTTER_DIR) && $(FLUTTER) run --flavor play --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --debug $(FL_DART_DEFINES)
 
 fl-clean:
 	cd $(FLUTTER_DIR) && $(FLUTTER) clean

@@ -231,5 +231,39 @@ void main() {
         expect(copiedText, kAppVersion);
       },
     );
+
+    test('formatAppBuildInfo and formatFullAppVersion compose injected values', () {
+      expect(
+        formatAppBuildInfo(gitDescribe: '', buildTime: ''),
+        isEmpty,
+      );
+      expect(
+        formatAppBuildInfo(
+          gitDescribe: ' 2.0.3-12-g1e94e1a7 ',
+          buildTime: '2026-12-27 00:32 UTC',
+        ),
+        '2.0.3-12-g1e94e1a7 · 2026-12-27 00:32 UTC',
+      );
+      expect(
+        formatAppBuildInfo(gitDescribe: '2.0.3', buildTime: ''),
+        '2.0.3',
+      );
+      expect(
+        formatAppBuildInfo(gitDescribe: '', buildTime: '2026-12-27 00:32 UTC'),
+        '2026-12-27 00:32 UTC',
+      );
+      expect(
+        formatFullAppVersion(appVersion: '2.0.3', gitDescribe: '', buildTime: ''),
+        '2.0.3',
+      );
+      expect(
+        formatFullAppVersion(
+          appVersion: '2.0.3',
+          gitDescribe: '2.0.3-12-g1e94e1a7',
+          buildTime: '2026-12-27 00:32 UTC',
+        ),
+        '2.0.3 (2.0.3-12-g1e94e1a7 · 2026-12-27 00:32 UTC)',
+      );
+    });
   });
 }

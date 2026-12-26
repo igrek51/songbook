@@ -3562,35 +3562,44 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
           onTap: () => unawaited(context.push(AppRoutes.feedback)),
         ),
         const Divider(),
-        ListTile(
-          key: const ValueKey<String>('settings_about_version_tile'),
-          leading: const Icon(Icons.info_outline),
-          title: Text(
-            s.t(
-              'Songbook version $kAppVersion',
-              'Songbook wersja $kAppVersion',
-            ),
-          ),
-          subtitle: Text(
-            s.t(
+        Builder(
+          builder: (context) {
+            final buildInfo = formatAppBuildInfo();
+            final fullVersion = formatFullAppVersion();
+            final catalogSummary = s.t(
               'Catalog v${library.syncState.catalogVersion} · rev ${library.syncState.lastRevision} · ${library.publicSongs.length} song${library.publicSongs.length == 1 ? '' : 's'}',
               'Katalog v${library.syncState.catalogVersion} · rew. ${library.syncState.lastRevision} · ${_formatPolishSongsCount(library.publicSongs.length)}',
-            ),
-          ),
-          onTap: () {
-            unawaited(Clipboard.setData(const ClipboardData(text: kAppVersion)));
-            ScaffoldMessenger.maybeOf(context)
-              ?..hideCurrentSnackBar()
-              ..showSnackBar(
-                SnackBar(
-                  content: Text(
-                    s.t(
-                      'Copied version $kAppVersion',
-                      'Skopiowano wersję $kAppVersion',
-                    ),
-                  ),
+            );
+            final subtitleText = buildInfo.isEmpty
+                ? catalogSummary
+                : '${s.t('Build: $buildInfo', 'Kompilacja: $buildInfo')}\n$catalogSummary';
+            return ListTile(
+              key: const ValueKey<String>('settings_about_version_tile'),
+              leading: const Icon(Icons.info_outline),
+              title: Text(
+                s.t(
+                  'Songbook version $kAppVersion',
+                  'Songbook wersja $kAppVersion',
                 ),
-              );
+              ),
+              subtitle: Text(subtitleText),
+              isThreeLine: buildInfo.isNotEmpty,
+              onTap: () {
+                unawaited(Clipboard.setData(ClipboardData(text: fullVersion)));
+                ScaffoldMessenger.maybeOf(context)
+                  ?..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        s.t(
+                          'Copied version $fullVersion',
+                          'Skopiowano wersję $fullVersion',
+                        ),
+                      ),
+                    ),
+                  );
+              },
+            );
           },
         ),
         wrap(

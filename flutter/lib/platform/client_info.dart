@@ -10,6 +10,39 @@ const String kAppVersion = String.fromEnvironment(
   defaultValue: '2.0.3',
 );
 
+/// Git revision (`git describe --tags --always --dirty`) injected at build time.
+const String kAppGitDescribe = String.fromEnvironment('APP_GIT_DESCRIBE');
+
+/// UTC build timestamp injected at build time.
+const String kAppBuildTime = String.fromEnvironment('APP_BUILD_TIME');
+
+/// Formats injected build metadata (`git describe` and build timestamp).
+/// Returns an empty string when neither value was provided at build time.
+String formatAppBuildInfo({
+  String gitDescribe = kAppGitDescribe,
+  String buildTime = kAppBuildTime,
+}) {
+  final parts = <String>[
+    if (gitDescribe.trim().isNotEmpty) gitDescribe.trim(),
+    if (buildTime.trim().isNotEmpty) buildTime.trim(),
+  ];
+  return parts.join(' · ');
+}
+
+/// Formats the full version string, appending build metadata when available.
+String formatFullAppVersion({
+  String appVersion = kAppVersion,
+  String gitDescribe = kAppGitDescribe,
+  String buildTime = kAppBuildTime,
+}) {
+  final buildInfo = formatAppBuildInfo(
+    gitDescribe: gitDescribe,
+    buildTime: buildTime,
+  );
+  if (buildInfo.isEmpty) return appVersion;
+  return '$appVersion ($buildInfo)';
+}
+
 /// Resolves a normalized client platform label for feedback & bug reports:
 /// `Android`, `iOS`, `web desktop`, `web Android`, `web iOS` (or native desktop OS).
 String detectFeedbackPlatform({

@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install SQLite runtime library for Drift unit tests
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
@@ -40,4 +42,9 @@ jobs:
         run: flutter test
 
       - name: Build Web PWA (/app/)
-        run: flutter build web --release --base-href=/app/
+        run: |
+          GIT_DESCRIBE="$(git describe --tags --always --dirty)"
+          BUILD_TIME="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          flutter build web --release --base-href=/app/ \
+            --dart-define=APP_GIT_DESCRIBE="$GIT_DESCRIBE" \
+            --dart-define=APP_BUILD_TIME="$BUILD_TIME"
