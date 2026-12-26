@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Privacy Policy for Songbook, a free and open-source song lyrics and chords app.">
+  <meta name="theme-color" content="#1564C0">
+  <title>Privacy Policy - Songbook</title>
+  <link rel="icon" type="image/png" href="/app/favicon.png">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface: #f5f7fb;
+      --text: #1c1f24;
+      --muted: #57606a;
+      --border: #d8dee4;
+      --accent: #1564c0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111318;
+        --surface: #191c22;
+        --text: #e6e8ec;
+        --muted: #9aa4b2;
+        --border: #2a303c;
+        --accent: #6aa9ff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      background: #1564c0;
+      color: #ffffff;
+      padding: 24px 20px;
+    }
+    header .wrap {
+      max-width: 780px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      font-weight: 600;
+    }
+    header a {
+      color: #ffffff;
+      text-decoration: none;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+    }
+    header a:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+    main {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 28px 20px 56px;
+    }
+    .updated {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-top: 0;
+    }
+    .summary {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+      margin: 20px 0 28px;
+    }
+    h2 {
+      margin-top: 32px;
+      margin-bottom: 10px;
+      font-size: 1.2rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    ul {
+      padding-left: 22px;
+    }
+    li {
+      margin-bottom: 8px;
+    }
+    a {
+      color: var(--accent);
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--surface);
+      padding: 2px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    footer {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 18px 20px 36px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>Songbook Privacy Policy</h1>
+      <a href="/app/">Open Songbook</a>
+    </div>
+  </header>
+
+  <main>
+    <p class="updated">Last updated: December 22, 2026</p>
+
+    <div class="summary">
+      <strong>Summary:</strong> Songbook is a free, open-source (GPL-3.0) app for viewing song lyrics and chords on Web (<a href="https://songbook.igrek.dev/app/">songbook.igrek.dev/app</a>), Android (<code>igrek.songbook</code>), iOS (PWA), and Desktop. Songbook has <strong>no ads</strong>, <strong>no analytics or behavioral tracking</strong>, <strong>no Crashlytics</strong>, <strong>no third-party data brokers</strong>, and requires <strong>no account registration or email address</strong>.
+    </div>
+
+    <h2>1. Data Stored Locally on Your Device</h2>
+    <p>By default, your personal library stays on your device. This includes your custom songs, folders, playlists, favorites, song transpositions, capo and scroll preferences, viewing history, and app settings. When you optionally enable local folder backup (Android SAF or Linux), Songbook writes a local <code>songbook-backup-v2.json</code> snapshot only to the folder you selected.</p>
+
+    <h2>2. Microphone Access (Chromatic Tuner)</h2>
+    <p>When you open the Chromatic Tuner, Songbook requests microphone access (<code>RECORD_AUDIO</code> on Android, browser microphone permission on Web) solely to detect musical pitch in real time. Audio is processed <strong>100% locally</strong> in memory on your device and is never recorded, saved to disk, or transmitted over the network.</p>
+
+    <h2>3. Google Drive Sync, Backup, and Shared Links (Optional)</h2>
+    <p>You may optionally connect your Google Drive account to back up and synchronize your Songbook library across devices or share custom songs and playlists by link.</p>
+    <ul>
+      <li><strong>Minimal permission (<code>https://www.googleapis.com/auth/drive.file</code>):</strong> Songbook only requests per-file access to files and folders that Songbook itself creates (<code>Songbook/songbook-custom-songs.json</code> for custom songs, folders, and tombstones; <code>Songbook/songbook-settings.json</code> for settings, playlists, favorites, and song preferences; and snapshots inside <code>Songbook/Shares/</code>). Songbook cannot read, list, or modify any other files in your Google Drive.</li>
+      <li><strong>User-owned storage:</strong> Your sync files and Drive share snapshots are stored directly in your own Google Drive, not on Songbook servers.</li>
+      <li><strong>Stateless OAuth token exchange:</strong> OAuth access and refresh tokens are kept on your device. The <code>songbook.igrek.dev</code> OAuth proxy only forwards token exchange and refresh requests to Google and does not log or store your Google tokens or Google Drive contents in any database.</li>
+      <li><strong>Limited Use compliance:</strong> Songbook's use and transfer to any other app of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. Google user data is never used for advertising, profiling, or training AI/ML models.</li>
+      <li><strong>Revoking access and shares:</strong> You can revoke public Drive share links anytime inside Songbook (<strong>Settings &gt; Sync &amp; Data &gt; Shared resources</strong>), disconnect Google Drive in <strong>Settings &gt; Sync &amp; Data</strong>, or revoke access directly in your <a href="https://myaccount.google.com/permissions">Google Account permissions</a>.</li>
+    </ul>
+
+    <h2>4. Optional Online Features on songbook.igrek.dev</h2>
+    <p>When you use online features, Songbook communicates over HTTPS/WSS with <code>https://songbook.igrek.dev</code> using a randomly generated anonymous device identifier (<code>X-Songbook-Device-Id</code>) stored locally on your device. No email address, real name, or password is required.</p>
+    <ul>
+      <li><strong>Public catalog updates:</strong> Downloading official song catalog updates does not send your personal songs or playlists.</li>
+      <li><strong>Display nickname (optional):</strong> If you choose a display nickname (or keep the generated <em>Adjective Animal</em> name), it is stored with your anonymous device account for SongCast and feedback context.</li>
+      <li><strong>Shared links (<code>/s2/...</code> and <code>/s#SB1:...</code>):</strong> Drive-backed <code>/s2/...</code> links resolve read-only snapshots stored in your own Google Drive (<code>Songbook/Shares/</code>) until you revoke them in <strong>Settings &gt; Sync &amp; Data &gt; Shared resources</strong>. Self-contained <code>/s#SB1:...</code> links encode the shared payload directly in the URL fragment on your device and are not stored on Songbook servers.</li>
+      <li><strong>SongCast live sessions (<code>/c/...</code>):</strong> Live rooms temporarily relay the active song, transposition, slide/scroll position, room chat messages, and optional shared playlist to connected spectators during the session.</li>
+      <li><strong>Song proposals and in-app feedback:</strong> Songs you submit to the public catalog and messages sent via the in-app Feedback screen are stored so the maintainer can review proposals and reply to you. Feedback and bug reports automatically attach non-PII <code>app_version</code> and <code>platform</code> metadata (for example <code>2.0.0</code> and <code>Android</code>, <code>web desktop</code>, <code>web Android</code>, or <code>web iOS</code>) to help diagnose issues. Closed or inactive feedback threads are automatically deleted after 90 days.</li>
+    </ul>
+
+    <h2>5. Google Play In-App Review (Google Play Build Only)</h2>
+    <p>The Google Play distribution flavor (<code>play</code>) includes the official Google Play In-App Review library (<code>com.google.android.play:review-ktx</code>) so Android users can optionally rate the app via Google Play's system sheet. Songbook itself does not send any personal data to this library, and the open-source F-Droid flavor (<code>foss</code>) omits it completely.</p>
+
+    <h2>6. Technical Logs and Security</h2>
+    <p>Standard server and network proxy logs (such as IP address, timestamp, HTTP status, and requested path) may be temporarily processed by our hosting infrastructure (including Cloudflare) for rate limiting, abuse prevention, and operational reliability. Device identifiers and Google OAuth tokens are never placed in URLs.</p>
+
+    <h2>7. Deleting Your Data</h2>
+    <ul>
+      <li><strong>Server data:</strong> You can permanently delete your anonymous device account, display nickname, owned server records, and feedback threads at any time inside Songbook via <strong>Settings &gt; Sync &amp; Data &gt; Delete my server data</strong>.</li>
+      <li><strong>Google Drive data:</strong> You can revoke shared links in <strong>Settings &gt; Sync &amp; Data &gt; Shared resources</strong>, or delete the <code>Songbook</code> folder (<code>songbook-custom-songs.json</code>, <code>songbook-settings.json</code>, and <code>Shares/</code>) directly in your Google Drive at any time.</li>
+      <li><strong>Local data:</strong> Clear browser site data (Web) or uninstall the app / clear app storage (Android).</li>
+    </ul>
+
+    <h2>8. Children's Privacy</h2>
+    <p>Songbook does not knowingly collect personal information from children. The app does not require registration, collects no personal profile data, and displays no advertisements.</p>
+
+    <h2>9. Changes and Contact</h2>
+    <p>If this Privacy Policy changes, the updated version will be published on this page with a new revision date. For privacy questions or data requests, use the in-app <strong>Feedback</strong> screen or open an issue on <a href="https://github.com/igrek51/songbook/issues">GitHub</a>.</p>
+  </main>
+
+  <footer>
+    Songbook &middot; Open Source (GPL-3.0) &middot; <a href="/app/">Web App</a> &middot; <a href="https://github.com/igrek51/songbook">Source Code</a>
+  </footer>
+</body>
+</html>
