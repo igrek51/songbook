@@ -1716,6 +1716,48 @@ void main() {
   );
 
   testWidgets(
+    'Song Preview respects horizontal notch safe-area insets in landscape (left and right)',
+    (tester) async {
+      tester.view.physicalSize = const Size(852, 393);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.padding = const FakeViewPadding(left: 59, bottom: 21);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPadding);
+
+      await _pumpPreviewApp(
+        tester,
+        initialLocation: '/song/public/uuid-wish',
+        size: const Size(852, 393),
+      );
+
+      final canvasLeftRect = tester.getRect(find.byType(LyricsCanvasWidget));
+      final strummingRect = tester.getRect(find.byType(StrummingBarWidget));
+      expect(canvasLeftRect.left, closeTo(59.0, 0.5));
+      expect(canvasLeftRect.right, closeTo(852.0, 0.5));
+      expect(strummingRect.left, closeTo(0.0, 0.5));
+      expect(
+        tester.getTopLeft(find.byTooltip('Play strumming')).dx,
+        greaterThanOrEqualTo(59.0),
+      );
+
+      // Flip notch to right side.
+      tester.view.padding = const FakeViewPadding(right: 59, bottom: 21);
+      await tester.pumpAndSettle();
+      final canvasRightRect = tester.getRect(find.byType(LyricsCanvasWidget));
+      expect(canvasRightRect.left, closeTo(0.0, 0.5));
+      expect(canvasRightRect.right, closeTo(852.0 - 59.0, 0.5));
+
+      // Non-notched landscape uses full width.
+      tester.view.padding = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      final canvasFullRect = tester.getRect(find.byType(LyricsCanvasWidget));
+      expect(canvasFullRect.left, closeTo(0.0, 0.5));
+      expect(canvasFullRect.right, closeTo(852.0, 0.5));
+    },
+  );
+
+  testWidgets(
     'Random Song picks another song from the opened playlist (when >1 songs) from both toolbar and drawer, and respects toggle',
     (tester) async {
       await _pumpPreviewApp(

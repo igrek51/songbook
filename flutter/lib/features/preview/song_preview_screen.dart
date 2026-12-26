@@ -2312,8 +2312,13 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                     !strummingPattern.isEmpty)
                   StrummingBarWidget(pattern: strummingPattern),
                 Expanded(
-                  child: Stack(
-                    children: [
+                  child: ColoredBox(
+                    color: canvasBg,
+                    child: SafeArea(
+                      top: false,
+                      bottom: false,
+                      child: Stack(
+                        children: [
                       if (showSpectatorSlides)
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
@@ -2538,6 +2543,8 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                           ),
                         ),
                     ],
+                  ),
+                    ),
                   ),
                 ),
                 if (_activePanel != _DockedPanel.none)
@@ -3229,27 +3236,31 @@ class _VersionSwitcherBar extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     return Material(
       color: colorScheme.surfaceContainerLow,
-      child: SizedBox(
-        height: 44,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          itemCount: versions.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (context, index) {
-            final v = versions[index];
-            final parts = <String>[
-              'v${v.versionNumber}',
-              if (v.language != null && v.language!.isNotEmpty)
-                v.language!.toUpperCase(),
-              if (v.tabs != null && v.tabs!.isNotEmpty) 'TAB',
-            ];
-            return ChoiceChip(
-              label: Text(parts.join(' · ')),
-              selected: index == selectedIndex,
-              onSelected: (_) => onSelected(index),
-            );
-          },
+      child: SafeArea(
+        top: false,
+        bottom: false,
+        child: SizedBox(
+          height: 44,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            itemCount: versions.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final v = versions[index];
+              final parts = <String>[
+                'v${v.versionNumber}',
+                if (v.language != null && v.language!.isNotEmpty)
+                  v.language!.toUpperCase(),
+                if (v.tabs != null && v.tabs!.isNotEmpty) 'TAB',
+              ];
+              return ChoiceChip(
+                label: Text(parts.join(' · ')),
+                selected: index == selectedIndex,
+                onSelected: (_) => onSelected(index),
+              );
+            },
+          ),
         ),
       ),
     );

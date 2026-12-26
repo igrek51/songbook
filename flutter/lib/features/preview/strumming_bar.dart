@@ -153,8 +153,11 @@ class _StrummingBarWidgetState extends State<StrummingBarWidget> {
 
     return Material(
       color: colorScheme.surfaceContainerLow,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: SafeArea(
+        top: false,
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -329,6 +332,7 @@ class _StrummingBarWidgetState extends State<StrummingBarWidget> {
           ],
         ),
       ),
+    ),
     );
   }
 }
