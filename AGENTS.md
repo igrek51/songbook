@@ -1,6 +1,6 @@
 # AI Agent Guide for Songbook
 
-Welcome! This repository contains the **Songbook v2 Flutter app** (`flutter/`), the **backend API server** (`api/`), and the legacy **Android Kotlin app** (`app/`).
+Welcome! This repository contains the **Songbook v2 Flutter app** (`flutter/`) and the **backend API server** (`api/`).
 
 > **Public-repo hygiene:** Never commit secrets, keystores, API tokens, or proprietary Google Play config files (`google-services.json`, `.keystore.properties`, `*.jks`). Personal phone backups belong in gitignored `local_backups/`.
 
@@ -12,7 +12,6 @@ Welcome! This repository contains the **Songbook v2 Flutter app** (`flutter/`), 
 |---|---|
 | `flutter/` | **Songbook v2** - Flutter app targeting **Web/PWA (primary)**, Android (`igrek.songbook`, `versionCode 2000+`), Linux Desktop (dev), and Android TV. |
 | `api/` | **Backend API v2** - FastAPI + Django + SQLite server (`api/docs/API_V2.md`), self-hostable via Docker Compose. |
-| `app/` | Legacy Android v1 app (`igrek.songbook.v1` for side-by-side testing). Keep intact as reference for v1 data formats during cutover. |
 | `docs/v2/` | v2 specifications: `implementation-plan.md` (chronological step-by-step Todo plan). |
 | `docs/pages/` | User manual & Chord Format Specification (`chord-format.md`). |
 | `fastlane/` | F-Droid / Play Store metadata (`en-US` and `pl-PL`) and phone screenshots. |
@@ -72,8 +71,6 @@ make fl-apk-install      # Install built release APK on connected Android device
 make fl-android-deploy   # Build release APK and install on connected Android device (no auto-launch)
 make fl-android-run      # Build release APK, install, and launch on connected Android device
 ```
-
-Legacy Android v1 targets remain unchanged (`make build`, `make test`, `make install` for `igrek.songbook.v1`).
 
 ---
 

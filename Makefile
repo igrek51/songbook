@@ -1,4 +1,4 @@
-.PHONY: setup build test install app list-emulators start-emulator run-emulator \
+.PHONY: mkdocs-local mkdocs-push \
 	fl-get fl-codegen fl-analyze fl-test fl-test-golden fl-web-run fl-web-build fl-web-serve \
 	fl-web-screenshots fl-web-sync-api fl-web-deploy fl-api-deploy fl-fdroid-check fl-seed-catalog \
 	fl-linux-run fl-linux-build fl-apk-debug fl-apk-release fl-apk-foss-release fl-aab-release fl-apk-install \
@@ -14,48 +14,13 @@ ifneq ($(wildcard /opt/flutter/bin/flutter),)
 export PATH := /opt/flutter/bin:$(PATH)
 endif
 JAVA_HOME ?= /usr/lib/jvm/java-21-openjdk-amd64
-GRADLE := JAVA_HOME=$(JAVA_HOME) ./gradlew
 ADB := $(ANDROID_HOME)/platform-tools/adb
-
-setup:
-	python3 -m venv venv &&\
-	. venv/bin/activate &&\
-	pip install --upgrade pip setuptools &&\
-	pip install -r requirements-dev.txt
 
 mkdocs-local:
 	mkdocs serve
 
 mkdocs-push:
 	mkdocs gh-deploy --force --clean --remote-branch gh-pages --remote-name origin --no-history --verbose
-
-# Build a debug APK
-build:
-	$(GRADLE) assembleDebug
-
-# Build a release APK
-build-release:
-	$(GRADLE) assembleRelease
-
-# Run unit tests
-test:
-	$(GRADLE) testDebugUnitTest
-
-# Build and Install a debug APK on a connected device
-install:
-	$(GRADLE) installDebug
-
-install-apk:
-	$(ADB) install app/build/outputs/apk/debug/app-debug.apk
-
-list-emulators:
-	$(ANDROID_HOME)/emulator/emulator -list-avds
-
-start-emulator:
-	$(ANDROID_HOME)/emulator/emulator -avd $$($(ANDROID_HOME)/emulator/emulator -list-avds | head -1) -no-window -no-audio &
-
-run-emulator: build install-apk
-	$(ADB) shell am start -n igrek.songbook/.activity.SplashScreenActivity
 
 # --- Songbook v2 (Flutter) ---
 

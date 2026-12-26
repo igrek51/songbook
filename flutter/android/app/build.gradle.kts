@@ -54,7 +54,6 @@ android {
                 val rawStoreFile = keystoreProperties.getProperty("storeFile")
                 val candidates = listOf(
                     file(rawStoreFile),
-                    rootProject.file("../../app/$rawStoreFile"),
                     rootProject.file("../../$rawStoreFile"),
                 )
                 storeFile = candidates.firstOrNull { it.isFile } ?: file(rawStoreFile)
