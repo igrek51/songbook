@@ -19,8 +19,27 @@ import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/admin/admin_service.dart';
+import 'package:songbook/features/catalog/library_controller.dart';
 import 'package:songbook/features/secret/secret_commander.dart';
+import 'package:songbook/platform/platform_bridge.dart';
 import 'package:songbook/platform/secure_kv.dart';
+
+class _FakeReviewBridge extends NoopPlatformBridge {
+  _FakeReviewBridge({required this.supported, required this.launchResult});
+
+  bool supported;
+  bool launchResult;
+  int requestCalls = 0;
+
+  @override
+  Future<bool> isInAppReviewSupported() async => supported;
+
+  @override
+  Future<bool> requestInAppReview() async {
+    requestCalls++;
+    return launchResult;
+  }
+}
 
 class _NoopSeedLoader extends CatalogSeedLoader {
   _NoopSeedLoader(CatalogStore store) : super(catalogStore: store);
@@ -430,6 +449,70 @@ void main() {
       final dump = logBuffer.dumpReversed();
       expect(dump, contains('udid set <redacted>'));
       expect(dump, isNot(contains('12345678-1234-4123-8123-123456789abc')));
+    });
+
+    testWidgets('play-store-rate triggers native in-app review only when supported without consuming prompt flag', (
+      tester,
+    ) async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final userStore = DriftUserDataStore(db);
+      final bridge = _FakeReviewBridge(supported: false, launchResult: true);
+      final router = createAppRouter(initialLocation: AppRoutes.top);
+      addTearDown(router.dispose);
+      WidgetRef? capturedRef;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            catalogStoreProvider.overrideWithValue(catalogStore),
+            userDataStoreProvider.overrideWithValue(userStore),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            platformBridgeProvider.overrideWithValue(bridge),
+            appRouterProvider.overrideWithValue(router),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              capturedRef = ref;
+              return const SongbookApp();
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final commander = SecretCommander();
+      expect(SecretCommander.helpText, isNot(contains('play-store-rate')));
+
+      final unsupported = (await tester.runAsync(
+        () => commander.execute(capturedRef!, 'play-store-rate'),
+      ))!;
+      expect(unsupported.isError, isTrue);
+      expect(bridge.requestCalls, 0);
+
+      bridge.supported = true;
+      bridge.launchResult = true;
+      final ok = (await tester.runAsync(
+        () => commander.execute(capturedRef!, 'PLAY-STORE-RATE'),
+      ))!;
+      expect(ok.isError, isFalse);
+      expect(bridge.requestCalls, 1);
+      expect(
+        capturedRef!.read(libraryControllerProvider).settings.ratingPromptShown,
+        isFalse,
+      );
+
+      bridge.launchResult = false;
+      final failed = (await tester.runAsync(
+        () => commander.execute(capturedRef!, 'play-store-rate'),
+      ))!;
+      expect(failed.isError, isTrue);
+      expect(bridge.requestCalls, 2);
     });
   });
 }

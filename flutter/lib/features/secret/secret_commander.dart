@@ -7,6 +7,7 @@ import '../../core/storage/device_identity_service.dart';
 import '../../core/storage/migration/legacy_v1_auto_migrator.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../core/storage/user_data_store.dart';
+import '../../platform/platform_bridge.dart';
 import '../account/account_service.dart';
 import '../admin/admin_service.dart';
 import '../catalog/library_controller.dart';
@@ -41,10 +42,11 @@ class SecretCommander {
     'firebase',
   };
 
-  // Hidden admin commands (kept out of `help` output):
+  // Hidden admin & test commands (kept out of `help` output):
   // - login <token> : Sign in to the Admin Panel with a scoped token
   // - logout : Sign out of the Admin Panel
   // - admin : Open the Admin Panel
+  // - play-store-rate : Request the native Google Play In-App Review sheet (testing)
   static const String helpText = '''Available commands:
 - help : Show this list
 - udid : Show redacted device ID (use "udid full" for full ID)
@@ -148,6 +150,26 @@ class SecretCommander {
 
       case 'logout':
         return _logout(ref);
+
+      case 'play-store-rate':
+        final bridge = ref.read(platformBridgeProvider);
+        final supported = await bridge.isInAppReviewSupported();
+        if (!supported) {
+          return const SecretCommandResult(
+            message:
+                'Google Play In-App Review is only available in the Android Play Store build.',
+            isError: true,
+          );
+        }
+        final launched = await bridge.requestInAppReview();
+        return launched
+            ? const SecretCommandResult(
+                message: 'Requested Google Play In-App Review bottom sheet.',
+              )
+            : const SecretCommandResult(
+                message: 'Google Play In-App Review could not be launched.',
+                isError: true,
+              );
 
       case 'udid' || 'device':
         final identity = ref.read(deviceIdentityServiceProvider);
