@@ -644,7 +644,8 @@ class _SongbookAppShellState extends ConsumerState<SongbookAppShell> {
     return KeyEventResult.ignored;
   }
 
-  String _tabLabel(AppStrings s, int index) => _primaryTabLabel(s, index);
+  String _tabLabel(AppStrings s, int index) =>
+      index == 2 ? s.drawerMySongs : _primaryTabLabel(s, index);
 
   @override
   Widget build(BuildContext context) {
@@ -931,7 +932,7 @@ class SongbookDrawer extends ConsumerWidget {
       return switch (index) {
         0 => s.tabTop,
         1 => s.tabSearch,
-        2 => s.tabMySongs,
+        2 => s.drawerMySongs,
         3 => s.tabPlaylists,
         4 => s.tabHistory,
         _ => _primaryTabs[index].label,

@@ -79,7 +79,8 @@ class AppStrings {
   String get tabSearch => _t('Search', 'Szukaj');
   String get tabArtists => _t('Artists', 'Artyści');
   String get tabLatest => _t('Latest', 'Najnowsze');
-  String get tabMySongs => _t('My Songs', 'Moje Piosenki');
+  String get tabMySongs => _t('My Songs', 'Moje');
+  String get drawerMySongs => _t('My Songs', 'Moje Piosenki');
   String get tabPlaylists => _t('Playlists', 'Playlisty');
   String get tabHistory => _t('History', 'Historia');
 

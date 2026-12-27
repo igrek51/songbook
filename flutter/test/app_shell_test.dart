@@ -567,6 +567,13 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Moje'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byIcon(Icons.menu));
       await tester.pumpAndSettle();
       expect(

@@ -3947,7 +3947,7 @@ String _homeScreenLabel(AppStrings s, HomeScreenPreference pref) {
     HomeScreenPreference.songSearch => s.tabSearch,
     HomeScreenPreference.latestSongs => s.tabLatest,
     HomeScreenPreference.playlists => s.drawerPlaylists,
-    HomeScreenPreference.customSongs => s.tabMySongs,
+    HomeScreenPreference.customSongs => s.drawerMySongs,
     HomeScreenPreference.favourites => s.drawerFavourites,
     HomeScreenPreference.history => s.drawerHistory,
     HomeScreenPreference.lastSong => s.t(
