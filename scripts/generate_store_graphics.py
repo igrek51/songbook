@@ -23,6 +23,9 @@ GFX_DIR = ROOT / "docs" / "gfx"
 DOCS_ASSETS_DIR = ROOT / "docs" / "pages" / "assets"
 DOCS_MOBILE_EN = ROOT / "docs" / "screenshots" / "mobile" / "en"
 DOCS_MOBILE_PL = ROOT / "docs" / "screenshots" / "mobile" / "pl"
+DOCS_TABLET_7 = ROOT / "docs" / "screenshots" / "tablet7inch"
+DOCS_TABLET_10 = ROOT / "docs" / "screenshots" / "tablet10inch"
+DOCS_ANDROID_TV = ROOT / "docs" / "screenshots" / "androidtv"
 FASTLANE_EN = ROOT / "fastlane" / "metadata" / "android" / "en-US" / "images"
 FASTLANE_PL = ROOT / "fastlane" / "metadata" / "android" / "pl-PL" / "images"
 
@@ -579,6 +582,320 @@ SLIDES_PL = [
 ]
 
 
+def render_landscape_promo_screenshot(
+    screenshot_path: Path,
+    kicker: str,
+    headline: str,
+    subtitle: str,
+    accent: tuple[int, int, int],
+    out_path: Path,
+    width: int = 1920,
+    height: int = 1080,
+) -> None:
+    """Render a 16:9 captioned landscape tablet/desktop promo screenshot."""
+    W, H = width, height
+    scale = H / 1080.0
+    bg = make_gradient_bg(
+        W,
+        H,
+        top_left=(11, 18, 34),
+        bottom_right=(18, 38, 76),
+        glows=[
+            (0.50, 0.14, 0.62, accent, 0.28),
+            (0.50, 0.80, 0.68, (30, 64, 175), 0.26),
+        ],
+    )
+
+    draw = ImageDraw.Draw(bg)
+    kicker_font = load_font("Roboto-Bold.ttf", int(round(20 * scale)))
+    kb = draw.textbbox((0, 0), kicker, font=kicker_font)
+    kw = (kb[2] - kb[0]) + int(round(36 * scale))
+    draw_pill(
+        bg,
+        (W - kw) // 2,
+        int(round(34 * scale)),
+        kicker,
+        kicker_font,
+        fill=(accent[0], accent[1], accent[2], 58),
+        outline=(accent[0], accent[1], accent[2], 150),
+        text_color=(226, 238, 255, 255),
+        pad_x=int(round(18 * scale)),
+        pad_y=int(round(7 * scale)),
+    )
+
+    h_size = int(round(52 * scale))
+    min_h = int(round(36 * scale))
+    while h_size > min_h:
+        headline_font = load_font("Roboto-Bold.ttf", h_size)
+        hb = draw.textbbox((0, 0), headline, font=headline_font)
+        if (hb[2] - hb[0]) <= W - int(round(120 * scale)):
+            break
+        h_size -= max(1, int(round(2 * scale)))
+    headline_font = load_font("Roboto-Bold.ttf", h_size)
+    hb = draw.textbbox((0, 0), headline, font=headline_font)
+    hw = hb[2] - hb[0]
+    draw.text(
+        ((W - hw) // 2 - hb[0], int(round(86 * scale)) - hb[1]),
+        headline,
+        font=headline_font,
+        fill=(255, 255, 255, 255),
+    )
+
+    s_size = int(round(26 * scale))
+    min_s = int(round(18 * scale))
+    while s_size > min_s:
+        sub_font = load_font("Roboto-Regular.ttf", s_size)
+        sb = draw.textbbox((0, 0), subtitle, font=sub_font)
+        if (sb[2] - sb[0]) <= W - int(round(140 * scale)):
+            break
+        s_size -= 1
+    sub_font = load_font("Roboto-Regular.ttf", s_size)
+    sb = draw.textbbox((0, 0), subtitle, font=sub_font)
+    sw = sb[2] - sb[0]
+    draw.text(
+        ((W - sw) // 2 - sb[0], int(round(150 * scale)) - sb[1]),
+        subtitle,
+        font=sub_font,
+        fill=(186, 206, 236, 255),
+    )
+
+    screen_w = int(round(1410 * scale))
+    frame, pad = build_phone_mockup(
+        screenshot_path,
+        screen_width=screen_w,
+        bezel=max(10, int(round(14 * scale))),
+        outer_radius=max(20, int(round(30 * scale))),
+        rim_color=(165, 195, 245, 90),
+        shadow_blur=max(18, int(round(28 * scale))),
+        shadow_offset=(0, int(round(18 * scale))),
+    )
+    px = (W - frame.width) // 2
+    py = int(round(206 * scale)) - pad
+    bg.alpha_composite(frame, (px, py))
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    bg.convert("RGB").save(out_path, format="PNG", optimize=True)
+    print(f"Generated {out_path.relative_to(ROOT)} ({W}x{H})")
+
+
+def render_tv_screenshot(
+    screenshot_path: Path,
+    out_path: Path,
+    width: int = 1920,
+    height: int = 1080,
+) -> None:
+    """Save a clean full-bleed 16:9 RGB PNG screenshot for Android TV."""
+    img = Image.open(screenshot_path).convert("RGB")
+    if img.size != (width, height):
+        img = img.resize((width, height), Image.Resampling.LANCZOS)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, format="PNG", optimize=True)
+    print(f"Generated {out_path.relative_to(ROOT)} ({width}x{height})")
+
+
+SLIDES_LANDSCAPE_EN = [
+    (
+        "01.png",
+        "song_preview_landscape.png",
+        "OFFLINE SONGBOOK",
+        "Chords & Lyrics, Ad-Free",
+        "Clean wide layout with chords, transposition & autoscroll",
+        (37, 99, 235),
+    ),
+    (
+        "02.png",
+        "chord_diagrams_landscape.png",
+        "GUITAR · UKULELE · PIANO",
+        "Interactive Chord Diagrams",
+        "Multiple voicings, tap-to-play audio & reverse chord finder",
+        (59, 130, 246),
+    ),
+    (
+        "03.png",
+        "tuner_landscape.png",
+        "BUILT-IN TUNER",
+        "Real-Time Chromatic Tuner",
+        "Live pitch graph for guitar and any instrument",
+        (16, 185, 129),
+    ),
+    (
+        "04.png",
+        "top_landscape.png",
+        "TABLET & DESKTOP LAYOUT",
+        "Top Songs & Quick Navigation",
+        "Side rail with instant access to library, chords & tuner",
+        (37, 99, 235),
+    ),
+    (
+        "05.png",
+        "search_landscape.png",
+        "OFFLINE CATALOG",
+        "Fast Full-Text Search",
+        "Search titles, artists, or lyrics even offline",
+        (99, 102, 241),
+    ),
+    (
+        "06.png",
+        "cast_landscape.png",
+        "LIVE JAM SESSIONS",
+        "Play Together with SongCast",
+        "Sync songs, slides & scrolling across phones, tablets & TV",
+        (139, 92, 246),
+    ),
+    (
+        "07.png",
+        "settings_landscape.png",
+        "CUSTOMIZABLE DISPLAY",
+        "Themes, Fonts & AMOLED Mode",
+        "Tune chord styles, notation, autoscroll & cloud sync",
+        (14, 165, 233),
+    ),
+    (
+        "08.png",
+        "tutorial_landscape.png",
+        "BUILT-IN CHORD GUIDE",
+        "Create & Format Custom Songs",
+        "Live preview across all 5 chord display styles",
+        (236, 72, 153),
+    ),
+]
+
+SLIDES_LANDSCAPE_PL = [
+    (
+        "01.png",
+        "song_preview_landscape.png",
+        "ŚPIEWNIK OFFLINE",
+        "Akordy i teksty bez reklam",
+        "Czytelny szeroki widok z transpozycją i autoprzewijaniem",
+        (37, 99, 235),
+    ),
+    (
+        "02.png",
+        "chord_diagrams_landscape.png",
+        "GITARA · UKULELE · PIANINO",
+        "Interaktywne diagramy akordów",
+        "Wiele układów z odsłuchem i rozpoznawaniem akordów",
+        (59, 130, 246),
+    ),
+    (
+        "03.png",
+        "tuner_landscape.png",
+        "WBUDOWANY STROIK",
+        "Stroik chromatyczny na żywo",
+        "Dokładny wykres wysokości dźwięku dla każdego instrumentu",
+        (16, 185, 129),
+    ),
+    (
+        "04.png",
+        "top_landscape.png",
+        "WIDOK TABLET I DESKTOP",
+        "Hity i szybka nawigacja",
+        "Pasek boczny z dostępem do biblioteki, akordów i stroika",
+        (37, 99, 235),
+    ),
+    (
+        "05.png",
+        "search_landscape.png",
+        "KATALOG OFFLINE",
+        "Szybkie wyszukiwanie",
+        "Szukaj po tytule, artyście lub tekście offline",
+        (99, 102, 241),
+    ),
+    (
+        "06.png",
+        "cast_landscape.png",
+        "WSPÓLNE GRANIE NA ŻYWO",
+        "Graj razem przez SongCast",
+        "Synchronizuj piosenki, slajdy i przewijanie między urządzeniami",
+        (139, 92, 246),
+    ),
+    (
+        "07.png",
+        "settings_landscape.png",
+        "PEŁNA PERSONALIZACJA",
+        "Motywy, czcionki i tryb AMOLED",
+        "Dostosuj styl akordów, notację, autoprzewijanie i kopie",
+        (14, 165, 233),
+    ),
+    (
+        "08.png",
+        "tutorial_landscape.png",
+        "PORADNIK FORMATOWANIA",
+        "Twórz i formatuj własne piosenki",
+        "Podgląd na żywo we wszystkich 5 stylach wyświetlania",
+        (236, 72, 153),
+    ),
+]
+
+
+def _clear_pngs(directory: Path) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    for old_png in directory.glob("*.png"):
+        old_png.unlink()
+
+
+def generate_large_screen_assets(shots_en: Path, shots_pl: Path) -> None:
+    """Generate 7-inch tablet, 10-inch tablet/desktop, and Android TV screenshots + TV banner."""
+    # Clear old EN docs screenshot sets first
+    for doc_dir in (DOCS_TABLET_7, DOCS_TABLET_10, DOCS_ANDROID_TV):
+        _clear_pngs(doc_dir)
+
+    for fl_dir, shots_dir, slides, write_docs in (
+        (FASTLANE_EN, shots_en, SLIDES_LANDSCAPE_EN, True),
+        (FASTLANE_PL, shots_pl, SLIDES_LANDSCAPE_PL, False),
+    ):
+        seven_dst = fl_dir / "sevenInchScreenshots"
+        ten_dst = fl_dir / "tenInchScreenshots"
+        tv_dst = fl_dir / "tvScreenshots"
+        for d in (seven_dst, ten_dst, tv_dst):
+            _clear_pngs(d)
+
+        for out_name, src_name, kicker, headline, subtitle, accent in slides:
+            src_path = shots_dir / src_name
+            if not src_path.is_file():
+                raise FileNotFoundError(f"Missing landscape capture: {src_path}")
+
+            seven_out = (DOCS_TABLET_7 / out_name) if write_docs else (seven_dst / out_name)
+            render_landscape_promo_screenshot(
+                src_path,
+                kicker,
+                headline,
+                subtitle,
+                accent,
+                seven_out,
+                width=1920,
+                height=1080,
+            )
+            if write_docs:
+                shutil.copy2(seven_out, seven_dst / out_name)
+
+            ten_out = (DOCS_TABLET_10 / out_name) if write_docs else (ten_dst / out_name)
+            render_landscape_promo_screenshot(
+                src_path,
+                kicker,
+                headline,
+                subtitle,
+                accent,
+                ten_out,
+                width=2560,
+                height=1440,
+            )
+            if write_docs:
+                shutil.copy2(ten_out, ten_dst / out_name)
+
+            tv_out = (DOCS_ANDROID_TV / out_name) if write_docs else (tv_dst / out_name)
+            render_tv_screenshot(src_path, tv_out, width=1920, height=1080)
+            if write_docs:
+                shutil.copy2(tv_out, tv_dst / out_name)
+
+        tv_banner_src = GFX_DIR / "feature-1280x720.png"
+        if tv_banner_src.is_file():
+            shutil.copy2(tv_banner_src, fl_dir / "tvBanner.png")
+            print(f"Synced {(fl_dir / 'tvBanner.png').relative_to(ROOT)} (1280x720)")
+
+        print(f"Synced 7-inch, 10-inch/desktop, and TV screenshots to {fl_dir.relative_to(ROOT)}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Generate Songbook banners and Google Play Store promo screenshots."
@@ -590,10 +907,19 @@ def main() -> int:
         action="store_true",
         help="Only regenerate Play Store promo screenshots (skip banners/feature graphics)",
     )
+    parser.add_argument(
+        "--large-screens-only",
+        action="store_true",
+        help="Only regenerate tablet (7-inch, 10-inch/desktop) and Android TV assets",
+    )
     args = parser.parse_args()
 
     shots_en = args.shots_en.resolve()
     shots_pl = args.shots_pl.resolve()
+
+    if args.large_screens_only:
+        generate_large_screen_assets(shots_en, shots_pl)
+        return 0
 
     # 1. Banners & Play Store feature graphics
     if not args.store_screenshots_only:
@@ -635,6 +961,8 @@ def main() -> int:
         if not args.store_screenshots_only:
             shutil.copy2(GFX_DIR / "feature-1024x500.png", fl_dir / "featureGraphic.png")
         print(f"Synced 8 promo screenshots to {fl_dir.relative_to(ROOT)}")
+
+    generate_large_screen_assets(shots_en, shots_pl)
 
     return 0
 

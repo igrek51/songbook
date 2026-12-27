@@ -35,6 +35,7 @@ DEFAULT_OUT_DIR = ROOT / "flutter" / "build" / "screenshots"
 VIEWPORTS = {
     "mobile": (390, 844),
     "desktop": (1280, 800),
+    "landscape": (1280, 720),
 }
 
 DEFAULT_ROUTES = [
@@ -391,7 +392,7 @@ def main() -> int:
     parser.add_argument(
         "--viewports",
         default="mobile,desktop",
-        help="Comma-separated viewports to capture (mobile,desktop)",
+        help="Comma-separated viewports to capture (mobile,desktop,landscape)",
     )
     parser.add_argument(
         "--light",
