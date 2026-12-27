@@ -1578,6 +1578,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
     }
 
     if (resolvedItem == null) {
+      if (!widget.isCastLive && library.isLoading) {
+        return Scaffold(
+          drawer: const SongbookDrawer(),
+          drawerEnableOpenDragGesture: false,
+          appBar: AppBar(title: Text(s.t('Song', 'Piosenka'))),
+          body: const Center(child: CircularProgressIndicator()),
+        );
+      }
       return Scaffold(
         drawer: const SongbookDrawer(),
         drawerEnableOpenDragGesture: false,

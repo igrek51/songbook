@@ -43,7 +43,18 @@ abstract final class AppRoutes {
   static const String editorTutorial = '/editor-tutorial';
 }
 
+/// Returns the URI reflected by the browser URL bar for [router]'s top-most
+/// route (including imperative `push` routes when URL reflection is enabled).
+Uri currentRouterUri(GoRouter router) {
+  final config = router.routerDelegate.currentConfiguration;
+  return router.routeInformationParser
+          .restoreRouteInformation(config)
+          ?.uri ??
+      config.uri;
+}
+
 GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
+  GoRouter.optionURLReflectsImperativeAPIs = true;
   return GoRouter(
     initialLocation: initialLocation,
     errorBuilder: (context, state) {
@@ -228,6 +239,7 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.top}) {
         path: AppRoutes.settings,
         builder: (context, state) => SettingsScreen(
           initialCategory: state.uri.queryParameters['category'],
+          initialHighlightKey: state.uri.queryParameters['highlight'],
         ),
       ),
       GoRoute(

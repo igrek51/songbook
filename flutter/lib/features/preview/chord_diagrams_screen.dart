@@ -583,8 +583,21 @@ class _ChordDiagramsScreenState extends ConsumerState<ChordDiagramsScreen>
   }
 
   void _handleTabChange() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    if (!_tabController.indexIsChanging) {
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        final currentUri = currentRouterUri(router);
+        if (currentUri.path == AppRoutes.chordDiagrams) {
+          final target = _tabController.index == 1
+              ? '${AppRoutes.chordDiagrams}?tab=detector'
+              : AppRoutes.chordDiagrams;
+          if (currentUri.toString() != target) {
+            router.replace<void>(target);
+          }
+        }
+      }
     }
   }
 

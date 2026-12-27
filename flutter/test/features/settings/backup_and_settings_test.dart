@@ -1064,6 +1064,96 @@ void main() {
         expect(find.text('Connected to Google Drive.'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Settings category navigation updates router URI on mobile and wide layouts and restores direct deep links',
+      (tester) async {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        final kv = InMemorySecureKvStore();
+
+        // 1. Mobile layout: tapping About pushes /settings?category=about.
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final mobileRouter = createAppRouter(initialLocation: AppRoutes.settings);
+        addTearDown(mobileRouter.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(kv),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              appRouterProvider.overrideWithValue(mobileRouter),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('About'));
+        await tester.pumpAndSettle();
+        expect(
+          currentRouterUri(mobileRouter).toString(),
+          '/settings?category=about',
+        );
+        expect(
+          find.byKey(const ValueKey<String>('settings_about_version_tile')),
+          findsOneWidget,
+        );
+
+        // 2. Direct load / refresh on /settings?category=about renders About with Back to /settings.
+        final refreshRouter = createAppRouter(
+          initialLocation: '/settings?category=about',
+        );
+        addTearDown(refreshRouter.dispose);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(kv),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              appRouterProvider.overrideWithValue(refreshRouter),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('settings_about_version_tile')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byIcon(Icons.arrow_back));
+        await tester.pumpAndSettle();
+        expect(
+          currentRouterUri(refreshRouter).toString(),
+          '/settings',
+        );
+
+        // 3. Wide layout: selecting About replaces URI to /settings?category=about.
+        tester.view.physicalSize = const Size(1100, 800);
+        await tester.tap(find.text('About'));
+        await tester.pumpAndSettle();
+        expect(
+          currentRouterUri(refreshRouter).toString(),
+          '/settings?category=about',
+        );
+      },
+    );
   });
 }
 

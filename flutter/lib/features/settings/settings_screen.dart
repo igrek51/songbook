@@ -447,9 +447,14 @@ final webInstallTargetProvider = Provider<WebInstallTarget>(
 
 /// Searchable 6-category hierarchical Settings home screen.
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key, this.initialCategory});
+  const SettingsScreen({
+    super.key,
+    this.initialCategory,
+    this.initialHighlightKey,
+  });
 
   final String? initialCategory;
+  final String? initialHighlightKey;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -462,16 +467,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   String? _highlightKey;
   int _highlightNonce = 0;
 
+  _SettingsCategory? _parseCategory(String? raw) {
+    final requested = raw?.trim();
+    if (requested == null || requested.isEmpty) return null;
+    for (final cat in _SettingsCategory.values) {
+      if (cat.name == requested) return cat;
+    }
+    return null;
+  }
+
   @override
   void initState() {
     super.initState();
-    final requested = widget.initialCategory?.trim();
-    if (requested != null && requested.isNotEmpty) {
-      for (final cat in _SettingsCategory.values) {
-        if (cat.name == requested) {
-          _selectedCategory = cat;
-          break;
-        }
+    final parsed = _parseCategory(widget.initialCategory);
+    if (parsed != null) {
+      _selectedCategory = parsed;
+    }
+    _highlightKey = widget.initialHighlightKey;
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialCategory != oldWidget.initialCategory) {
+      final parsed = _parseCategory(widget.initialCategory);
+      if (parsed != null) {
+        _selectedCategory = parsed;
+      }
+    }
+    if (widget.initialHighlightKey != oldWidget.initialHighlightKey) {
+      _highlightKey = widget.initialHighlightKey;
+      if (_highlightKey != null) {
+        _highlightNonce++;
       }
     }
   }
@@ -482,11 +509,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
+  String _categoryUrl(_SettingsCategory category, {String? highlightKey}) {
+    return Uri(
+      path: AppRoutes.settings,
+      queryParameters: <String, String>{
+        'category': category.name,
+        if (highlightKey != null && highlightKey.isNotEmpty)
+          'highlight': highlightKey,
+      },
+    ).toString();
+  }
+
   void _openCategory(
     _SettingsCategory category, {
     required bool isWide,
     String? highlightKey,
   }) {
+    final router = GoRouter.maybeOf(context);
+    final targetUrl = _categoryUrl(category, highlightKey: highlightKey);
     if (isWide) {
       setState(() {
         _selectedCategory = category;
@@ -495,6 +535,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _highlightNonce++;
         }
       });
+      if (router != null) {
+        final currentUri = currentRouterUri(router);
+        if (currentUri.path == AppRoutes.settings &&
+            currentUri.toString() != targetUrl) {
+          router.replace<void>(targetUrl);
+        }
+      }
+      return;
+    }
+    if (router != null) {
+      unawaited(router.push<void>(targetUrl));
       return;
     }
     unawaited(
@@ -744,7 +795,16 @@ class _SettingsCategoryPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(s.categoryTitle(category.name))),
+      appBar: AppBar(
+        leading: (GoRouter.maybeOf(context)?.canPop() ??
+                Navigator.of(context).canPop())
+            ? null
+            : IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => context.go(AppRoutes.settings),
+              ),
+        title: Text(s.categoryTitle(category.name))),
       body: switch (category) {
         _SettingsCategory.display => _DisplaySettingsBody(
           highlightKey: highlightKey,
