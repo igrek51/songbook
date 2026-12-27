@@ -473,6 +473,14 @@ void main() {
       expect(fromScratch, contains('("never [G]gonna", NEVER "never[G] gonna")'));
       expect(fromScratch, isNot(contains('bez [G]gumy')));
       expect(fromScratch, contains('[Verse]'));
+      expect(
+        fromScratch,
+        contains('https://igrek51.github.io/songbook/chord-format/'),
+      );
+      expect(
+        fromScratch,
+        contains('https://igrek51.github.io/songbook/chord-notations/'),
+      );
       expect(fromScratch, isNot(contains('Current lyrics / draft')));
 
       // 2. Non-empty lyrics -> includes current draft and instructs to fix/complete lyrics & chords.
@@ -487,6 +495,14 @@ void main() {
       expect(withDraft, isNot(contains('Ultimate Guitar')));
       expect(withDraft, isNot(contains('spiewnik.wywrota.pl')));
       expect(withDraft, contains('Current lyrics / draft to fix and format:'));
+      expect(
+        withDraft,
+        contains('https://igrek51.github.io/songbook/chord-format/'),
+      );
+      expect(
+        withDraft,
+        contains('https://igrek51.github.io/songbook/chord-notations/'),
+      );
       expect(withDraft, contains('Every breath you take'));
       expect(withDraft, contains('fix typos or missing verses'));
     });

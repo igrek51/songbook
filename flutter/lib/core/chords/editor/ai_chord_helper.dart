@@ -47,6 +47,14 @@ abstract final class AiChordHelper {
       )
       ..writeln('Notation: $notationDesc')
       ..writeln()
+      ..writeln('Reference docs (consult if you can browse links):')
+      ..writeln(
+        '- Chord Format Guide: https://igrek51.github.io/songbook/chord-format/',
+      )
+      ..writeln(
+        '- Chord Notations: https://igrek51.github.io/songbook/chord-notations/',
+      )
+      ..writeln()
       ..writeln('Step 1 - Find, verify, or fix lyrics and chords:')
       ..writeln(
         hasDraft
