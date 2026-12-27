@@ -7,8 +7,29 @@ import 'client_info_stub.dart'
 /// Current Songbook application version.
 const String kAppVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '2.0.3',
+  defaultValue: '2.0.4',
 );
+
+/// Device-local KV key storing the last app version the user has opened.
+const String kLastSeenAppVersionKvKey = 'last_seen_app_version';
+
+/// Public URL for the Songbook release changelog.
+const String kSongbookChangelogUrl =
+    'https://igrek51.github.io/songbook/CHANGELOG/';
+
+/// Returns true when [currentVersion] differs from a previously recorded
+/// [lastSeenVersion]. Returns false on initial install (null/empty) so the
+/// current version is saved silently and future upgrades trigger the prompt.
+bool shouldShowChangelogPrompt({
+  required String? lastSeenVersion,
+  required String currentVersion,
+}) {
+  final current = currentVersion.trim();
+  if (current.isEmpty) return false;
+  final last = lastSeenVersion?.trim();
+  if (last == null || last.isEmpty) return false;
+  return last != current;
+}
 
 /// Git revision (`git describe --tags --always --dirty`) injected at build time.
 const String kAppGitDescribe = String.fromEnvironment('APP_GIT_DESCRIBE');

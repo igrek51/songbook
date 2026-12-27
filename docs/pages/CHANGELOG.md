@@ -5,6 +5,26 @@ All **user-facing**, notable changes will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.4] - 2026-12-27
+### Added
+- **Update changelog snackbar**: Opening a newer version of Songbook for the first time shows a dismissible snackbar with a **Changelog** button (`Zmiany` in Polish). The last seen version is tracked per device.
+- **Build revision & timestamp in Settings > About**: Shows the `git describe` revision and UTC build time below the version number (and copies the full version string on tap).
+- **Backend API v2 in repository**: Added the self-hostable FastAPI + Django + SQLite server under `api/` with Docker Compose setup and `api/docs/API_V2.md`.
+
+### Changed
+- **Chord Detector UX**: Starts with all open strings on fretted instruments, keeps tap instructions visibly highlighted at all times, and simplifies the unmatched state header to `No matching chord`.
+- **Polish terminology**: Updated `"Własne"` to `"Moje Piosenki"`, `"Diagramy chwytów"` to `"Diagramy akordów"`, `"Asystent AI"` to `"Kompozytor AI"`, `"Wykrywacz"` to `"Rozpoznaj"`, and unified `"chwyty"` to `"akordy"` across the Polish UI.
+- **SongCast panel behavior**: Song Preview no longer automatically reopens the SongCast panel when opening a song.
+
+### Removed
+- Removed legacy Android Kotlin v1 code and Gradle build files from the repository.
+
+### Fixed
+- **iOS standalone PWA & landscape notch layout**: Fixed full-viewport sizing, removed duplicate bottom safe-area padding and the extra gap above the first song row, added a solid `#1564C0` top-edge status-bar anchor to counter iOS 26's blurred top gradient, and added horizontal safe-area insets for Song Preview's lyrics/spectator canvas, version switcher, and strumming bar in landscape.
+- **Web PWA reload loop in Chrome**: Replaced Flutter 3.50's self-unregistering `flutter_service_worker.js` stub handling so `sw.js` no longer triggers repeated page reloads.
+- **SongCast quiet reconnect**: Reconnects silently after backgrounding or locking the phone/browser instead of immediately surfacing network errors.
+- **Capo visibility during live SongCast**: Capo controls now stay visible and editable in the Transpose panel during live SongCast sessions.
+
 ## [2.0.3] - 2026-12-23
 ### Added
 - **Autoscroll countdown badge & upward overscroll**: Overscrolling up past the top edge while autoscroll is active starts or extends the initial wait timer (capped at the initial max duration) with the eye-focus indicator moving between top and middle. The Autoscroll toolbar icon shows the remaining seconds during the initial countdown.

@@ -3652,9 +3652,7 @@ class _AboutHelpSettingsBody extends ConsumerWidget {
           onTap: () => unawaited(
             ref
                 .read(platformBridgeProvider)
-                .openExternalUrl(
-                  'https://igrek51.github.io/songbook/CHANGELOG/',
-                ),
+                .openExternalUrl(kSongbookChangelogUrl),
           ),
         ),
         ListTile(

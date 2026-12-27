@@ -265,5 +265,43 @@ void main() {
         '2.0.3 (2.0.3-12-g1e94e1a7 · 2026-12-27 00:32 UTC)',
       );
     });
+
+    test('shouldShowChangelogPrompt handles fresh, same, and upgraded versions', () {
+      expect(
+        shouldShowChangelogPrompt(
+          lastSeenVersion: null,
+          currentVersion: '2.0.3',
+        ),
+        isFalse,
+      );
+      expect(
+        shouldShowChangelogPrompt(
+          lastSeenVersion: '   ',
+          currentVersion: '2.0.3',
+        ),
+        isFalse,
+      );
+      expect(
+        shouldShowChangelogPrompt(
+          lastSeenVersion: '2.0.3',
+          currentVersion: '2.0.3',
+        ),
+        isFalse,
+      );
+      expect(
+        shouldShowChangelogPrompt(
+          lastSeenVersion: '2.0.2',
+          currentVersion: '2.0.3',
+        ),
+        isTrue,
+      );
+      expect(
+        shouldShowChangelogPrompt(
+          lastSeenVersion: '2.0.2',
+          currentVersion: '',
+        ),
+        isFalse,
+      );
+    });
   });
 }

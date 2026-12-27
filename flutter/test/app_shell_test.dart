@@ -13,6 +13,7 @@ import 'package:songbook/core/storage/catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/platform/client_info.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
 class _NoopSeedLoader extends CatalogSeedLoader {
@@ -823,6 +824,61 @@ void main() {
       final navBarRect = tester.getRect(find.byType(NavigationBar));
       expect(navBarRect.bottom, closeTo(852.0, 0.5));
       expect(find.byType(NavigationBar), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'shows changelog snackbar once when opening a newer version and persists last seen version',
+    (tester) async {
+      final kv = InMemorySecureKvStore();
+      await kv.write(kLastSeenAppVersionKvKey, '2.0.2');
+
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final router1 = createAppRouter(initialLocation: AppRoutes.top);
+      addTearDown(router1.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(kv),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            appRouterProvider.overrideWithValue(router1),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Updated to Songbook $kAppVersion'), findsOneWidget);
+      expect(find.text('Changelog'), findsOneWidget);
+      expect(await kv.read(kLastSeenAppVersionKvKey), kAppVersion);
+
+      // Next launch with same saved version does not show snackbar again.
+      final router2 = createAppRouter(initialLocation: AppRoutes.top);
+      addTearDown(router2.dispose);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            secureKvStoreProvider.overrideWithValue(kv),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            appRouterProvider.overrideWithValue(router2),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Updated to Songbook $kAppVersion'), findsNothing);
     },
   );
 }

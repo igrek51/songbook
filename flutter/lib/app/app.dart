@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/logging/app_log_buffer.dart';
+import '../core/storage/storage_providers.dart';
 import '../features/cast/cast_controller.dart';
 import '../features/catalog/library_controller.dart';
 import '../features/settings/backup_service.dart';
 import '../l10n/app_strings.dart';
+import '../platform/client_info.dart';
 import '../platform/drive_oauth_helper.dart';
 import '../platform/platform_bridge.dart';
 import '../platform/window_setup.dart';
@@ -34,6 +36,7 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
       GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<PlatformEvent>? _platformSub;
   bool _deepLinksInitialized = false;
+  bool _versionPromptChecked = false;
 
   @override
   void initState() {
@@ -99,6 +102,64 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
     final initial = await bridge.getInitialDeepLink();
     if (!mounted) return;
     _navigateToDeepLink(initial);
+  }
+
+  void _ensureVersionChangelogCheck() {
+    if (_versionPromptChecked) return;
+    _versionPromptChecked = true;
+    unawaited(_checkVersionChangelogPrompt());
+  }
+
+  Future<void> _checkVersionChangelogPrompt() async {
+    try {
+      final libraryNotifier = ref.read(libraryControllerProvider.notifier);
+      await libraryNotifier.initialized;
+      if (!mounted) return;
+      final kv = ref.read(secureKvStoreProvider);
+      final lastSeen = await kv.read(kLastSeenAppVersionKvKey);
+      if (!mounted) return;
+      final shouldShow = shouldShowChangelogPrompt(
+        lastSeenVersion: lastSeen,
+        currentVersion: kAppVersion,
+      );
+      if (lastSeen?.trim() != kAppVersion) {
+        await kv.write(kLastSeenAppVersionKvKey, kAppVersion);
+      }
+      if (!shouldShow || !mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final messenger = _scaffoldMessengerKey.currentState;
+        if (messenger == null) return;
+        final s = _currentStrings();
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 7),
+              persist: false,
+              content: Text(
+                s.t(
+                  'Updated to Songbook $kAppVersion',
+                  'Zaktualizowano do Songbook $kAppVersion',
+                ),
+              ),
+              action: SnackBarAction(
+                label: s.t('Changelog', 'Zmiany'),
+                onPressed: () => unawaited(
+                  ref
+                      .read(platformBridgeProvider)
+                      .openExternalUrl(kSongbookChangelogUrl),
+                ),
+              ),
+            ),
+          );
+      });
+    } catch (e) {
+      AppLogBuffer.instance.log(
+        'Changelog version check failed: $e',
+        level: 'WARN',
+      );
+    }
   }
 
   AppStrings _currentStrings() {
@@ -318,6 +379,7 @@ class _SongbookAppState extends ConsumerState<SongbookApp>
   @override
   Widget build(BuildContext context) {
     _ensureDeepLinkListener();
+    _ensureVersionChangelogCheck();
     ref.listen<CastRoomEvent?>(
       castControllerProvider.select((s) => s.latestEvent),
       (prev, next) {
