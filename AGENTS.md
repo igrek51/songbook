@@ -53,23 +53,23 @@ Keep everything in one Flutter app with feature folders and platform differences
 Always prefer fast local verification (unit/widget/golden tests + Web/Linux) before touching an Android device:
 
 ```bash
-make fl-analyze          # Static analysis (dart analyze --fatal-infos)
-make fl-test             # Run all Flutter unit, widget, and golden tests
-make fl-test-golden      # Update golden PNG snapshots in flutter/test/golden/goldens/
-make fl-fdroid-check     # Verify 100% FOSS / F-Droid compliance & Fastlane metadata
-make fl-seed-catalog     # Refresh bundled offline catalog seed (assets/seed/catalog.json.gz)
-make fl-web-build        # Release web build with --base-href=/app/
-make fl-web-serve        # Serve built web app locally at http://127.0.0.1:8080/app/
-make fl-web-screenshots  # Capture headless Chrome mobile & desktop PNGs into flutter/build/screenshots/
-make fl-web-sync-api     # Build release Web PWA and sync into api/static/app/ (gitignored)
-make fl-web-deploy       # Build PWA, sync to api/static/app/, and deploy via api/deploy/deploy_pwa.sh
-make fl-api-deploy       # Build and deploy API server via api/deploy/deploy.sh (uses DEPLOY_CONFIG_FILE or api/deploy/deploy.env)
-make fl-linux-run        # Launch Linux desktop dev window (450x800; Ctrl+Shift+W toggles desktop width)
-make fl-apk-debug        # Build debug Android APK (igrek.songbook)
-make fl-apk-release      # Build release Android APK (igrek.songbook, signed if keystore present)
-make fl-apk-install      # Install built release APK on connected Android device (no auto-launch)
-make fl-android-deploy   # Build release APK and install on connected Android device (no auto-launch)
-make fl-android-run      # Build release APK, install, and launch on connected Android device
+make analyze          # Static analysis (dart analyze --fatal-infos)
+make test             # Run all Flutter unit, widget, and golden tests
+make test-golden      # Update golden PNG snapshots in flutter/test/golden/goldens/
+make fdroid-check     # Verify 100% FOSS / F-Droid compliance & Fastlane metadata
+make seed-catalog     # Refresh bundled offline catalog seed (assets/seed/catalog.json.gz)
+make web-build        # Release web build with --base-href=/app/
+make web-serve        # Serve built web app locally at http://127.0.0.1:8080/app/
+make web-screenshots  # Capture headless Chrome mobile & desktop PNGs into flutter/build/screenshots/
+make web-sync-api     # Build release Web PWA and sync into api/static/app/ (gitignored)
+make web-deploy       # Build PWA, sync to api/static/app/, and deploy via api/deploy/deploy_pwa.sh
+make api-deploy       # Build and deploy API server via api/deploy/deploy.sh (uses DEPLOY_CONFIG_FILE or api/deploy/deploy.env)
+make linux-run        # Launch Linux desktop dev window (450x800; Ctrl+Shift+W toggles desktop width)
+make apk-debug        # Build debug Android APK (igrek.songbook)
+make apk-release      # Build release Android APK (igrek.songbook, signed if keystore present)
+make apk-install      # Install built release APK on connected Android device (no auto-launch)
+make android-deploy   # Build release APK and install on connected Android device (no auto-launch)
+make android-run      # Build release APK, install, and launch on connected Android device
 ```
 
 ---

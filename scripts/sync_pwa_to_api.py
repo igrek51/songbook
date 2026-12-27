@@ -28,7 +28,7 @@ def main() -> int:
 
     if not (src / "index.html").is_file():
         print(
-            f"error: {src}/index.html not found. Run 'make fl-web-build' first.",
+            f"error: {src}/index.html not found. Run 'make web-build' first.",
             file=sys.stderr,
         )
         return 1

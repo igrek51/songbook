@@ -1,8 +1,8 @@
 .PHONY: mkdocs-local mkdocs-push \
-	fl-get fl-codegen fl-analyze fl-test fl-test-golden fl-web-run fl-web-build fl-web-serve \
-	fl-web-screenshots fl-web-sync-api fl-web-deploy fl-api-deploy fl-fdroid-check fl-seed-catalog \
-	fl-linux-run fl-linux-build fl-apk-debug fl-apk-release fl-apk-foss-release fl-aab-release fl-apk-install \
-	fl-android-deploy fl-android-run fl-android-run-debug fl-clean
+	fl-get codegen analyze test test-golden web-run web-build web-serve \
+	web-screenshots web-sync-api web-deploy api-deploy fdroid-check seed-catalog \
+	linux-run linux-build apk-debug apk-release apk-foss-release aab-release apk-install \
+	android-deploy android-run android-run-debug clean
 
 FLUTTER_DIR := flutter
 FLUTTER := flutter
@@ -18,7 +18,9 @@ ADB := $(ANDROID_HOME)/platform-tools/adb
 
 APP_GIT_DESCRIBE := $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
 APP_BUILD_TIME := $(shell date -u "+%Y-%m-%d %H:%M UTC")
-FL_DART_DEFINES := --dart-define=APP_GIT_DESCRIBE="$(APP_GIT_DESCRIBE)" --dart-define=APP_BUILD_TIME="$(APP_BUILD_TIME)"
+DART_DEFINES := --dart-define=APP_GIT_DESCRIBE="$(APP_GIT_DESCRIBE)" --dart-define=APP_BUILD_TIME="$(APP_BUILD_TIME)"
+
+# --- Docs ---
 
 mkdocs-local:
 	mkdocs serve
@@ -26,30 +28,41 @@ mkdocs-local:
 mkdocs-push:
 	mkdocs gh-deploy --force --clean --remote-branch gh-pages --remote-name origin --no-history --verbose
 
-# --- Songbook v2 (Flutter) ---
+# --- General ---
 
 fl-get:
 	cd $(FLUTTER_DIR) && $(FLUTTER) pub get
 
-fl-codegen:
+codegen:
 	cd $(FLUTTER_DIR) && dart run build_runner build
 
-fl-analyze:
+analyze:
 	cd $(FLUTTER_DIR) && dart analyze --fatal-infos
 
-fl-test:
+test:
 	cd $(FLUTTER_DIR) && $(FLUTTER) test
 
-fl-test-golden:
+test-golden:
 	cd $(FLUTTER_DIR) && $(FLUTTER) test --update-goldens test/golden/
 
-fl-web-run:
-	cd $(FLUTTER_DIR) && $(FLUTTER) run -d chrome $(FL_DART_DEFINES)
+fdroid-check:
+	python3 scripts/fdroid_check.py
 
-fl-web-build:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build web --release --base-href=/app/ --no-web-resources-cdn --no-wasm-dry-run $(FL_DART_DEFINES)
+seed-catalog:
+	python3 scripts/generate_seed.py
 
-fl-web-serve: fl-web-build
+clean:
+	cd $(FLUTTER_DIR) && $(FLUTTER) clean
+
+# --- Web ---
+
+web-run:
+	cd $(FLUTTER_DIR) && $(FLUTTER) run -d chrome $(DART_DEFINES)
+
+web-build:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build web --release --base-href=/app/ --no-web-resources-cdn --no-wasm-dry-run $(DART_DEFINES)
+
+web-serve: web-build
 	python3 -c "import http.server, socketserver, pathlib, functools; \
 	root = pathlib.Path('$(FLUTTER_DIR)/build/web').resolve(); \
 	class H(http.server.SimpleHTTPRequestHandler): \
@@ -60,55 +73,52 @@ fl-web-serve: fl-web-build
 	print('Serving http://127.0.0.1:8080/app/'); \
 	socketserver.TCPServer(('0.0.0.0', 8080), functools.partial(H, directory=str(root))).serve_forever()"
 
-fl-web-screenshots: fl-web-build
+web-screenshots: web-build
 	python3 scripts/web_screenshots.py
 
 DEPLOY_CONFIG_FILE ?= $(abspath $(firstword $(wildcard api/deploy/deploy.env)))
 export DEPLOY_CONFIG_FILE
 
-fl-web-sync-api: fl-web-build
+web-sync-api: web-build
 	python3 scripts/sync_pwa_to_api.py
 
-fl-web-deploy: fl-web-sync-api
+web-deploy: web-sync-api
 	./api/deploy/deploy_pwa.sh
 
-fl-api-deploy:
+# --- API ---
+
+api-deploy:
 	./api/deploy/deploy.sh
 
-fl-fdroid-check:
-	python3 scripts/fdroid_check.py
+# --- Linux ---
 
-fl-seed-catalog:
-	python3 scripts/generate_seed.py
+linux-run:
+	cd $(FLUTTER_DIR) && $(FLUTTER) run -d linux $(DART_DEFINES)
 
-fl-linux-run:
-	cd $(FLUTTER_DIR) && $(FLUTTER) run -d linux $(FL_DART_DEFINES)
+linux-build:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build linux --release $(DART_DEFINES)
 
-fl-linux-build:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build linux --release $(FL_DART_DEFINES)
+# --- Android ---
 
-fl-apk-debug:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --debug --flavor play $(FL_DART_DEFINES)
+apk-debug:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --debug --flavor play $(DART_DEFINES)
 
-fl-apk-release:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor play $(FL_DART_DEFINES)
+apk-release:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor play $(DART_DEFINES)
 
-fl-apk-foss-release:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor foss $(FL_DART_DEFINES)
+apk-foss-release:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor foss $(DART_DEFINES)
 
-fl-aab-release:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build appbundle --release --flavor play $(FL_DART_DEFINES)
+aab-release:
+	cd $(FLUTTER_DIR) && $(FLUTTER) build appbundle --release --flavor play $(DART_DEFINES)
 
-fl-apk-install:
+apk-install:
 	$(ADB) install -r $(FLUTTER_DIR)/build/app/outputs/flutter-apk/app-play-release.apk
 
-fl-android-deploy: fl-apk-release fl-apk-install
+android-deploy: apk-release apk-install
 
-fl-android-run:
-	cd $(FLUTTER_DIR) && $(FLUTTER) run --flavor play --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --release $(FL_DART_DEFINES)
+android-run:
+	cd $(FLUTTER_DIR) && $(FLUTTER) run --flavor play --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --release $(DART_DEFINES)
 
-fl-android-run-debug:
-	cd $(FLUTTER_DIR) && $(FLUTTER) run --flavor play --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --debug $(FL_DART_DEFINES)
-
-fl-clean:
-	cd $(FLUTTER_DIR) && $(FLUTTER) clean
+android-run-debug:
+	cd $(FLUTTER_DIR) && $(FLUTTER) run --flavor play --device-id "$${DEVICE:-$$($(ADB) devices | awk 'NR>1 && $$2=="device" {print $$1; exit}')}" --debug $(DART_DEFINES)

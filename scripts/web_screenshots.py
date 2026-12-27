@@ -423,7 +423,7 @@ def main() -> int:
 
     if not (WEB_BUILD_DIR / "index.html").is_file():
         print(
-            f"Web build not found at {WEB_BUILD_DIR}. Run 'make fl-web-build' first.",
+            f"Web build not found at {WEB_BUILD_DIR}. Run 'make web-build' first.",
             file=sys.stderr,
         )
         return 1

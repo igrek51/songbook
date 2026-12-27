@@ -17,7 +17,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 LOCAL_APP_DIR="static/app"
 
 if [ ! -f "$LOCAL_APP_DIR/index.html" ]; then
-    echo "error: missing $LOCAL_APP_DIR/index.html (run make fl-web-sync-api first)" >&2
+    echo "error: missing $LOCAL_APP_DIR/index.html (run make web-sync-api first)" >&2
     exit 1
 fi
 

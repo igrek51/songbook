@@ -21,7 +21,7 @@ Architecture, stack, and confirmed design decisions live in [AGENTS.md](../../AG
 
 ## 3. API v2 Client & Offline-First Catalog Sync
 - [x] **3.1 API v2 `Dio` client:** Base URL `https://songbook.igrek.dev/api/v2`, `X-Songbook-Device-Id` / `X-Auth-Token` interceptors, and structured error handling (`410 resync_required`, `429 rate_limited`).
-- [x] **3.2 Bundled offline catalog seed:** `scripts/generate_seed.py` (`make fl-seed-catalog`) generating `flutter/assets/seed/catalog.json.gz` for instant offline first launch.
+- [x] **3.2 Bundled offline catalog seed:** `scripts/generate_seed.py` (`make seed-catalog`) generating `flutter/assets/seed/catalog.json.gz` for instant offline first launch.
 - [x] **3.3 Incremental revision-cursor sync:** Manifest check, paginated snapshot/changes (`/api/v2/catalog/changes`), `410` full-resync recovery, silent startup sync, and automatic legacy public ID -> UUID remapping.
 
 ## 4. Pure-Dart Chord Engine & Guitar Tabs
@@ -69,7 +69,7 @@ Architecture, stack, and confirmed design decisions live in [AGENTS.md](../../AG
 
 ## 10. Platform Hooks, Web PWA, Android TV & Live Server Setup
 - [x] **10.1 Android native Kotlin hooks & Web/TV polish:** Zero-plugin `MainActivity.kt` (Wake lock, Volume keys, Headset `MediaSession`, App Links, SAF folder, text & binary file open/save, `ACTION_SEND`, `ACTION_VIEW`, `AudioTrack` strumming), Web Wake Lock & Blob I/O, Android TV `LEANBACK_LAUNCHER` + banner, Desktop/Web/TV keyboard shortcuts + `?` cheatsheet, adaptive/monochrome launcher icon.
-- [x] **10.2 F-Droid prep & PWA backend mount:** Fastlane `en-US` + `pl-PL` metadata + 6 screenshots + `make fl-fdroid-check`; `songbook-api` `/app/` static PWA mount (`make fl-web-sync-api`) and `/.well-known/assetlinks.json` (preserving legacy `/ui/`).
+- [x] **10.2 F-Droid prep & PWA backend mount:** Fastlane `en-US` + `pl-PL` metadata + 6 screenshots + `make fdroid-check`; `songbook-api` `/app/` static PWA mount (`make web-sync-api`) and `/.well-known/assetlinks.json` (preserving legacy `/ui/`).
 - [x] **10.3 Google Cloud OAuth 2.0 Client & live server activation:** Created `songbook-v2` Web OAuth Client (`drive.file` scope, published to Production, redirect URIs `https://songbook.igrek.dev/app/`, `http://127.0.0.1:8080/app/`, `http://127.0.0.1:8765/oauth/callback`), configured credentials in server env (outside git), deployed `songbook-api` + `/app/` to production, and verified live `/api/v2/drive/oauth/config` (`HTTP 200`, `enabled: true`).
 - [x] **10.4 Android package ID switch & release signing:** Moved legacy v1 app to `igrek.songbook.v1`, switched v2 to `igrek.songbook` (`versionCode 2000`), wired `.keystore.properties` release signing in `flutter/android/app/build.gradle.kts`, and deployed both side-by-side onto Android test device (in-place upgrade preserving v1 `/data/data/igrek.songbook/files/`).
 
@@ -77,11 +77,11 @@ Architecture, stack, and confirmed design decisions live in [AGENTS.md](../../AG
 
 ## 11. Final Verification, Store Release & Decommissioning
 - [x] **11.1 Deploy latest updates (bulk ZIP, multi-select, v1 icon, blue top bar, Polish i18n, Web OAuth redirect):**
-  - Published updated Web PWA bundle to `https://songbook.igrek.dev/app/` (`make fl-web-deploy`).
+  - Published updated Web PWA bundle to `https://songbook.igrek.dev/app/` (`make web-deploy`).
   - Built and installed updated release-signed `igrek.songbook` APK onto Android test device.
 - [x] **11.2 Live end-to-end smoke testing (Android, Web PWA & Linux):**
   - Open upgraded `igrek.songbook` on Android test device and confirm automatic v1 -> v2 startup migration (verify songs, favourites, playlists, preferences, and `logs` via Secret command).
-  - Smoke-test Google Drive sign-in, debounced auto-sync, **Sync now**, folder move/rename resilience, and Live Drive `.txt` editing across `https://songbook.igrek.dev/app/`, Android, and Linux desktop (`make fl-linux-run`).
+  - Smoke-test Google Drive sign-in, debounced auto-sync, **Sync now**, folder move/rename resilience, and Live Drive `.txt` editing across `https://songbook.igrek.dev/app/`, Android, and Linux desktop (`make linux-run`).
   - Smoke-test multi-select bulk delete and ZIP export/import (local storage and Google Drive via Android SAF picker).
 - [x] **11.3 Production Admin token on production server:**
   - Create scoped production admin token (`manage.py create_admin_token`) and verify in-app Admin Panel login.

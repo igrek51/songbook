@@ -57,7 +57,7 @@ Free, open-source song lyrics and chords viewer for guitar, ukulele, mandolin, p
 
 - Web / iOS / Desktop: open [songbook.igrek.dev/app/](https://songbook.igrek.dev/app/) and install it from your browser
 - Android / Android TV: install from [Google Play](https://play.google.com/store/apps/details?id=igrek.songbook) or build the FOSS flavor from source
-- Linux: run from `flutter/` with `make fl-linux-run`
+- Linux: run from repo root with `make linux-run`
 - Self-hosted backend: run `api/` with Docker Compose (see [api/README.md](./api/README.md))
 
 ## Video Demo

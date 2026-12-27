@@ -5,7 +5,7 @@
 Run the automated compliance check anytime before tagging a release:
 
 ```bash
-make fl-fdroid-check
+make fdroid-check
 ```
 
 Verified guarantees:
