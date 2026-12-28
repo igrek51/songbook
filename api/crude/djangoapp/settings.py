@@ -2,13 +2,8 @@ import os
 from pathlib import Path
 import secrets
 import sys
-import warnings
 
 from django.core.exceptions import ImproperlyConfigured
-from django.utils.deprecation import RemovedInDjango50Warning
-
-
-warnings.filterwarnings(action='ignore', category=RemovedInDjango50Warning)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -105,7 +100,6 @@ TIME_ZONE = 'Europe/Warsaw'
 USE_TZ = True
 
 USE_I18N = True
-USE_L10N = False
 
 DATETIME_FORMAT = 'Y-m-d H:i:s'
 DATE_FORMAT = 'Y-m-d'
