@@ -1,6 +1,6 @@
 # Displaying Styles
 
-Songbook lets you choose how chords are rendered relative to lyrics -- without ever modifying the song file.
+Songbook lets you choose how chords are rendered relative to lyrics without modifying the song file.
 
 Because chords are marked inline right before the accented syllable (see [Chord Format Guide](./chord-format.md)), Songbook can cleanly re-render any song in five styles. Switch styles anytime from **Quick Settings** on Song Preview or **Settings > Display > Chords display style**.
 
@@ -8,59 +8,37 @@ Because chords are marked inline right before the accented syllable (see [Chord 
 
 ## Available Styles
 
-Given this source snippet:
-
-```text
-Oh can't you [C]see, you belong to [G]me
-How my poor heart [A]aches, with every step you [D]take
-```
+Each screenshot below renders the exact same song source with chords stored inline in `[square brackets]`:
 
 ### Chords above lyrics
 
 Chords appear on a dedicated line right above the syllables they accent:
 
-```text
-             C                  G
-Oh can't you see, you belong to me
-                  A                         D
-How my poor heart aches, with every step you take
-```
+[![Chords above lyrics style](./assets/screenshots/style-chords-above.png){ .sb-phone-shot }](./assets/screenshots/style-chords-above.png)
 
 ### Chords inline (default)
 
 Chords stay inline with the words, highlighted in bold accent color:
 
-```text
-Oh can't you C see, you belong to G me
-How my poor heart A aches, with every step you D take
-```
+[![Chords inline style](./assets/screenshots/style-inline.png){ .sb-phone-shot }](./assets/screenshots/style-inline.png)
 
 ### Chords aligned right
 
 Chords are grouped cleanly on the right side of each line. When a line is too wide for a narrow screen, Songbook wraps the lyrics together with their matching chords so chords never detach onto orphan lines:
 
-```text
-Oh can't you see, you belong to me                       C G
-How my poor heart aches, with every step you take        A D
-```
+[![Chords aligned right style](./assets/screenshots/style-aligned-right.png){ .sb-phone-shot }](./assets/screenshots/style-aligned-right.png)
 
 ### Lyrics only
 
 Hides all chords for singers or pure lyric reading:
 
-```text
-Oh can't you see, you belong to me
-How my poor heart aches, with every step you take
-```
+[![Lyrics only style](./assets/screenshots/style-lyrics-only.png){ .sb-phone-shot }](./assets/screenshots/style-lyrics-only.png)
 
 ### Chords only
 
 Shows only the chord progression line by line:
 
-```text
-C G
-A D
-```
+[![Chords only style](./assets/screenshots/style-chords-only.png){ .sb-phone-shot }](./assets/screenshots/style-chords-only.png)
 
 !!! tip "Keep chords inline in source files"
-    When creating or publishing songs, always write chords inline in `[brackets]` rather than placing them on separate lines above lyrics. That way every player can switch between **Chords above**, **Inline**, **Aligned right**, and **Lyrics only** seamlessly.
+    When creating or publishing songs, always write chords inline in `[brackets]` rather than placing them on separate lines above lyrics. That way every player can switch between **Chords above**, **Inline**, **Aligned right**, **Lyrics only**, and **Chords only** seamlessly.
