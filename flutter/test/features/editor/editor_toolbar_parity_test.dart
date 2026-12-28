@@ -163,12 +163,12 @@ void main() {
         findsNothing,
       );
 
-      // AI Helper is hidden for regular (non-admin) users.
+      // AI Helper is visible for regular (non-admin) users too.
       expect(
         find.byKey(const ValueKey<String>('editor_ai_helper_btn')),
-        findsNothing,
+        findsOneWidget,
       );
-      expect(find.text('AI Helper'), findsNothing);
+      expect(find.text('AI Helper'), findsOneWidget);
 
       const expectedKeys = <String>[
         'editor_undo_btn',
@@ -176,13 +176,14 @@ void main() {
         'editor_tools_btn',
         'editor_reformat_btn',
         'editor_detect_inline_btn',
+        'editor_ai_helper_btn',
         'editor_add_tab_btn',
         'editor_wrap_brackets_btn',
         'editor_open_bracket_btn',
         'editor_cursor_left_btn',
         'editor_cursor_right_btn',
-        'editor_select_line_btn',
         'editor_duplicate_btn',
+        'editor_select_line_btn',
         'editor_copy_btn',
         'editor_paste_btn',
         'editor_delete_btn',
@@ -380,7 +381,7 @@ void main() {
     expect(find.textContaining('Create'), findsWidgets);
   });
 
-  testWidgets('SongEditorScreen shows AI Helper button only when signed in as admin', (
+  testWidgets('SongEditorScreen places AI Helper button between Detect & Inline and + Tab', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1100, 840);

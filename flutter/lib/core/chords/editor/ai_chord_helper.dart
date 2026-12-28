@@ -1,9 +1,14 @@
 import '../../models/enums.dart';
 import 'chords_editor_transformer.dart';
 
-/// Pure-Dart unified AI Composer prompt builder and LLM response
+/// Pure-Dart AI Composer prompt builder and LLM response
 /// sanitizer/validator for the Songbook AI Chord Helper.
 abstract final class AiChordHelper {
+  static const String chordFormatDocsUrl =
+      'https://igrek51.github.io/songbook/chord-format/';
+  static const String chordNotationsDocsUrl =
+      'https://igrek51.github.io/songbook/chord-notations/';
+
   static String _describeNotation(ChordsNotation notation) {
     return switch (notation) {
       ChordsNotation.english =>
@@ -26,11 +31,13 @@ abstract final class AiChordHelper {
     required String title,
     String? artist,
     String? rawInput,
+    String? extraInstructions,
     ChordsNotation notation = ChordsNotation.english,
   }) {
     final cleanTitle = title.trim().isEmpty ? '(Untitled)' : title.trim();
     final cleanArtist = artist?.trim() ?? '';
     final cleanDraft = rawInput?.trim() ?? '';
+    final cleanExtra = extraInstructions?.trim() ?? '';
     final hasDraft = cleanDraft.isNotEmpty;
     final notationDesc = _describeNotation(notation);
 
@@ -48,12 +55,8 @@ abstract final class AiChordHelper {
       ..writeln('Notation: $notationDesc')
       ..writeln()
       ..writeln('Reference docs (consult if you can browse links):')
-      ..writeln(
-        '- Chord Format Guide: https://igrek51.github.io/songbook/chord-format/',
-      )
-      ..writeln(
-        '- Chord Notations: https://igrek51.github.io/songbook/chord-notations/',
-      )
+      ..writeln('- Chord Format Guide: $chordFormatDocsUrl')
+      ..writeln('- Chord Notations: $chordNotationsDocsUrl')
       ..writeln()
       ..writeln('Step 1 - Find, verify, or fix lyrics and chords:')
       ..writeln(
@@ -119,6 +122,13 @@ abstract final class AiChordHelper {
         '- Output ONLY the final song lyrics and chords inside a single plain-text code block (no extra commentary inside the block).',
       );
 
+    if (cleanExtra.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln('Additional instructions:')
+        ..writeln(cleanExtra);
+    }
+
     if (hasDraft) {
       buf
         ..writeln()
@@ -129,16 +139,75 @@ abstract final class AiChordHelper {
     return buf.toString();
   }
 
+  /// Build a targeted Edit prompt instructing ChatGPT / Gemini / Claude to
+  /// apply a custom transformation [instruction] to [currentContent] while
+  /// preserving unrelated lyrics, `[chord]` placements, and Songbook syntax.
+  static String buildCustomEditPrompt({
+    required String currentContent,
+    required String instruction,
+    String? title,
+    String? artist,
+    ChordsNotation notation = ChordsNotation.english,
+  }) {
+    final cleanTitle = title?.trim() ?? '';
+    final cleanArtist = artist?.trim() ?? '';
+    final cleanInstruction = instruction.trim();
+    final cleanContent = currentContent.trim();
+    final notationDesc = _describeNotation(notation);
+
+    final buf = StringBuffer()
+      ..writeln(
+        'Edit the Songbook song below by applying ONLY the requested change.',
+      )
+      ..writeln();
+    if (cleanTitle.isNotEmpty) {
+      buf.writeln('Song: $cleanTitle');
+    }
+    if (cleanArtist.isNotEmpty) {
+      buf.writeln('Artist: $cleanArtist');
+    }
+    buf
+      ..writeln('Notation: $notationDesc')
+      ..writeln()
+      ..writeln('Reference docs (consult if you can browse links):')
+      ..writeln('- Chord Format Guide: $chordFormatDocsUrl')
+      ..writeln('- Chord Notations: $chordNotationsDocsUrl')
+      ..writeln()
+      ..writeln('Requested change:')
+      ..writeln(cleanInstruction)
+      ..writeln()
+      ..writeln('Rules:')
+      ..writeln(
+        '- Keep all other lyrics, [chord] placements, line breaks, blank lines, and {section:tab} blocks unchanged unless the requested change asks to modify them.',
+      )
+      ..writeln(
+        '- Do not search for or replace the song with a different version from the web unless the requested change asks for it.',
+      )
+      ..writeln(
+        '- Preserve valid Songbook inline bracket format: chords right before the syllable/word ("Oh can\'t you [C]see", "never [G]gonna", NEVER "never[G] gonna"), no separate chord lines above lyrics, and no section labels like [Verse]/[Chorus] in square brackets.',
+      )
+      ..writeln(
+        '- Output ONLY the final song lyrics and chords inside a single plain-text code block (no extra commentary inside the block).',
+      )
+      ..writeln()
+      ..writeln('Current song lyrics and chords:')
+      ..writeln(cleanContent);
+
+    return buf.toString();
+  }
+
   /// Alias for [buildPrompt] kept for clarity when composing songs.
   static String buildComposerPrompt({
     required String title,
     String? artist,
     String? rawInput,
+    String? extraInstructions,
     ChordsNotation notation = ChordsNotation.english,
   }) => buildPrompt(
     title: title,
     artist: artist,
     rawInput: rawInput,
+    extraInstructions: extraInstructions,
     notation: notation,
   );
 

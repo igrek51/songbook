@@ -14,7 +14,18 @@ import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/admin/admin_service.dart';
+import 'package:songbook/platform/platform_bridge.dart';
 import 'package:songbook/platform/secure_kv.dart';
+
+class _RecordingUrlBridge extends NoopPlatformBridge {
+  final List<String> openedUrls = <String>[];
+
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    openedUrls.add(url);
+    return true;
+  }
+}
 
 class _SignedInAdminAuthNotifier extends AdminAuthNotifier {
   @override
@@ -39,6 +50,7 @@ Future<SongbookDatabase> _pumpEditorApp(
   String initialLocation = AppRoutes.customSongs,
   Size size = const Size(420, 844),
   bool isAdmin = false,
+  PlatformBridge? platformBridge,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -61,6 +73,8 @@ Future<SongbookDatabase> _pumpEditorApp(
         ),
         if (isAdmin)
           adminAuthProvider.overrideWith(_SignedInAdminAuthNotifier.new),
+        if (platformBridge != null)
+          platformBridgeProvider.overrideWithValue(platformBridge),
         appRouterProvider.overrideWithValue(router),
       ],
       child: const SongbookApp(),
@@ -156,8 +170,8 @@ void main() {
       await tester.tap(find.text('Align misplaced mid-word chords'));
       await tester.pumpAndSettle();
 
-      // AI Helper is hidden for regular (non-admin) users.
-      expect(find.text('AI Helper'), findsNothing);
+      // AI Helper is available for regular (non-admin) users too.
+      expect(find.text('AI Helper'), findsOneWidget);
 
       // Save the new song.
       await tester.tap(find.text('Save'));
@@ -260,11 +274,12 @@ void main() {
   testWidgets(
     'Song Editor metadata sheet (+ New folder), chord insert strip, cursor preservation, validation jump, preview pane, and AI helper',
     (tester) async {
+      final urlBridge = _RecordingUrlBridge();
       await _pumpEditorApp(
         tester,
         initialLocation: '${AppRoutes.editor}/new',
         size: const Size(1100, 840),
-        isAdmin: true,
+        platformBridge: urlBridge,
       );
 
       // Direct open has Home fallback button.
@@ -381,12 +396,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(ctrl.selection.baseOffset, '[Am]Good line\n'.length);
 
-      // AI Helper sheet: Apply disabled when empty, Paste button present, Gemini tab shows aistudio hint.
+      // AI Composer sheet: opens on Edit tab when draft lyrics exist, has no BYOK Gemini tab,
+      // supports preset chips, and provides ChatGPT / Gemini / Claude new-chat buttons.
       await tester.ensureVisible(find.text('AI Helper'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('AI Helper'));
       await tester.pumpAndSettle();
-      expect(find.text('AI Composer (Free)'), findsOneWidget);
+      expect(find.text('AI Composer'), findsOneWidget);
+      expect(find.text('Compose'), findsOneWidget);
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Gemini API (BYOK)'), findsNothing);
+      expect(find.text('Get a free key at aistudio.google.com'), findsNothing);
       expect(
         find.descendant(
           of: find.byType(BottomSheet),
@@ -394,19 +414,44 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('ChatGPT'), findsOneWidget);
+      expect(find.text('Gemini'), findsOneWidget);
+      expect(find.text('Claude'), findsOneWidget);
+
       final applyBtn = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Apply & validate'),
       );
       expect(applyBtn.onPressed, isNull);
-      await tester.tap(find.text('Gemini API (BYOK)'));
+
+      // Edit tab validates missing instruction before copying prompt.
+      await tester.tap(find.text('Copy prompt'));
       await tester.pumpAndSettle();
-      expect(find.text('Get a free key at aistudio.google.com'), findsOneWidget);
-      expect(find.text('Fix & format with Gemini'), findsOneWidget);
-      Navigator.of(tester.element(find.text('AI Chord Helper'))).pop();
+      expect(
+        find.text('Describe the change or pick a preset first.'),
+        findsOneWidget,
+      );
+
+      // Preset chip populates the custom instruction field.
+      await tester.tap(find.text('Fix Polish diacritics'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Polish diacritical marks'), findsOneWidget);
+      await tester.tap(find.text('Copy prompt'));
+      await tester.pumpAndSettle();
+      expect(find.text('Prompt copied to clipboard.'), findsOneWidget);
+      for (final target in const [
+        ('ChatGPT', 'https://chatgpt.com/'),
+        ('Gemini', 'https://gemini.google.com/'),
+        ('Claude', 'https://claude.ai/new'),
+      ]) {
+        await tester.tap(find.text(target.$1));
+        await tester.pumpAndSettle();
+        expect(urlBridge.openedUrls, contains(target.$2));
+      }
+      Navigator.of(tester.element(find.text('AI Composer'))).pop();
       await tester.pumpAndSettle();
 
-      // Clear editor lyrics -> AI Composer validates missing title/lyrics and
-      // applies sanitized lyrics + fills empty Title/Artist metadata.
+      // Clear editor lyrics -> AI Composer opens on Compose tab, validates missing
+      // title/lyrics, and applies sanitized lyrics + fills empty Title/Artist metadata.
       await tester.enterText(lyricsFinder, '');
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('AI Helper'));

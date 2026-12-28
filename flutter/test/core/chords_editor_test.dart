@@ -2,11 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbook/core/chords/chords.dart';
 import 'package:songbook/core/models/models.dart';
-import 'package:songbook/features/editor/gemini_api_client.dart';
 
 void main() {
   const german = ChordsEditorTransformer(chordsNotation: ChordsNotation.german);
@@ -546,42 +544,31 @@ Hope this helps!
       expect(converted.formatted.split('\n'), hasLength(1));
     });
 
-    test('GeminiByokClient.composeWithGemini sends google_search grounding tool and sanitizes output', () async {
-      Map<String, Object?>? capturedBody;
-      final dio = Dio();
-      dio.httpClientAdapter = _FakeGeminiAdapter((opts) {
-        capturedBody = (opts.data as Map).cast<String, Object?>();
-        return {
-          'candidates': [
-            {
-              'content': {
-                'parts': [
-                  {
-                    'text': '```text\n[Verse 1]\nOh can\'t you [C]see, you belong to [G]me\n```',
-                  },
-                ],
-              },
-            },
-          ],
-        };
-      });
-
-      final client = GeminiByokClient(
-        readApiKey: () async => 'test-key-123',
-        writeApiKey: (_) async {},
-        dio: dio,
-      );
-      final res = await client.composeWithGemini(
-        title: 'Every Breath You Take',
-        artist: 'The Police',
+    test('AiChordHelper supports extra instructions in Compose prompt and builds surgical Edit prompt', () {
+      final composePrompt = AiChordHelper.buildPrompt(
+        title: 'Zegarek',
+        artist: 'Test Band',
+        extraInstructions: 'Keep it in Am with easy chords',
         notation: ChordsNotation.english,
       );
-      expect(capturedBody, isNotNull);
-      final tools = capturedBody!['tools'] as List<Object?>?;
-      expect(tools, isNotNull);
-      expect((tools!.single as Map).containsKey('google_search'), isTrue);
-      expect(res.formatted, "Oh can't you [C]see, you belong to [G]me");
-      expect(res.validationWarning, isNull);
+      expect(composePrompt, contains('Additional instructions:'));
+      expect(composePrompt, contains('Keep it in Am with easy chords'));
+      expect(composePrompt, contains(AiChordHelper.chordFormatDocsUrl));
+      expect(composePrompt, contains(AiChordHelper.chordNotationsDocsUrl));
+
+      final editPrompt = AiChordHelper.buildCustomEditPrompt(
+        currentContent: '[Am]Zolty jesienny lisc',
+        instruction: 'Fix Polish diacritics only',
+        title: 'Test',
+        artist: 'Author',
+        notation: ChordsNotation.english,
+      );
+      expect(editPrompt, contains('Requested change:'));
+      expect(editPrompt, contains('Fix Polish diacritics only'));
+      expect(editPrompt, contains('ONLY the requested change'));
+      expect(editPrompt, contains('[Am]Zolty jesienny lisc'));
+      expect(editPrompt, contains(AiChordHelper.chordFormatDocsUrl));
+      expect(editPrompt, contains(AiChordHelper.chordNotationsDocsUrl));
     });
 
     test('exportSongText sanitizes CR/LF and closing braces in single-line directives', () {
@@ -636,28 +623,4 @@ Hope this helps!
       );
     });
   });
-}
-
-class _FakeGeminiAdapter implements HttpClientAdapter {
-  _FakeGeminiAdapter(this._handler);
-
-  final Map<String, Object?> Function(RequestOptions options) _handler;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    return ResponseBody.fromString(
-      jsonEncode(_handler(options)),
-      200,
-      headers: {
-        Headers.contentTypeHeader: ['application/json'],
-      },
-    );
-  }
-
-  @override
-  void close({bool force = false}) {}
 }

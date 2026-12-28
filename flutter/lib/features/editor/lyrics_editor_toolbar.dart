@@ -1137,7 +1137,7 @@ class SongLyricsValidationBanner extends StatelessWidget {
 
 /// Shared full chord editor toolbar: horizontally scrollable action strip in
 /// order (Undo, Redo, Tools, Reformat, Detect & Inline, AI Helper, + Tab,
-/// `[ ]`, `[`, cursor Left/Right, Select Line, Duplicate, Copy, Paste) plus
+/// `[ ]`, `[`, cursor Left/Right, Duplicate, Select Line, Copy, Paste) plus
 /// existing-chords quick-insert bar and optional inline validation banner.
 /// Reused across My Songs, Admin Proposal Review, and Admin Official Song editors.
 class SongLyricsToolbar extends StatelessWidget {
@@ -1294,18 +1294,6 @@ class SongLyricsToolbar extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   ActionChip(
-                    key: const ValueKey<String>('editor_select_line_btn'),
-                    avatar: const Icon(Icons.select_all, size: 16),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: s.t(
-                      'Select current line or expand selection to full lines',
-                      'Zaznacz bieżącą linię lub rozszerz na pełne linie',
-                    ),
-                    label: Text(s.t('Select Line', 'Zaznacz linię')),
-                    onPressed: enabled ? session.selectLine : null,
-                  ),
-                  const SizedBox(width: 6),
-                  ActionChip(
                     key: const ValueKey<String>('editor_duplicate_btn'),
                     avatar: const Icon(Icons.control_point_duplicate, size: 16),
                     visualDensity: VisualDensity.compact,
@@ -1315,6 +1303,18 @@ class SongLyricsToolbar extends StatelessWidget {
                     ),
                     label: Text(s.t('Duplicate', 'Duplikuj')),
                     onPressed: enabled ? session.duplicate : null,
+                  ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    key: const ValueKey<String>('editor_select_line_btn'),
+                    avatar: const Icon(Icons.select_all, size: 16),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: s.t(
+                      'Select current line or expand selection to full lines',
+                      'Zaznacz bieżącą linię lub rozszerz na pełne linie',
+                    ),
+                    label: Text(s.t('Select Line', 'Zaznacz linię')),
+                    onPressed: enabled ? session.selectLine : null,
                   ),
                   const SizedBox(width: 6),
                   ActionChip(
