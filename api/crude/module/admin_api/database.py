@@ -144,7 +144,30 @@ def _load_artists(artist_ids: list[str] | None) -> list[catalog_models.Artist]:
         raise ValidationError('Invalid artist id')
     if len(artists) != len(unique_ids):
         raise EntityNotFound('One or more artists were not found')
-    return artists
+    by_id = {str(artist.id): artist for artist in artists}
+    return [by_id[artist_id] for artist_id in unique_ids]
+
+
+def _set_song_artists(
+    song: catalog_models.Song,
+    artists: list[catalog_models.Artist],
+) -> None:
+    catalog_models.SongArtist.objects.filter(song=song).delete()
+    unique_artists: list[catalog_models.Artist] = []
+    seen_ids = set()
+    for artist in artists:
+        if artist.id not in seen_ids:
+            seen_ids.add(artist.id)
+            unique_artists.append(artist)
+    if unique_artists:
+        catalog_models.SongArtist.objects.bulk_create([
+            catalog_models.SongArtist(song=song, artist=artist, position=idx)
+            for idx, artist in enumerate(unique_artists)
+        ])
+    cache = getattr(song, '_prefetched_objects_cache', None)
+    if isinstance(cache, dict):
+        cache.pop('song_artists', None)
+        cache.pop('artists', None)
 
 
 def _normalize_version_numbers(versions: list[schemas.AdminSongVersionInput]):
@@ -199,7 +222,7 @@ def create_song(
             rank=Decimal(str(payload.rank)) if payload.rank is not None else None,
             metadata=song_metadata,
         )
-        song.artists.set(artists)
+        _set_song_artists(song, artists)
         for version_input in versions:
             _version_from_input(song, version_input)
         change = catalog_database.record_song_upsert(song)
@@ -272,7 +295,7 @@ def update_song(
         if 'metadata' in payload.model_fields_set and payload.metadata is not None:
             song.metadata = validate_music_metadata(payload.metadata)
         if 'artist_ids' in payload.model_fields_set and payload.artist_ids is not None:
-            song.artists.set(_load_artists(payload.artist_ids))
+            _set_song_artists(song, _load_artists(payload.artist_ids))
         song.save()
         if payload.versions is not None:
             try:
@@ -373,7 +396,7 @@ def revert_song_history(
                     catalog_database.record_artist_upsert(artist_obj)
             if artist_obj is not None:
                 restored_artists.append(artist_obj)
-        song.artists.set(restored_artists)
+        _set_song_artists(song, restored_artists)
         song.save()
 
         existing_ids = {str(v.id) for v in song.versions.all()}
@@ -650,7 +673,7 @@ def approve_proposal(
                 song.rank = Decimal(str(overrides.rank))
             song.metadata = {**(song.metadata or {}), **song_metadata}
             if resolved_artists is not None:
-                song.artists.set(resolved_artists)
+                _set_song_artists(song, resolved_artists)
             song.save()
             if overrides.version_mode == 'replace_default':
                 _replace_default_proposal_version(song, content, language, version_metadata)
@@ -663,7 +686,7 @@ def approve_proposal(
                 metadata=song_metadata,
             )
             if resolved_artists:
-                song.artists.set(resolved_artists)
+                _set_song_artists(song, resolved_artists)
             catalog_models.SongVersion.objects.create(
                 song=song,
                 version_number=1,

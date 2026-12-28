@@ -14,6 +14,7 @@ import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/features/admin/admin_artist_picker.dart';
 import 'package:songbook/features/admin/admin_proposal_editor_screen.dart';
 import 'package:songbook/features/admin/admin_service.dart';
 import 'package:songbook/features/editor/lyrics_editor_toolbar.dart';
@@ -163,12 +164,12 @@ void main() {
         findsNothing,
       );
 
-      // AI Helper is visible for regular (non-admin) users too.
+      // AI Composer is visible for regular (non-admin) users too.
       expect(
         find.byKey(const ValueKey<String>('editor_ai_helper_btn')),
         findsOneWidget,
       );
-      expect(find.text('AI Helper'), findsOneWidget);
+      expect(find.text('AI Composer'), findsOneWidget);
 
       const expectedKeys = <String>[
         'editor_undo_btn',
@@ -357,7 +358,7 @@ void main() {
     expect(find.text('[ ]'), findsOneWidget);
     expect(find.text('Detect & Inline'), findsOneWidget);
     expect(find.text('Tools'), findsOneWidget);
-    expect(find.text('AI Helper'), findsOneWidget);
+    expect(find.text('AI Composer'), findsOneWidget);
     expect(find.text('+ Tab'), findsOneWidget);
 
     // Existing chords from proposal lyrics appear as 1-tap insertion chips!
@@ -381,7 +382,7 @@ void main() {
     expect(find.textContaining('Create'), findsWidgets);
   });
 
-  testWidgets('SongEditorScreen places AI Helper button between Detect & Inline and + Tab', (
+  testWidgets('SongEditorScreen places AI Composer button between Detect & Inline and + Tab', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1100, 840);
@@ -633,6 +634,64 @@ e|---[E G]---|
     expect(
       LyricsEditorUtils.extractUniqueChords(lyrics, ChordsNotation.english),
       equals(['Am', 'Am F', 'F Am', 'C']),
+    );
+  });
+
+  testWidgets('AdminArtistPicker supports reordering primary and secondary artists', (
+    tester,
+  ) async {
+    final db = SongbookDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final catalogStore = DriftCatalogStore(db);
+    var selected = const [
+      Artist(id: 'a-1', name: 'Zulu Singer'),
+      Artist(id: 'a-2', name: 'Alpha Band'),
+      Artist(id: 'a-3', name: 'Middle Guest'),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          songbookDatabaseProvider.overrideWithValue(db),
+          secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+          catalogSeedLoaderProvider.overrideWithValue(
+            _NoopSeedLoader(catalogStore),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => AdminArtistPicker(
+                selectedArtists: selected,
+                onChanged: (next) => setState(() => selected = next),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1. '), findsOneWidget);
+    expect(find.text('2. '), findsOneWidget);
+    expect(find.text('3. '), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('admin_artist_move_left_1')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      selected.map((a) => a.name).toList(),
+      equals(['Alpha Band', 'Zulu Singer', 'Middle Guest']),
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('admin_artist_move_right_1')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      selected.map((a) => a.name).toList(),
+      equals(['Alpha Band', 'Middle Guest', 'Zulu Singer']),
     );
   });
 }

@@ -100,7 +100,7 @@ If you paste a song copied from a tab website where chords sit on separate lines
 2. Tap **Reformat** to clean redundant spaces and normalize bracket spacing.
 3. Check the validation banner at the bottom of the editor for unclosed brackets or unrecognized chords.
 
-For trickier drafts or songs you want to compose or clean up with ChatGPT, Gemini, or Claude, tap **AI Helper** in the editor toolbar (uses the **Compose** and **Edit** prompt tabs).
+For trickier drafts or songs you want to compose or clean up with ChatGPT, Gemini, or Claude, tap **AI Composer** in the editor toolbar (uses the **Compose** and **Edit** prompt tabs).
 
 ## File Format & Imports
 

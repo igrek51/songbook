@@ -34,7 +34,12 @@ class Song(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     legacy_id = models.IntegerField(null=True, blank=True, unique=True)
     title = models.CharField(max_length=512)
-    artists = models.ManyToManyField(Artist, related_name='songs', blank=True)
+    artists = models.ManyToManyField(
+        Artist,
+        through='SongArtist',
+        related_name='songs',
+        blank=True,
+    )
     rank = models.DecimalField(max_digits=6, decimal_places=3, null=True, blank=True)
     metadata = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(default=now)
@@ -47,6 +52,34 @@ class Song(models.Model):
     @property
     def default_version(self):
         return self.versions.filter(is_default=True, deleted_at__isnull=True).first()
+
+
+class SongArtist(models.Model):
+    class Meta:
+        app_label = 'djangoapp'
+        db_table = 'djangoapp_song_artists'
+        ordering = ['position', 'artist__name', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['song', 'artist'],
+                name='catalog_song_artist_unique',
+            ),
+        ]
+
+    song = models.ForeignKey(
+        Song,
+        on_delete=models.CASCADE,
+        related_name='song_artists',
+    )
+    artist = models.ForeignKey(
+        Artist,
+        on_delete=models.CASCADE,
+        related_name='song_artists',
+    )
+    position = models.PositiveIntegerField(default=0)
+
+    def __str__(self) -> str:
+        return f'{self.song_id} -> {self.artist_id} ({self.position})'
 
 
 class SongVersion(models.Model):
@@ -249,11 +282,18 @@ class ArtistAdmin(admin.ModelAdmin):
     search_fields = ['id', 'name', 'legacy_id']
 
 
+class SongArtistInline(admin.TabularInline):
+    model = SongArtist
+    extra = 1
+    raw_id_fields = ('artist',)
+    ordering = ('position', 'artist__name')
+
+
 class SongAdmin(admin.ModelAdmin):
     list_display = ('id', 'title', 'rank', 'updated_at', 'deleted_at')
     search_fields = ['id', 'title', 'legacy_id', 'artists__name']
     list_filter = ['deleted_at']
-    filter_horizontal = ('artists',)
+    inlines = [SongArtistInline]
 
 
 class SongVersionAdmin(admin.ModelAdmin):

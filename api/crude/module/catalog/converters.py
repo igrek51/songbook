@@ -23,10 +23,28 @@ def version_to_schema(version: models.SongVersion) -> schemas.SongVersionSchema:
     )
 
 
+def ordered_song_artists(song: models.Song) -> list[models.Artist]:
+    cache = getattr(song, '_prefetched_objects_cache', None)
+    if isinstance(cache, dict) and 'song_artists' in cache:
+        links = sorted(
+            song.song_artists.all(),
+            key=lambda link: (link.position, link.artist.name, link.id or 0),
+        )
+    else:
+        links = list(
+            song.song_artists.select_related('artist').order_by(
+                'position',
+                'artist__name',
+                'id',
+            )
+        )
+    return [link.artist for link in links]
+
+
 def song_to_schema(song: models.Song) -> schemas.SongSchema:
     versions = [version for version in song.versions.all() if version.deleted_at is None]
     versions.sort(key=lambda version: version.version_number)
-    artists = sorted(song.artists.all(), key=lambda artist: artist.name)
+    artists = ordered_song_artists(song)
     default = next((version for version in versions if version.is_default), None)
     if default is None and versions:
         default = versions[0]

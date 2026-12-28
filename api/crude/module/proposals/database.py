@@ -7,6 +7,7 @@ from django.db.models import F
 
 from crude.module.accounts.models import Account
 from crude.module.admin_api.database import validate_music_metadata
+from crude.module.catalog import converters as catalog_converters
 from crude.module.catalog.models import Song
 from crude.module.proposals import models, schemas
 from crude.server.errors import AlreadyExists, EntityNotFound, ValidationError
@@ -30,10 +31,10 @@ def find_existing_catalog_song(title: str, artist: str) -> Song | None:
     norm_artist = normalize_song_key(artist)
     if not norm_title or not norm_artist:
         return None
-    for song in Song.objects.filter(deleted_at__isnull=True).prefetch_related('artists'):
+    for song in Song.objects.filter(deleted_at__isnull=True).prefetch_related('song_artists__artist'):
         if normalize_song_key(song.title) != norm_title:
             continue
-        artists = list(song.artists.all())
+        artists = catalog_converters.ordered_song_artists(song)
         if not artists:
             continue
         artist_names = [a.name for a in artists]
@@ -157,7 +158,9 @@ def create_song_request(
 
     existing_song = find_existing_catalog_song(title, artist)
     if existing_song is not None:
-        artist_display = ', '.join(a.name for a in existing_song.artists.all())
+        artist_display = ', '.join(
+            a.name for a in catalog_converters.ordered_song_artists(existing_song)
+        )
         raise AlreadyExists(
             f'Song "{existing_song.title}" by {artist_display} is already in the official catalog.',
         )

@@ -18,6 +18,7 @@ from crude.module.catalog.models import (
     CatalogState,
     CatalogVersion,
     Song,
+    SongArtist,
     SongVersion,
 )
 from crude.module.feedback.models import FeedbackMessage, FeedbackThread
@@ -187,11 +188,23 @@ class Command(BaseCommand):
                     (row['id'],),
                 ).fetchall()
             ]
-            song.artists.set([
+            ordered_artists = [
                 artists_by_legacy_id[category_id]
                 for category_id in category_ids
                 if category_id in artists_by_legacy_id
-            ])
+            ]
+            SongArtist.objects.filter(song=song).delete()
+            if ordered_artists:
+                unique_artists = []
+                seen = set()
+                for artist in ordered_artists:
+                    if artist.id not in seen:
+                        seen.add(artist.id)
+                        unique_artists.append(artist)
+                SongArtist.objects.bulk_create([
+                    SongArtist(song=song, artist=artist, position=idx)
+                    for idx, artist in enumerate(unique_artists)
+                ])
             self._upsert_version(song, row)
 
         if not self.dry_run:

@@ -537,3 +537,85 @@ def test_admin_proposal_edit_approve_reject_and_song_request_fulfill():
     )
     assert dismissed.status_code == 200
     assert dismissed.json()['status'] == 'dismissed'
+
+
+@pytest.mark.django_db(transaction=True)
+def test_song_artists_preserve_arbitrary_order_and_history_revert():
+    raw = make_admin_token(['songs:write', 'artists:write'])
+    client = TestClient(create_fastapi_app())
+
+    alpha = client.post(
+        '/api/v2/admin/artists',
+        headers=admin_headers(raw),
+        json={'name': 'Alpha Band'},
+    ).json()
+    zulu = client.post(
+        '/api/v2/admin/artists',
+        headers=admin_headers(raw),
+        json={'name': 'Zulu Singer'},
+    ).json()
+    middle = client.post(
+        '/api/v2/admin/artists',
+        headers=admin_headers(raw),
+        json={'name': 'Middle Guest'},
+    ).json()
+
+    created = client.post(
+        '/api/v2/admin/songs',
+        headers=admin_headers(raw),
+        json={
+            'title': 'Ordered Duet',
+            'artist_ids': [zulu['id'], alpha['id'], middle['id']],
+            'versions': [{'is_default': True, 'language': 'en', 'content': '[C]Duet'}],
+        },
+    )
+    assert created.status_code == 201
+    song_id = created.json()['id']
+    assert [a['name'] for a in created.json()['artists']] == [
+        'Zulu Singer',
+        'Alpha Band',
+        'Middle Guest',
+    ]
+
+    fetched = client.get(f'/api/v2/catalog/songs/{song_id}')
+    assert fetched.status_code == 200
+    assert [a['name'] for a in fetched.json()['artists']] == [
+        'Zulu Singer',
+        'Alpha Band',
+        'Middle Guest',
+    ]
+
+    changes_before = CatalogChange.objects.filter(entity_type='song', entity_id=song_id).count()
+    updated = client.put(
+        f'/api/v2/admin/songs/{song_id}',
+        headers=admin_headers(raw),
+        json={
+            'artist_ids': [middle['id'], zulu['id'], alpha['id']],
+        },
+    )
+    assert updated.status_code == 200
+    assert [a['name'] for a in updated.json()['artists']] == [
+        'Middle Guest',
+        'Zulu Singer',
+        'Alpha Band',
+    ]
+    assert (
+        CatalogChange.objects.filter(entity_type='song', entity_id=song_id).count()
+        == changes_before + 1
+    )
+
+    history = client.get(
+        f'/api/v2/admin/songs/{song_id}/history',
+        headers=admin_headers(raw),
+    ).json()['entries']
+    reverted = client.post(
+        f'/api/v2/admin/songs/{song_id}/revert/{history[0]["id"]}',
+        headers=admin_headers(raw),
+        json={'target': 'before'},
+    )
+    assert reverted.status_code == 200
+    assert [a['name'] for a in reverted.json()['artists']] == [
+        'Zulu Singer',
+        'Alpha Band',
+        'Middle Guest',
+    ]

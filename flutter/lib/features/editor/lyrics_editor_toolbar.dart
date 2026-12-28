@@ -1136,7 +1136,7 @@ class SongLyricsValidationBanner extends StatelessWidget {
 }
 
 /// Shared full chord editor toolbar: horizontally scrollable action strip in
-/// order (Undo, Redo, Tools, Reformat, Detect & Inline, AI Helper, + Tab,
+/// order (Undo, Redo, Tools, Reformat, Detect & Inline, AI Composer, + Tab,
 /// `[ ]`, `[`, cursor Left/Right, Duplicate, Select Line, Copy, Paste) plus
 /// existing-chords quick-insert bar and optional inline validation banner.
 /// Reused across My Songs, Admin Proposal Review, and Admin Official Song editors.
@@ -1241,7 +1241,7 @@ class SongLyricsToolbar extends StatelessWidget {
                       key: const ValueKey<String>('editor_ai_helper_btn'),
                       avatar: const Icon(Icons.auto_awesome, size: 16),
                       visualDensity: VisualDensity.compact,
-                      label: Text(s.t('AI Helper', 'Kompozytor AI')),
+                      label: Text(s.t('AI Composer', 'Kompozytor AI')),
                       onPressed: enabled
                           ? () => unawaited(onOpenAiHelper!())
                           : null,

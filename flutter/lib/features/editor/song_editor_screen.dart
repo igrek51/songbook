@@ -240,7 +240,7 @@ class _VersionHistorySheetState extends ConsumerState<_VersionHistorySheet> {
 
 /// Full-featured Song Editor screen with collapsible Metadata card, monospace
 /// lyrics area, live validation, compact shortcut bar + 11 Chord Tools sheet,
-/// AI Helper sheet (Compose & Edit prompt builder), and live Preview (side-by-side
+/// AI Composer sheet (Compose & Edit prompt builder), and live Preview (side-by-side
 /// on wide screens).
 class SongEditorScreen extends ConsumerStatefulWidget {
   const SongEditorScreen({

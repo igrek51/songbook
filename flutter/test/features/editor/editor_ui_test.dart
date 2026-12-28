@@ -170,8 +170,8 @@ void main() {
       await tester.tap(find.text('Align misplaced mid-word chords'));
       await tester.pumpAndSettle();
 
-      // AI Helper is available for regular (non-admin) users too.
-      expect(find.text('AI Helper'), findsOneWidget);
+      // AI Composer is available for regular (non-admin) users too.
+      expect(find.text('AI Composer'), findsOneWidget);
 
       // Save the new song.
       await tester.tap(find.text('Save'));
@@ -398,11 +398,17 @@ void main() {
 
       // AI Composer sheet: opens on Edit tab when draft lyrics exist, has no BYOK Gemini tab,
       // supports preset chips, and provides ChatGPT / Gemini / Claude new-chat buttons.
-      await tester.ensureVisible(find.text('AI Helper'));
+      await tester.ensureVisible(find.text('AI Composer'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('AI Helper'));
+      await tester.tap(find.text('AI Composer'));
       await tester.pumpAndSettle();
-      expect(find.text('AI Composer'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('AI Composer'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Compose'), findsOneWidget);
       expect(find.text('Edit'), findsOneWidget);
       expect(find.text('Gemini API (BYOK)'), findsNothing);
@@ -447,16 +453,23 @@ void main() {
         await tester.pumpAndSettle();
         expect(urlBridge.openedUrls, contains(target.$2));
       }
-      Navigator.of(tester.element(find.text('AI Composer'))).pop();
+      Navigator.of(
+        tester.element(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('AI Composer'),
+          ),
+        ),
+      ).pop();
       await tester.pumpAndSettle();
 
       // Clear editor lyrics -> AI Composer opens on Compose tab, validates missing
       // title/lyrics, and applies sanitized lyrics + fills empty Title/Artist metadata.
       await tester.enterText(lyricsFinder, '');
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('AI Helper'));
+      await tester.ensureVisible(find.text('AI Composer'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('AI Helper'));
+      await tester.tap(find.text('AI Composer'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Copy prompt'));

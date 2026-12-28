@@ -129,6 +129,14 @@ class _AdminArtistPickerState extends ConsumerState<AdminArtistPicker> {
     );
   }
 
+  void _moveArtist(int fromIndex, int toIndex) {
+    if (toIndex < 0 || toIndex >= widget.selectedArtists.length) return;
+    final next = List<Artist>.of(widget.selectedArtists);
+    final moved = next.removeAt(fromIndex);
+    next.insert(toIndex, moved);
+    widget.onChanged(next);
+  }
+
   Future<void> _createArtistInline(String rawName) async {
     final name = rawName.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (name.isEmpty || _creating) return;
@@ -192,13 +200,87 @@ class _AdminArtistPickerState extends ConsumerState<AdminArtistPicker> {
             spacing: 6,
             runSpacing: 6,
             children: [
-              for (final artist in widget.selectedArtists)
-                InputChip(
-                  avatar: const Icon(Icons.person_outline, size: 16),
-                  label: Text(artist.name),
-                  onDeleted: widget.enabled
-                      ? () => _removeArtist(artist)
-                      : null,
+              for (var i = 0; i < widget.selectedArtists.length; i++)
+                Material(
+                  color: colorScheme.surfaceContainerHighest.withValues(
+                    alpha: 0.65,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: BorderSide(color: colorScheme.outlineVariant),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          i == 0 && widget.selectedArtists.length > 1
+                              ? Icons.star_outline
+                              : Icons.person_outline,
+                          size: 16,
+                          color: i == 0 && widget.selectedArtists.length > 1
+                              ? colorScheme.primary
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        if (widget.selectedArtists.length > 1)
+                          Text(
+                            '${i + 1}. ',
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: colorScheme.primary,
+                                ),
+                          ),
+                        Text(widget.selectedArtists[i].name),
+                        if (widget.enabled &&
+                            widget.selectedArtists.length > 1 &&
+                            i > 0)
+                          IconButton(
+                            key: ValueKey<String>('admin_artist_move_left_$i'),
+                            tooltip: s.t('Move earlier', 'Przesuń wcześniej'),
+                            icon: const Icon(Icons.chevron_left, size: 18),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 28,
+                              height: 28,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _moveArtist(i, i - 1),
+                          ),
+                        if (widget.enabled &&
+                            widget.selectedArtists.length > 1 &&
+                            i < widget.selectedArtists.length - 1)
+                          IconButton(
+                            key: ValueKey<String>('admin_artist_move_right_$i'),
+                            tooltip: s.t('Move later', 'Przesuń później'),
+                            icon: const Icon(Icons.chevron_right, size: 18),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 28,
+                              height: 28,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _moveArtist(i, i + 1),
+                          ),
+                        if (widget.enabled)
+                          IconButton(
+                            key: ValueKey<String>('admin_artist_remove_$i'),
+                            tooltip: s.deleteLabel,
+                            icon: const Icon(Icons.close, size: 16),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 28,
+                              height: 28,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () =>
+                                _removeArtist(widget.selectedArtists[i]),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
             ],
           ),

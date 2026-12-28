@@ -1,7 +1,7 @@
 from collections import Counter
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, Prefetch, Q
 
 from crude.module.catalog import converters, models, schemas
 from crude.server.errors import EntityNotFound, ValidationError
@@ -36,12 +36,23 @@ def get_manifest() -> schemas.ManifestSchema:
     )
 
 
+def _song_artists_prefetch() -> Prefetch:
+    return Prefetch(
+        'song_artists',
+        queryset=models.SongArtist.objects.select_related('artist').order_by(
+            'position',
+            'artist__name',
+            'id',
+        ),
+    )
+
+
 def get_song(song_id: str) -> schemas.SongSchema:
     try:
         song = models.Song.objects.filter(
             id=song_id,
             deleted_at__isnull=True,
-        ).prefetch_related('versions', 'artists').first()
+        ).prefetch_related('versions', _song_artists_prefetch()).first()
     except (DjangoValidationError, ValueError):
         raise EntityNotFound(f'Song with id "{song_id}" was not found')
     if song is None:
@@ -162,7 +173,7 @@ def list_songs(
 
     offset = get_offset(cursor)
     page = list(
-        queryset.prefetch_related('versions', 'artists')[offset:offset + limit + 1]
+        queryset.prefetch_related('versions', _song_artists_prefetch())[offset:offset + limit + 1]
     )
     has_more = len(page) > limit
     page = page[:limit]
