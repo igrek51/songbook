@@ -17,6 +17,7 @@ import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/catalog/catalog_search_engine.dart';
+import 'package:songbook/features/catalog/library_controller.dart';
 import 'package:songbook/features/catalog/song_actions.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
@@ -618,6 +619,43 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
       await tester.pumpAndSettle();
       expect(await userStore.getPlaylists(), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'History hides unavailable song entries without deleting them from storage',
+    (tester) async {
+      final (db, router) = await _pumpCatalogApp(
+        tester,
+        initialLocation: AppRoutes.top,
+      );
+      final userStore = DriftUserDataStore(db);
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      const missingRef = SongRef(songId: 'missing-uuid', isCustom: false);
+      await userStore.recordSongOpen(missingRef, nowMs);
+
+      final ctx = tester.element(find.byType(Scaffold).first);
+      final container = ProviderScope.containerOf(ctx);
+      await container
+          .read(libraryControllerProvider.notifier)
+          .recordSongOpen(missingRef);
+
+      router.go(AppRoutes.history);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Unavailable song'), findsNothing);
+      expect(find.text('No recent songs or artists'), findsOneWidget);
+      expect(find.text('Today'), findsNothing);
+      expect((await userStore.getHistory()).single.songRef, missingRef);
+
+      await container
+          .read(libraryControllerProvider.notifier)
+          .recordSongOpen(const SongRef(songId: 'uuid-wish', isCustom: false));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Wish You Were Here'), findsOneWidget);
+      expect(find.textContaining('Unavailable song'), findsNothing);
+      expect(await userStore.getHistory(), hasLength(2));
     },
   );
 

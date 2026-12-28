@@ -1284,11 +1284,24 @@ class OpenHistoryScreen extends ConsumerWidget {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final history = library.history;
+    final resolvedByKey = <String, SongListItem>{};
+    final visibleHistory = <HistoryEntry>[];
+    for (final entry in history) {
+      if (entry.isArtist) {
+        visibleHistory.add(entry);
+        continue;
+      }
+      final resolved = library.resolveRef(entry.songRef);
+      if (resolved != null) {
+        resolvedByKey[entry.storageKey] = resolved;
+        visibleHistory.add(entry);
+      }
+    }
     final colorScheme = Theme.of(context).colorScheme;
     final now = DateTime.now();
 
     final artistGroupsByKey = <String, ArtistGroup>{};
-    if (history.any((e) => e.isArtist)) {
+    if (visibleHistory.any((e) => e.isArtist)) {
       for (final group in CatalogSearchEngine.groupByArtist(library.allItems)) {
         artistGroupsByKey[group.name.trim().toLowerCase()] = group;
       }
@@ -1296,7 +1309,7 @@ class OpenHistoryScreen extends ConsumerWidget {
 
     final rows = <Object>[];
     _HistoryBucket? lastBucket;
-    for (final entry in history) {
+    for (final entry in visibleHistory) {
       final bucket = _bucketFor(now, entry.timestampMs);
       if (bucket != lastBucket) {
         rows.add(bucket);
@@ -1307,7 +1320,7 @@ class OpenHistoryScreen extends ConsumerWidget {
 
     final body = library.isLoading
         ? const Center(child: CircularProgressIndicator())
-        : history.isEmpty
+        : visibleHistory.isEmpty
         ? EmptyStateView(
             icon: Icons.history,
             title: s.t('No recent songs or artists', 'Brak ostatnich pozycji'),
@@ -1386,46 +1399,8 @@ class OpenHistoryScreen extends ConsumerWidget {
                   onTap: () => openArtist(context, ref, displayName),
                 );
               } else {
-                final resolved = library.resolveRef(entry.songRef);
-                tile = resolved != null
-                    ? SongListTile(item: resolved, trailingMeta: timeLabel)
-                    : ListTile(
-                        leading: const Icon(Icons.broken_image_outlined),
-                        title: Text(
-                          s.t(
-                            'Unavailable song (${entry.songRef.songId})',
-                            'Niedostępna piosenka (${entry.songRef.songId})',
-                          ),
-                        ),
-                        subtitle: Text(
-                          s.t(
-                            'Removed from catalog or not yet synced',
-                            'Usunięta z katalogu lub jeszcze niezsynchronizowana',
-                          ),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (timeLabel.isNotEmpty)
-                              Text(
-                                timeLabel,
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(
-                                      color: colorScheme.onSurfaceVariant,
-                                    ),
-                              ),
-                            IconButton(
-                              tooltip: s.t('Remove', 'Usuń'),
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () => unawaited(
-                                ref
-                                    .read(libraryControllerProvider.notifier)
-                                    .removeHistoryEntry(entry.storageKey),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
+                final resolved = resolvedByKey[entry.storageKey]!;
+                tile = SongListTile(item: resolved, trailingMeta: timeLabel);
               }
               return Column(
                 mainAxisSize: MainAxisSize.min,
