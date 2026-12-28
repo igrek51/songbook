@@ -7,7 +7,7 @@ import 'client_info_stub.dart'
 /// Current Songbook application version.
 const String kAppVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '2.0.5',
+  defaultValue: 'dev',
 );
 
 /// Device-local KV key storing the last app version the user has opened.

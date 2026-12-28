@@ -16,9 +16,10 @@ endif
 JAVA_HOME ?= /usr/lib/jvm/java-21-openjdk-amd64
 ADB := $(ANDROID_HOME)/platform-tools/adb
 
+APP_VERSION := $(shell awk '/^version:/ {print $$2}' $(FLUTTER_DIR)/pubspec.yaml | cut -d+ -f1)
 APP_GIT_DESCRIBE := $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
 APP_BUILD_TIME := $(shell date -u "+%Y-%m-%d %H:%M UTC")
-DART_DEFINES := --dart-define=APP_GIT_DESCRIBE="$(APP_GIT_DESCRIBE)" --dart-define=APP_BUILD_TIME="$(APP_BUILD_TIME)"
+DART_DEFINES := --dart-define=APP_VERSION="$(APP_VERSION)" --dart-define=APP_GIT_DESCRIBE="$(APP_GIT_DESCRIBE)" --dart-define=APP_BUILD_TIME="$(APP_BUILD_TIME)"
 
 # --- Docs ---
 

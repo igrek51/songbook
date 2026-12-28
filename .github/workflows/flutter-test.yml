@@ -43,8 +43,10 @@ jobs:
 
       - name: Build Web PWA (/app/)
         run: |
+          APP_VERSION="$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)"
           GIT_DESCRIBE="$(git describe --tags --always --dirty)"
           BUILD_TIME="$(date -u '+%Y-%m-%d %H:%M UTC')"
           flutter build web --release --base-href=/app/ \
+            --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=APP_GIT_DESCRIBE="$GIT_DESCRIBE" \
             --dart-define=APP_BUILD_TIME="$BUILD_TIME"
