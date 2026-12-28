@@ -17,6 +17,7 @@ import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
+import 'package:songbook/features/admin/admin_artist_picker.dart';
 import 'package:songbook/features/admin/admin_proposal_editor_screen.dart';
 import 'package:songbook/features/admin/admin_service.dart';
 import 'package:songbook/features/admin/admin_song_editor_screen.dart';
@@ -182,8 +183,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Review & Edit Proposal'), findsOneWidget);
 
-        // Diacritic-free "Dzem" auto-matched to official artist chip "Dżem"!
-        expect(find.widgetWithText(InputChip, 'Dżem'), findsOneWidget);
+        // Diacritic-free "Dzem" auto-matched to official artist pill "Dżem"!
+        expect(
+          find.descendant(
+            of: find.byType(AdminArtistPicker),
+            matching: find.text('Dżem'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('admin_artist_remove_0')),
+          findsOneWidget,
+        );
 
         // Edit lyrics/chords content and add reviewer note before approving.
         await tester.enterText(
