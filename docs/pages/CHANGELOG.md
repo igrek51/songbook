@@ -5,6 +5,10 @@ All **user-facing**, notable changes will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-28
+### Added
+- **Ordered song artists**: Songs now preserve an explicit primary and secondary artist order instead of always sorting alphabetically, with move controls in the Admin editor.
+
 ## [2.0.5] - 2026-12-28
 ### Added
 - **AI Composer Edit mode & chat launchers**: Added an **Edit** tab for custom transformations on existing lyrics and chords (with 6 one-tap presets including **Fix Polish diacritics**, **Simplify chords**, and **Format for Songbook**), optional extra instructions in **Compose**, official Songbook Manual formatting links inside generated prompts, and direct **ChatGPT**, **Gemini**, and **Claude** buttons that copy the prompt and open a new chat.
