@@ -5,6 +5,20 @@ All **user-facing**, notable changes will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.5] - 2026-12-28
+### Added
+- **AI Composer Edit mode & chat launchers**: Added an **Edit** tab for custom transformations on existing lyrics and chords (with 6 one-tap presets including **Fix Polish diacritics**, **Simplify chords**, and **Format for Songbook**), optional extra instructions in **Compose**, official Songbook Manual formatting links inside generated prompts, and direct **ChatGPT**, **Gemini**, and **Claude** buttons that copy the prompt and open a new chat.
+- **Persistent Web app URLs**: Refreshing the browser on **Settings** (including category and highlight), **Chord Diagrams** (including the Detector tab), or **Song Preview** now restores the same view.
+- **Store & docs refresh**: Updated Google Play 7-inch tablet, 10-inch tablet/desktop, and Android TV screenshots (EN & PL), added `{section:tab}` documentation to the Chord Format Guide, and replaced code snippets on Displaying Styles with real app screenshots.
+
+### Changed
+- **AI Composer availability & cleanup**: Enabled **AI Helper** for all Song Editor users (no longer admin-only) and switched strictly to prompt-based workflows by removing the BYOK Gemini API tab.
+- **Polish tab label**: Shortened the bottom navigation / side rail tab from `"Moje Piosenki"` to `"Moje"` while keeping `"Moje Piosenki"` in the side drawer, AppBar title, and Settings home-screen picker.
+- **Editor toolbar order**: Swapped **Duplicate** ahead of **Select Line** in the Song Editor toolbar.
+
+### Fixed
+- **iOS standalone PWA status bar & blur**: Switched `apple-mobile-web-app-status-bar-style` from `black-translucent` to `default` and scoped the opaque `#1564C0` top-edge anchor (`max(11px, env(safe-area-inset-top, 0px))`) strictly to iOS standalone mode.
+
 ## [2.0.4] - 2026-12-27
 ### Added
 - **Update changelog snackbar**: Opening a newer version of Songbook for the first time shows a dismissible snackbar with a **Changelog** button (`Zmiany` in Polish). The last seen version is tracked per device.
