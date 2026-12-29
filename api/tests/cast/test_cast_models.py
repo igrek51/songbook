@@ -40,6 +40,7 @@ def test_cast_create_session():
         'view_end': 10.5,
         'visible_text': 'verse 1',
         'mode': 1,
+        'scroll_fraction': 0.53,
     }).raise_for_status()
 
     response = client.get(f'/api/cast/{session_id}', headers={AUTH_HEADER: device_id}).json()
@@ -65,5 +66,6 @@ def test_cast_create_session():
         'view_end': 10.5,
         'visible_text': 'verse 1',
         'mode': 1,
+        'scroll_fraction': 0.53,
     }
     assert response['chat_messages'] == []

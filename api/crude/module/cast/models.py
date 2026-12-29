@@ -36,6 +36,7 @@ class CastSession(models.Model):
     # current scroll state
     scroll_view_start = models.DecimalField(max_digits=8, decimal_places=3, default=0)
     scroll_view_end = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    scroll_fraction = models.FloatField(null=True, blank=True)
     scroll_visible_text = models.TextField(blank=True, null=True)
     scroll_mode = models.IntegerField(null=True)
 

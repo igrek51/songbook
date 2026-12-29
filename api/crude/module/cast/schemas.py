@@ -36,6 +36,7 @@ class CastScroll(BaseModel):
     visible_text: str | None
     # Cast Scroll Control mode: 0 = None, 1 = share scroll, 2 = slides 1, 3 = slides 2, 4 = slides 4, 5 = slides 8
     mode: int | None
+    scroll_fraction: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class CastTranspose(BaseModel):

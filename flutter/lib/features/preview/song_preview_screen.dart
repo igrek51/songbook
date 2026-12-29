@@ -22,6 +22,7 @@ import '../account/account_screens.dart';
 import '../admin/admin_service.dart';
 import '../admin/admin_song_editor_screen.dart';
 import '../cast/cast_controller.dart';
+import '../cast/cast_models.dart';
 import '../cast/cast_preview_bar.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
@@ -181,6 +182,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   bool _presenterBroadcastedInitial = false;
   double _lastObservedCanvasScrollY = 0;
   double _lastAppliedCastScrollStart = -1;
+  double _lastAppliedCastScrollFraction = -1;
   String? _lastCastSongId;
   bool _spectatorShowFullLyrics = false;
   bool _spectatorScrollPaused = false;
@@ -282,6 +284,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
       _lastPipelineResult = null;
       _presenterBroadcastedInitial = false;
       _lastAppliedCastScrollStart = -1;
+      _lastAppliedCastScrollFraction = -1;
       _lastCastSongId = null;
       _spectatorShowFullLyrics = false;
       _spectatorScrollPaused = false;
@@ -911,13 +914,34 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           _canvasController.viewportHeightPx / _canvasController.lineHeightPx;
       endLines = startLines + visibleLines;
     }
+    final maxScrollY = _canvasController.maxScrollY;
+    final scrollFraction = maxScrollY > 0
+        ? (_canvasController.scrollY / maxScrollY).clamp(0.0, 1.0)
+        : 0.0;
     ref
         .read(castControllerProvider.notifier)
         .broadcastScrollThrottled(
           viewStartLines: startLines,
           viewEndLines: endLines,
           visibleText: visibleText,
+          scrollFraction: scrollFraction,
         );
+  }
+
+  double _resolveCastTargetScrollY(CastScroll scroll) {
+    final fraction = scroll.scrollFraction;
+    if (fraction != null) {
+      return fraction.clamp(0.0, 1.0) * _canvasController.maxScrollY;
+    }
+    return scroll.viewStart * _canvasController.lineHeightPx;
+  }
+
+  bool _shouldApplyCastScroll(CastScroll scroll) {
+    final fraction = scroll.scrollFraction;
+    if (fraction != null) {
+      return (fraction - _lastAppliedCastScrollFraction).abs() > 0.001;
+    }
+    return (scroll.viewStart - _lastAppliedCastScrollStart).abs() > 0.05;
   }
 
   Future<void> _loadSongTweaks() async {
@@ -1472,6 +1496,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
             ? cast.session!.songTransposition!.remainder(12)
             : 0;
         _lastAppliedCastScrollStart = -1;
+        _lastAppliedCastScrollFraction = -1;
         if (hadPreviousSong ||
             nextTransposition != _transposition ||
             _userCapo != null ||
@@ -1525,13 +1550,14 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           cast.followScroll &&
           !_spectatorScrollPaused &&
           remoteScroll != null &&
-          (remoteScroll.viewStart - _lastAppliedCastScrollStart).abs() > 0.05) {
+          _shouldApplyCastScroll(remoteScroll)) {
         _lastAppliedCastScrollStart = remoteScroll.viewStart;
+        _lastAppliedCastScrollFraction = remoteScroll.scrollFraction ?? -1;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _canvasController.lineHeightPx > 0) {
-            final targetPx =
-                remoteScroll.viewStart * _canvasController.lineHeightPx;
-            _canvasController.animateScrollToY(targetPx);
+            _canvasController.animateScrollToY(
+              _resolveCastTargetScrollY(remoteScroll),
+            );
           }
         });
       }
@@ -2506,10 +2532,11 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                               if (scroll != null &&
                                   _canvasController.lineHeightPx > 0) {
                                 _lastAppliedCastScrollStart = scroll.viewStart;
-                                final targetPx =
-                                    scroll.viewStart *
-                                    _canvasController.lineHeightPx;
-                                _canvasController.animateScrollToY(targetPx);
+                                _lastAppliedCastScrollFraction =
+                                    scroll.scrollFraction ?? -1;
+                                _canvasController.animateScrollToY(
+                                  _resolveCastTargetScrollY(scroll),
+                                );
                               }
                             },
                           ),

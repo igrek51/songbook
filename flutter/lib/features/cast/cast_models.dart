@@ -152,19 +152,25 @@ class CastScroll {
     required this.viewEnd,
     this.visibleText,
     this.mode = CastScrollControl.shareScroll,
+    this.scrollFraction,
   });
 
   final double viewStart;
   final double viewEnd;
   final String? visibleText;
   final CastScrollControl mode;
+  final double? scrollFraction;
 
   factory CastScroll.fromJson(Map<String, Object?> json) {
+    final rawFraction = json['scroll_fraction'];
     return CastScroll(
       viewStart: (json['view_start'] as num?)?.toDouble() ?? 0.0,
       viewEnd: (json['view_end'] as num?)?.toDouble() ?? 0.0,
       visibleText: json['visible_text'] as String?,
       mode: CastScrollControl.fromId((json['mode'] as num?)?.toInt()),
+      scrollFraction: rawFraction is num
+          ? rawFraction.toDouble().clamp(0.0, 1.0)
+          : null,
     );
   }
 
@@ -173,6 +179,7 @@ class CastScroll {
     'view_end': viewEnd,
     'visible_text': visibleText,
     'mode': mode.id,
+    if (scrollFraction != null) 'scroll_fraction': scrollFraction,
   };
 }
 

@@ -19,6 +19,7 @@ class SongScrolledEvent(BaseModel):
     view_end: float
     visible_text: str | None
     mode: int | None
+    scroll_fraction: float | None = None
 
 
 class SongTransposedEvent(BaseModel):

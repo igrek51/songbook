@@ -786,6 +786,7 @@ class CastController extends Notifier<CastUiState> {
     required double viewStartLines,
     required double viewEndLines,
     String? visibleText,
+    double? scrollFraction,
   }) {
     if (!state.isPresenter ||
         state.shortId == null ||
@@ -797,6 +798,7 @@ class CastController extends Notifier<CastUiState> {
       viewEnd: viewEndLines,
       visibleText: visibleText,
       mode: state.scrollMode,
+      scrollFraction: scrollFraction?.clamp(0.0, 1.0),
     );
     if (_scrollThrottleTimer != null) return;
     _scrollThrottleTimer = Timer(const Duration(milliseconds: 250), () {

@@ -19,6 +19,7 @@ import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/features/cast/cast_controller.dart';
+import 'package:songbook/features/cast/cast_models.dart';
 import 'package:songbook/features/cast/cast_preview_bar.dart';
 import 'package:songbook/features/cast/cast_service.dart';
 import 'package:songbook/features/catalog/catalog_search_engine.dart';
@@ -3415,6 +3416,35 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(ctrl.scrollY, closeTo(beforeStop, 0.5));
+    },
+  );
+
+  test(
+    'CastScroll preserves scroll_fraction in JSON and omits it when null',
+    () {
+      const withFraction = CastScroll(
+        viewStart: 12.0,
+        viewEnd: 24.0,
+        scrollFraction: 0.53,
+      );
+      expect(withFraction.toJson()['scroll_fraction'], 0.53);
+      final parsed = CastScroll.fromJson(withFraction.toJson());
+      expect(parsed.scrollFraction, 0.53);
+      expect(parsed.viewStart, 12.0);
+
+      final clamped = CastScroll.fromJson(const {
+        'view_start': 5.0,
+        'view_end': 10.0,
+        'scroll_fraction': 1.4,
+      });
+      expect(clamped.scrollFraction, 1.0);
+
+      final legacy = CastScroll.fromJson(const {
+        'view_start': 5.0,
+        'view_end': 10.0,
+      });
+      expect(legacy.scrollFraction, isNull);
+      expect(legacy.toJson().containsKey('scroll_fraction'), isFalse);
     },
   );
 }

@@ -1089,7 +1089,8 @@ Editor conflicts use last-write-wins with `update_timestamp`.
     "view_start": 0.0,
     "view_end": 10.5,
     "visible_text": "lyrics",
-    "mode": 1
+    "mode": 1,
+    "scroll_fraction": 0.53
   },
   "chat_messages": [
     {

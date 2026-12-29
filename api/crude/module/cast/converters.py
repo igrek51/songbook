@@ -61,6 +61,7 @@ def session_to_scroll_schema(model: models.CastSession) -> schemas.CastScroll | 
         view_end=model.scroll_view_end,
         visible_text=model.scroll_visible_text,
         mode=model.scroll_mode,
+        scroll_fraction=model.scroll_fraction,
     )
 
 

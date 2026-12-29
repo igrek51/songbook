@@ -248,6 +248,7 @@ def select_cast_song(session: models.CastSession, member: models.CastMember, pay
     session.song_transposition = payload.song_transposition
     session.scroll_view_start = 0
     session.scroll_view_end = 0
+    session.scroll_fraction = None
     session.scroll_visible_text = None
     session.scroll_mode = None
     session.update_time = now()
@@ -276,6 +277,7 @@ def deselect_cast_song(session: models.CastSession, member: models.CastMember):
     session.song_transposition = None
     session.scroll_view_start = 0
     session.scroll_view_end = 0
+    session.scroll_fraction = None
     session.scroll_visible_text = None
     session.scroll_mode = None
     session.update_time = now()
@@ -289,6 +291,7 @@ def deselect_cast_song(session: models.CastSession, member: models.CastMember):
 def scroll_cast_song(session: models.CastSession, member: models.CastMember, payload: schemas.CastScroll):
     session.scroll_view_start = payload.view_start
     session.scroll_view_end = payload.view_end
+    session.scroll_fraction = payload.scroll_fraction
     session.scroll_visible_text = payload.visible_text
     session.scroll_mode = payload.mode
     session.update_time = now()
@@ -299,6 +302,7 @@ def scroll_cast_song(session: models.CastSession, member: models.CastMember, pay
         view_end=payload.view_end,
         visible_text=payload.visible_text,
         mode=payload.mode,
+        scroll_fraction=payload.scroll_fraction,
     ))
     metric_cast_session_data_updated.inc()
     log.debug('Cast Song scrolled', view_start=payload.view_start, view_end=payload.view_end, member=member.name, session=session.short_id)
