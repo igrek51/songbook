@@ -1,0 +1,36 @@
+Categories:
+  - Multimedia
+License: GPL-3.0-or-later
+AuthorName: igrek51
+SourceCode: https://github.com/igrek51/songbook
+IssueTracker: https://github.com/igrek51/songbook/issues
+Changelog: https://github.com/igrek51/songbook/blob/master/docs/pages/CHANGELOG.md
+
+AutoName: Songbook
+
+RepoType: git
+Repo: https://github.com/igrek51/songbook.git
+
+Builds:
+  - versionName: 2.1.0
+    versionCode: 2006
+    commit: 2.1.0
+    subdir: flutter
+    srclibs:
+      - flutter@3.50.3
+    prebuild:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - sed -i '/com.google.android.play:review-ktx/d' android/app/build.gradle.kts
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get
+    scandelete:
+      - .pub-cache
+    build:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter build apk --release --flavor foss --no-tree-shake-icons --dart-define=APP_VERSION=$$VERSION$$ --dart-define=APP_GIT_DESCRIBE=$$VERSION$$
+    output: build/app/outputs/flutter-apk/app-foss-release.apk
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 2.1.0
+CurrentVersionCode: 2006
