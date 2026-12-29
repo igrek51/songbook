@@ -156,9 +156,16 @@ class LyricsCanvasController extends ChangeNotifier
   bool get isOverscrolledX => _scrollX < -0.5 || _scrollX > maxScrollX + 0.5;
 
   VoidCallback? _onCancelAnimations;
+  void Function(double targetY, Duration? duration)? _onAnimateScrollY;
 
   void _attachAnimationCanceller(VoidCallback? callback) {
     _onCancelAnimations = callback;
+  }
+
+  void _attachScrollAnimator(
+    void Function(double targetY, Duration? duration)? callback,
+  ) {
+    _onAnimateScrollY = callback;
   }
 
   @override
@@ -232,6 +239,21 @@ class LyricsCanvasController extends ChangeNotifier
     _scrollY = nextY;
     _scrollX = nextX;
     notifyListeners();
+  }
+
+  /// Smoothly scrolls vertically to [targetY] (clamped to `[0, maxScrollY]`)
+  /// without triggering manual-scroll callbacks (so SongCast spectators keep
+  /// following instead of pausing). Falls back to an immediate clamped jump
+  /// when no canvas widget is attached.
+  void animateScrollToY(double targetY, {Duration? duration}) {
+    final clamped = targetY.clamp(0.0, maxScrollY);
+    if ((clamped - _scrollY).abs() < 0.5) return;
+    final animator = _onAnimateScrollY;
+    if (animator != null && (duration == null || duration > Duration.zero)) {
+      animator(clamped, duration);
+    } else {
+      scrollByPixels(dy: clamped - _scrollY);
+    }
   }
 
   /// Interactive touch drag with progressive rubber-band overscroll resistance
@@ -502,6 +524,9 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
 
   late final AnimationController _verticalScrollAnim;
   late final AnimationController _horizontalScrollAnim;
+  late final AnimationController _programmaticScrollAnim;
+  double _programmaticFromY = 0.0;
+  double _programmaticToY = 0.0;
 
   ArrangedLyricsResult? _cachedResult;
   FlutterTextWidthMeasurer? _cachedMeasurer;
@@ -534,7 +559,10 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
       ..addListener(_onVerticalAnimTick);
     _horizontalScrollAnim = AnimationController.unbounded(vsync: this)
       ..addListener(_onHorizontalAnimTick);
+    _programmaticScrollAnim = AnimationController(vsync: this)
+      ..addListener(_onProgrammaticScrollTick);
     widget.controller._attachAnimationCanceller(_stopScrollAnimations);
+    widget.controller._attachScrollAnimator(_startProgrammaticScrollToY);
   }
 
   @override
@@ -542,7 +570,9 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller._attachAnimationCanceller(null);
+      oldWidget.controller._attachScrollAnimator(null);
       widget.controller._attachAnimationCanceller(_stopScrollAnimations);
+      widget.controller._attachScrollAnimator(_startProgrammaticScrollToY);
     }
     if (oldWidget.rawContent != widget.rawContent ||
         oldWidget.separateTabs != widget.separateTabs) {
@@ -554,8 +584,10 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
   void dispose() {
     _tapHighlightTimer?.cancel();
     widget.controller._attachAnimationCanceller(null);
+    widget.controller._attachScrollAnimator(null);
     _verticalScrollAnim.dispose();
     _horizontalScrollAnim.dispose();
+    _programmaticScrollAnim.dispose();
     super.dispose();
   }
 
@@ -573,7 +605,38 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
       }
       _horizontalScrollAnim.stop();
     }
+    if (_programmaticScrollAnim.isAnimating) {
+      _programmaticScrollAnim.stop();
+    }
     return stoppedMoving;
+  }
+
+  void _startProgrammaticScrollToY(double targetY, Duration? duration) {
+    final ctrl = widget.controller;
+    final clampedTarget = targetY.clamp(0.0, ctrl.maxScrollY);
+    final startY = ctrl.scrollY.clamp(0.0, ctrl.maxScrollY);
+    final deltaPx = (clampedTarget - startY).abs();
+    if (deltaPx < 0.5) return;
+    _stopScrollAnimations();
+    _programmaticFromY = startY;
+    _programmaticToY = clampedTarget;
+    final effectiveDuration =
+        duration ??
+        Duration(
+          milliseconds: (deltaPx / 1500.0 * 300.0).round().clamp(240, 450),
+        );
+    _programmaticScrollAnim
+      ..duration = effectiveDuration
+      ..value = 0.0;
+    unawaited(_programmaticScrollAnim.forward());
+  }
+
+  void _onProgrammaticScrollTick() {
+    final ctrl = widget.controller;
+    final t = Curves.easeOutCubic.transform(_programmaticScrollAnim.value);
+    final nextY = (_programmaticFromY + (_programmaticToY - _programmaticFromY) * t)
+        .clamp(0.0, ctrl.maxScrollY);
+    ctrl.setScrollFromSimulation(y: nextY);
   }
 
   void _onVerticalAnimTick() {

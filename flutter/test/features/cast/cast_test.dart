@@ -3341,6 +3341,82 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'LyricsCanvasController.animateScrollToY scrolls smoothly without firing manual scroll callbacks and cancels on drag',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 320);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final ctrl = LyricsCanvasController();
+      addTearDown(ctrl.dispose);
+      final manualDeltas = <double>[];
+      final lyrics = List.generate(40, (i) => 'Line $i sample lyrics').join('\n');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LyricsCanvasWidget(
+              controller: ctrl,
+              rawContent: lyrics,
+              sourceNotation: ChordsNotation.english,
+              targetNotation: ChordsNotation.english,
+              displayStyle: ChordsDisplayStyle.chordsInline,
+              fontFamily: FontFamilyPreference.sans,
+              fontSize: 20,
+              transposition: 0,
+              forceSharps: false,
+              horizontalScroll: false,
+              showEyeFocus: false,
+              onManualScrollLines: manualDeltas.add,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final targetY = ctrl.lineHeightPx * 8;
+      expect(targetY, greaterThan(0));
+      expect(ctrl.scrollY, 0.0);
+
+      // Animate to targetY -> starts smoothly, does not jump immediately.
+      ctrl.animateScrollToY(targetY);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final midY = ctrl.scrollY;
+      expect(midY, greaterThan(0.0));
+      expect(midY, lessThan(targetY));
+      expect(manualDeltas, isEmpty);
+
+      // Retarget mid-flight to a further line -> glides smoothly without resetting to 0.
+      final secondTargetY = ctrl.lineHeightPx * 12;
+      ctrl.animateScrollToY(secondTargetY);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final midY2 = ctrl.scrollY;
+      expect(midY2, greaterThan(midY));
+      expect(midY2, lessThan(secondTargetY));
+      expect(manualDeltas, isEmpty);
+
+      await tester.pumpAndSettle();
+      expect(ctrl.scrollY, closeTo(secondTargetY, 0.5));
+      expect(manualDeltas, isEmpty);
+
+      // Pointer down / drag cancels an active follow animation immediately.
+      ctrl.animateScrollToY(0.0, duration: const Duration(milliseconds: 400));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final beforeStop = ctrl.scrollY;
+      expect(beforeStop, lessThan(secondTargetY));
+      final gesture = await tester.startGesture(const Offset(200, 160));
+      await tester.pump(const Duration(milliseconds: 250));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(ctrl.scrollY, closeTo(beforeStop, 0.5));
+    },
+  );
 }
 
 class _ControllableReadyWsChannel implements WebSocketChannel {

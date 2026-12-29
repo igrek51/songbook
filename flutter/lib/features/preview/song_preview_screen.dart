@@ -1531,9 +1531,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
           if (mounted && _canvasController.lineHeightPx > 0) {
             final targetPx =
                 remoteScroll.viewStart * _canvasController.lineHeightPx;
-            _canvasController.scrollByPixels(
-              dy: targetPx - _canvasController.scrollY,
-            );
+            _canvasController.animateScrollToY(targetPx);
           }
         });
       }
@@ -2511,9 +2509,7 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
                                 final targetPx =
                                     scroll.viewStart *
                                     _canvasController.lineHeightPx;
-                                _canvasController.scrollByPixels(
-                                  dy: targetPx - _canvasController.scrollY,
-                                );
+                                _canvasController.animateScrollToY(targetPx);
                               }
                             },
                           ),
