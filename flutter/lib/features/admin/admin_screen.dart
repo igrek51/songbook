@@ -507,6 +507,7 @@ class _AuthenticatedAdminViewState
 
   Widget _buildProposalsTab(ColorScheme colorScheme) {
     final s = AppStrings.of(context);
+    final publicSongs = ref.watch(libraryControllerProvider).publicSongs;
     final filterBar = Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       child: Wrap(
@@ -580,29 +581,64 @@ class _AuthenticatedAdminViewState
             separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (context, idx) {
               final p = _proposals[idx];
+              final duplicateMatch = (p.originalSongId == null && p.isPending)
+                  ? findOfficialCatalogSongMatch(
+                      publicSongs,
+                      title: p.title,
+                      artist: p.artist ?? '',
+                    )
+                  : null;
+              final metaText = [
+                if (p.artist != null && p.artist!.isNotEmpty) p.artist!,
+                if (p.language != null && p.language!.isNotEmpty)
+                  p.language!.toUpperCase(),
+                if (p.originalSongId != null) s.t('Update', 'Poprawka'),
+                if (!p.isPending) p.status.toUpperCase(),
+                if (p.submittedAt != null) formatShortDateTime(p.submittedAt),
+              ].join(' · ');
               return ListTile(
                 leading: Icon(
-                  p.originalSongId != null
-                      ? Icons.difference_outlined
-                      : Icons.queue_music_outlined,
-                  color: colorScheme.primary,
+                  duplicateMatch != null
+                      ? Icons.warning_amber_rounded
+                      : (p.originalSongId != null
+                            ? Icons.difference_outlined
+                            : Icons.queue_music_outlined),
+                  color: duplicateMatch != null
+                      ? colorScheme.tertiary
+                      : colorScheme.primary,
                 ),
                 title: Text(
                   p.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: Text(
-                  [
-                    if (p.artist != null && p.artist!.isNotEmpty) p.artist!,
-                    if (p.language != null && p.language!.isNotEmpty)
-                      p.language!.toUpperCase(),
-                    if (p.originalSongId != null) s.t('Update', 'Poprawka'),
-                    if (!p.isPending) p.status.toUpperCase(),
-                    if (p.submittedAt != null) formatShortDateTime(p.submittedAt),
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      metaText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (duplicateMatch != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          s.t(
+                            'Already in catalog: "${duplicateMatch.title}" (${duplicateMatch.artistsDisplay})',
+                            'Już w katalogu: "${duplicateMatch.title}" (${duplicateMatch.artistsDisplay})',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: colorScheme.tertiary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ),
+                  ],
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => unawaited(_reviewProposal(p)),

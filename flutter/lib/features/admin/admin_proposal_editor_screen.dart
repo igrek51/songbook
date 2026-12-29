@@ -392,11 +392,11 @@ class _AdminProposalEditorScreenState
     final colorScheme = Theme.of(context).colorScheme;
     final p = widget.proposal;
 
-    // Detect potential duplicate official song when not yet linked to a target song.
+    // Detect potential duplicate official song for pending new-song proposals.
     final artistForDupCheck = _selectedArtists.isNotEmpty
-        ? _selectedArtists.first.name
+        ? _selectedArtists.map((a) => a.name).join(', ')
         : (_initialArtistSearch ?? p.artist ?? '');
-    final duplicateMatch = _targetSong == null
+    final duplicateMatch = (_targetSong == null && p.isPending)
         ? findOfficialCatalogSongMatch(
             library.publicSongs,
             title: _titleCtrl.text,
@@ -498,7 +498,8 @@ class _AdminProposalEditorScreenState
         children: [
           if (duplicateMatch != null)
             Material(
-              color: colorScheme.tertiaryContainer.withValues(alpha: 0.65),
+              key: const ValueKey<String>('admin_proposal_duplicate_warning'),
+              color: colorScheme.tertiaryContainer,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,

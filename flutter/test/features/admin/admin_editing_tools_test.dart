@@ -755,5 +755,181 @@ void main() {
         expect(find.text('Open Editor'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Admin proposals list and review screen warn when a pending new-song proposal already exists in catalog',
+      (tester) async {
+        tester.view.physicalSize = const Size(1100, 820);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        final kv = InMemorySecureKvStore();
+        await DeviceIdentityService(kv).setAdminToken('valid-admin-token');
+
+        await catalogStore.upsertArtists(const [
+          Artist(id: 'art-pf', name: 'Pink Floyd'),
+          Artist(id: 'art-dzem', name: 'Dżem'),
+        ]);
+        await catalogStore.upsertSongs([
+          Song(
+            id: 'song-list',
+            title: 'List do M.',
+            artists: const [Artist(id: 'art-dzem', name: 'Dżem')],
+            versions: [
+              SongVersion(
+                id: 'ver-list',
+                songId: 'song-list',
+                versionNumber: 1,
+                isDefault: true,
+                language: 'pl',
+                content: '[Cm]Mamo',
+              ),
+            ],
+          ),
+          Song(
+            id: 'song-wish',
+            title: 'Wish You Were Here',
+            artists: const [
+              Artist(id: 'art-pf', name: 'Pink Floyd'),
+              Artist(id: 'art-dzem', name: 'Dżem'),
+            ],
+            versions: [
+              SongVersion(
+                id: 'ver-wish',
+                songId: 'song-wish',
+                versionNumber: 1,
+                isDefault: true,
+                language: 'en',
+                content: '[G]So, so you think',
+              ),
+            ],
+          ),
+        ]);
+
+        final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
+        dio.httpClientAdapter = _CapturingMockAdapter((opts, body) async {
+          if (opts.path == '/admin/me') {
+            return (200, {
+              'id': 'tok-1',
+              'name': 'admin-dev',
+              'scopes': ['proposals:review', 'songs:write', 'feedback:reply'],
+              'created_at': '2026-12-01T00:00:00Z',
+            });
+          }
+          if (opts.path == '/admin/proposals') {
+            return (200, {
+              'proposals': [
+                {
+                  'id': 'prop-dup-pending',
+                  'title': 'list do m.',
+                  'artist': 'dzem',
+                  'content': '[Cm]Mamo updated',
+                  'language': 'pl',
+                  'status': 'proposed',
+                  'source': 'app',
+                  'submitted_at': '2026-12-29T12:00:00Z',
+                  'updated_at': '2026-12-29T12:00:00Z',
+                },
+                {
+                  'id': 'prop-dup-multi',
+                  'title': 'wish you were here',
+                  'artist': 'Dżem, Pink Floyd',
+                  'content': '[G]So, so you think',
+                  'language': 'en',
+                  'status': 'proposed',
+                  'source': 'app',
+                  'submitted_at': '2026-12-29T12:05:00Z',
+                  'updated_at': '2026-12-29T12:05:00Z',
+                },
+                {
+                  'id': 'prop-approved',
+                  'title': 'List do M.',
+                  'artist': 'Dżem',
+                  'content': '[Cm]Mamo',
+                  'language': 'pl',
+                  'status': 'approved',
+                  'source': 'app',
+                  'submitted_at': '2026-12-28T12:00:00Z',
+                  'updated_at': '2026-12-28T12:00:00Z',
+                },
+              ],
+              'has_more': false,
+            });
+          }
+          if (opts.path == '/admin/song-requests') {
+            return (200, {'requests': <Object?>[], 'has_more': false});
+          }
+          if (opts.path == '/admin/feedback/threads') {
+            return (200, {'threads': <Object?>[], 'has_more': false});
+          }
+          if (opts.path.startsWith('/catalog')) {
+            return (503, const <String, Object?>{'detail': 'Offline in test'});
+          }
+          return (200, const <String, Object?>{});
+        });
+
+        final router = createAppRouter(initialLocation: AppRoutes.admin);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(kv),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              songbookDioProvider.overrideWithValue(dio),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Pending lowercased/diacritic-free & reordered multi-artist proposals warn on list.
+        expect(
+          find.text('Already in catalog: "List do M." (Dżem)'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Already in catalog: "Wish You Were Here" (Pink Floyd, Dżem)'),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.warning_amber_rounded), findsNWidgets(2));
+
+        // Opening the proposal shows the review warning banner and allows linking.
+        await tester.tap(find.text('list do m.'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('admin_proposal_duplicate_warning')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            'Official catalog already has "List do M." (Dżem)',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('Link song'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('admin_proposal_duplicate_warning')),
+          findsNothing,
+        );
+        expect(
+          find.text('Updating official: "List do M."'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

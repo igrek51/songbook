@@ -37,13 +37,19 @@ Song? findOfficialCatalogSongMatch(
   final normTitle = _normalizeCatalogMatchKey(title);
   final normArtist = _normalizeCatalogMatchKey(artist);
   if (normTitle.isEmpty || normArtist.isEmpty) return null;
+  final artistParts = artist
+      .split(',')
+      .map(_normalizeCatalogMatchKey)
+      .where((p) => p.isNotEmpty)
+      .toSet();
   for (final song in publicSongs) {
     if (_normalizeCatalogMatchKey(song.title) != normTitle) continue;
     if (_normalizeCatalogMatchKey(song.artistsDisplay) == normArtist) {
       return song;
     }
     for (final a in song.artists) {
-      if (_normalizeCatalogMatchKey(a.name) == normArtist) {
+      final normA = _normalizeCatalogMatchKey(a.name);
+      if (normA == normArtist || artistParts.contains(normA)) {
         return song;
       }
     }
