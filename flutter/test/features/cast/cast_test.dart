@@ -3478,6 +3478,285 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'SongCast percentage scroll syncs 0%, 53%, and 100% linearly between small-font phone presenter and large-font desktop spectator',
+    (tester) async {
+      final lyrics = List.generate(
+        45,
+        (i) => '[G]Line $i sample [C]lyrics for [D]scroll sync test',
+      ).join('\n');
+
+      // 1. Capture presenter scroll_fraction at 0%, 53%, and 100% on a phone (390x844, 14pt).
+      final capturedScrolls = <CastScroll>[];
+      final phoneDb = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(phoneDb.close);
+      final phoneCatalog = DriftCatalogStore(phoneDb);
+      final phoneUser = DriftUserDataStore(phoneDb);
+      await phoneUser.saveSettings(AppSettings(fontSize: 14.0));
+      final songItem = SongListItem.fromCustom(
+        CustomSong(
+          id: 'song-sync-pct',
+          title: 'Scroll Test Song',
+          artist: 'Tester',
+          content: lyrics,
+        ),
+      );
+      await phoneUser.upsertCustomSong(songItem.customSong!);
+
+      final phoneWs = StreamController<Object?>.broadcast();
+      addTearDown(phoneWs.close);
+      final phoneDio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      var serverScroll = <String, Object?>{
+        'view_start': 0.0,
+        'view_end': 10.0,
+        'visible_text': null,
+        'mode': CastScrollControl.shareScroll.id,
+        'scroll_fraction': 0.0,
+      };
+      Map<String, Object?> makeSessionJson() => {
+        'short_id': '809102',
+        'create_timestamp': 1700000000,
+        'update_timestamp': 1700000000,
+        'ttl': 3600,
+        'members': [
+          {
+            'public_member_id': 'owner-1',
+            'name': 'Phone Host',
+            'type': 'owner',
+          },
+          {
+            'public_member_id': 'guest-1',
+            'name': 'Desktop Viewer',
+            'type': 'guest',
+          },
+        ],
+        'song': {
+          'id': 'song-sync-pct',
+          'chosen_by': 'owner-1',
+          'title': 'Scroll Test Song',
+          'artist': 'Tester',
+          'content': lyrics,
+          'chords_notation_id': ChordsNotation.english.id,
+          'metadata': const <String, Object?>{},
+        },
+        'scroll': serverScroll,
+        'chat_messages': const <Object?>[],
+      };
+
+      phoneDio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path.endsWith('/cast') && opts.method == 'POST') {
+          return (
+            200,
+            {
+              'short_id': '809102',
+              'public_member_id': 'owner-1',
+              'member_name': 'Phone Host',
+            },
+          );
+        }
+        if (opts.path.endsWith('/cast/809102/scroll') &&
+            opts.method == 'POST') {
+          final body = (opts.data! as Map).map(
+            (k, v) => MapEntry(k.toString(), v),
+          );
+          capturedScrolls.add(CastScroll.fromJson(body));
+          serverScroll = body;
+          return (200, const <String, Object?>{});
+        }
+        if (opts.path.endsWith('/cast/809102') && opts.method == 'GET') {
+          return (200, makeSessionJson());
+        }
+        return (200, const <String, Object?>{});
+      });
+
+      final phoneRouter = createAppRouter(
+        initialLocation: '/song/custom/song-sync-pct',
+      );
+      addTearDown(phoneRouter.dispose);
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(phoneDb),
+            catalogStoreProvider.overrideWithValue(phoneCatalog),
+            userDataStoreProvider.overrideWithValue(phoneUser),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(phoneCatalog),
+            ),
+            castServiceProvider.overrideWithValue(
+              CastService(
+                dio: phoneDio,
+                webSocketConnector: (_) => _FakeWebSocketChannel(phoneWs),
+              ),
+            ),
+            appRouterProvider.overrideWithValue(phoneRouter),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final phoneCtx = tester.element(find.byType(LyricsCanvasWidget));
+      final phoneContainer = ProviderScope.containerOf(phoneCtx);
+      await tester.runAsync(
+        () => phoneContainer
+            .read(castControllerProvider.notifier)
+            .createRoom(memberName: 'Phone Host'),
+      );
+      await tester.pumpAndSettle();
+
+      final phoneCanvas = tester.widget<LyricsCanvasWidget>(
+        find.byType(LyricsCanvasWidget),
+      );
+      final phoneMaxY = phoneCanvas.controller.maxScrollY;
+      expect(phoneMaxY, greaterThan(0));
+
+      Future<CastScroll> drivePresenterToFraction(double fraction) async {
+        final beforeCount = capturedScrolls.length;
+        final target = fraction * phoneMaxY;
+        phoneCanvas.controller.scrollByPixels(
+          dy: target - phoneCanvas.controller.scrollY,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(capturedScrolls.length, greaterThan(beforeCount));
+        return capturedScrolls.last;
+      }
+
+      // Move 53% -> 100% -> 0% so every position triggers a scroll event.
+      final sent53 = await drivePresenterToFraction(0.53);
+      final sent100 = await drivePresenterToFraction(1.0);
+      final sent0 = await drivePresenterToFraction(0.0);
+      expect(sent0.scrollFraction, closeTo(0.0, 0.001));
+      expect(sent53.scrollFraction, closeTo(0.53, 0.005));
+      expect(sent100.scrollFraction, closeTo(1.0, 0.001));
+
+      // Flush unawaited rating-milestone updates on the phone container before replacing it.
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+
+      // 2. Now render spectator on a desktop viewport (1280x720) with MUCH larger font (64pt).
+      final deskDb = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(deskDb.close);
+      final deskCatalog = DriftCatalogStore(deskDb);
+      final deskUser = DriftUserDataStore(deskDb);
+      await deskUser.saveSettings(AppSettings(fontSize: 64.0));
+      final deskWs = StreamController<Object?>.broadcast();
+      addTearDown(deskWs.close);
+      final deskDio = Dio(
+        BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'),
+      );
+      deskDio.httpClientAdapter = _MockCastAdapter((opts) async {
+        if (opts.path.endsWith('/cast/809102/join') && opts.method == 'POST') {
+          return (
+            200,
+            {
+              'short_id': '809102',
+              'public_member_id': 'guest-1',
+              'member_name': 'Desktop Viewer',
+            },
+          );
+        }
+        if (opts.path.endsWith('/cast/809102') && opts.method == 'GET') {
+          return (200, makeSessionJson());
+        }
+        return (200, const <String, Object?>{});
+      });
+
+      final deskRouter = createAppRouter(initialLocation: AppRoutes.cast);
+      addTearDown(deskRouter.dispose);
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+
+      serverScroll = sent0.toJson();
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(deskDb),
+            catalogStoreProvider.overrideWithValue(deskCatalog),
+            userDataStoreProvider.overrideWithValue(deskUser),
+            secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(deskCatalog),
+            ),
+            castServiceProvider.overrideWithValue(
+              CastService(
+                dio: deskDio,
+                webSocketConnector: (_) => _FakeWebSocketChannel(deskWs),
+              ),
+            ),
+            appRouterProvider.overrideWithValue(deskRouter),
+          ],
+          child: const SongbookApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final deskCtx = tester.element(find.byType(SongbookApp));
+      final deskContainer = ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold).first),
+      );
+      expect(deskCtx, isNotNull);
+      await tester.runAsync(
+        () => deskContainer
+            .read(castControllerProvider.notifier)
+            .joinRoom('809102', memberName: 'Desktop Viewer'),
+      );
+      await tester.pumpAndSettle();
+      deskRouter.go('/song/cast/live');
+      await tester.pumpAndSettle();
+
+      final deskCanvas = tester.widget<LyricsCanvasWidget>(
+        find.byType(LyricsCanvasWidget),
+      );
+      final deskMaxY = deskCanvas.controller.maxScrollY;
+      // Sanity check: desktop 64pt has vastly more scroll range than phone 14pt!
+      expect(deskMaxY, greaterThan(phoneMaxY * 3));
+
+      Future<void> pushRemoteScroll(CastScroll scroll) async {
+        serverScroll = scroll.toJson();
+        await tester.runAsync(
+          () => deskContainer
+              .read(castControllerProvider.notifier)
+              .refreshSession(),
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+      }
+
+      // 0% on phone -> exact 0.0 on desktop.
+      await pushRemoteScroll(sent0);
+      expect(deskCanvas.controller.scrollY, closeTo(0.0, 0.5));
+
+      // 53% on phone -> exact 53% of desktop maxScrollY (NOT viewStart * deskLineHeightPx).
+      await pushRemoteScroll(sent53);
+      expect(deskCanvas.controller.scrollY, closeTo(0.53 * deskMaxY, 2.0));
+
+      // Near-end 99.94% followed by exact 100% -> STILL reaches exact deskMaxY.
+      await pushRemoteScroll(
+        const CastScroll(viewStart: 20, viewEnd: 30, scrollFraction: 0.9994),
+      );
+      await pushRemoteScroll(sent100);
+      expect(deskCanvas.controller.scrollY, closeTo(deskMaxY, 0.5));
+      expect(deskCanvas.controller.canScrollDown, isFalse);
+
+      // Near-top 0.06% followed by exact 0% -> STILL reaches exact 0.0.
+      await pushRemoteScroll(
+        const CastScroll(viewStart: 0.1, viewEnd: 10, scrollFraction: 0.0006),
+      );
+      await pushRemoteScroll(sent0);
+      expect(deskCanvas.controller.scrollY, closeTo(0.0, 0.5));
+    },
+  );
 }
 
 class _ControllableReadyWsChannel implements WebSocketChannel {

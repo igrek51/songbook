@@ -877,7 +877,12 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
 
   void _onCanvasChanged() {
     final y = _canvasController.scrollY;
+    final maxY = _canvasController.maxScrollY;
+    final hitEdge =
+        (y <= 0.0 && _lastObservedCanvasScrollY > 0.0) ||
+        (maxY > 0 && y >= maxY && _lastObservedCanvasScrollY < maxY);
     if (_autoscrollController.isRunning ||
+        hitEdge ||
         (y - _lastObservedCanvasScrollY).abs() > 0.5) {
       _lastObservedCanvasScrollY = y;
       _broadcastPresenterScroll();
@@ -939,7 +944,10 @@ class _SongPreviewScreenState extends ConsumerState<SongPreviewScreen> {
   bool _shouldApplyCastScroll(CastScroll scroll) {
     final fraction = scroll.scrollFraction;
     if (fraction != null) {
-      return (fraction - _lastAppliedCastScrollFraction).abs() > 0.001;
+      final clamped = fraction.clamp(0.0, 1.0);
+      if (clamped <= 0.0 && _lastAppliedCastScrollFraction > 0.0) return true;
+      if (clamped >= 1.0 && _lastAppliedCastScrollFraction < 1.0) return true;
+      return (clamped - _lastAppliedCastScrollFraction).abs() > 0.001;
     }
     return (scroll.viewStart - _lastAppliedCastScrollStart).abs() > 0.05;
   }
