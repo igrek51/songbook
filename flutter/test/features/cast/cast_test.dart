@@ -616,9 +616,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Chat msg 1', findRichText: true), findsOneWidget);
 
-    // Explicit Leave clears the saved previous room code and does NOT offer
+    // Explicit Leave asks for confirmation; Cancel keeps the room active.
+    await tester.tap(find.text('Leave'));
+    await tester.pumpAndSettle();
+    expect(find.text('Leave SongCast room?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('SongCast · #809102'), findsOneWidget);
+    expect(await kv.read(kLastCastRoomKvKey), '809102');
+
+    // Confirming Leave clears the saved previous room code and does NOT offer
     // "Restore room #809102".
     await tester.tap(find.text('Leave'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Leave'));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey<String>('cast_restore_room_card')),

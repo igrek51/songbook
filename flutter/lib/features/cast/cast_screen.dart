@@ -300,8 +300,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
         actions: [
           if (cast.isInRoom)
             TextButton.icon(
-              onPressed: () =>
-                  unawaited(ref.read(castControllerProvider.notifier).leaveRoom()),
+              onPressed: () => unawaited(_confirmLeaveRoom()),
               icon: const Icon(Icons.logout, size: 18),
               label: Text(s.t('Leave', 'Opuść')),
             ),
@@ -311,6 +310,43 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
           ? _buildActiveRoom(context, cast, theme, colorScheme)
           : _buildLobbyHub(context, cast, theme, colorScheme),
     );
+  }
+
+  Future<void> _confirmLeaveRoom() async {
+    final cast = ref.read(castControllerProvider);
+    if (!cast.isInRoom) return;
+    final s = AppStrings.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          s.t('Leave SongCast room?', 'Opuścić pokój SongCast?'),
+        ),
+        content: Text(
+          cast.shortId != null
+              ? s.t(
+                  'Leave room #${cast.shortId}? To stay connected, simply switch to another screen.',
+                  'Opuścić pokój #${cast.shortId}? Aby pozostać w pokoju, po prostu przełącz się na inny ekran.',
+                )
+              : s.t(
+                  'Leave this SongCast room? To stay connected, simply switch to another screen.',
+                  'Opuścić ten pokój SongCast? Aby pozostać w pokoju, po prostu przełącz się na inny ekran.',
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancelLabel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.t('Leave', 'Opuść')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref.read(castControllerProvider.notifier).leaveRoom();
   }
 
   Widget _buildLobbyHub(
