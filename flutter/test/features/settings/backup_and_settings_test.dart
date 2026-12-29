@@ -697,14 +697,19 @@ void main() {
         expect(find.text('Sync Data folder'), findsOneWidget);
         expect(find.text('Sync custom songs after edits'), findsOneWidget);
         expect(find.text('Sync settings automatically'), findsOneWidget);
+        expect(find.text('Sync settings and songs on startup'), findsOneWidget);
         final customSongsSwitch = tester.widget<SwitchListTile>(
           find.byKey(const ValueKey<String>('cloud_sync_custom_songs_switch')),
         );
         final autoSettingsSwitch = tester.widget<SwitchListTile>(
           find.byKey(const ValueKey<String>('cloud_auto_sync_switch')),
         );
+        final startupSyncSwitch = tester.widget<SwitchListTile>(
+          find.byKey(const ValueKey<String>('cloud_sync_on_startup_switch')),
+        );
         expect(customSongsSwitch.value, isTrue);
         expect(autoSettingsSwitch.value, isTrue);
+        expect(startupSyncSwitch.value, isTrue);
         expect(find.text('Import portable backup (JSON)'), findsNothing);
         expect(find.text('Connected to Google Drive.'), findsOneWidget);
 
@@ -1061,6 +1066,7 @@ void main() {
         expect(find.text('Sync & Data'), findsOneWidget);
         expect(find.text('Sync custom songs after edits'), findsOneWidget);
         expect(find.text('Sync settings automatically'), findsOneWidget);
+        expect(find.text('Sync settings and songs on startup'), findsOneWidget);
         expect(
           tester
               .widget<SwitchListTile>(
@@ -1078,6 +1084,22 @@ void main() {
               )
               .value,
           isTrue,
+        );
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.byKey(const ValueKey<String>('cloud_sync_on_startup_switch')),
+              )
+              .value,
+          isTrue,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('cloud_sync_on_startup_switch')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          (await userStore.getSettings()).syncDriveOnStartup,
+          isFalse,
         );
         expect(find.text('Connected to Google Drive.'), findsOneWidget);
       },

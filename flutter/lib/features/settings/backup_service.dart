@@ -834,6 +834,7 @@ class PortableBackupService {
     map.remove('auto_backup_to_local_folder');
     map.remove('sync_backup_automatically');
     map.remove('keep_custom_songs_in_sync');
+    map.remove('sync_drive_on_startup');
     map.remove('custom_song_folders');
     map.remove('custom_songs_ordering_id');
     return map;
@@ -1193,6 +1194,7 @@ class PortableBackupService {
       autoBackupToLocalFolder: local.settings.autoBackupToLocalFolder,
       syncBackupAutomatically: local.settings.syncBackupAutomatically,
       keepCustomSongsInSync: local.settings.keepCustomSongsInSync,
+      syncDriveOnStartup: local.settings.syncDriveOnStartup,
       // Union rating milestones monotonically.
       ratingPromptShown: merged.settings.ratingPromptShown,
       ratingSongsOpenedCount: merged.settings.ratingSongsOpenedCount,

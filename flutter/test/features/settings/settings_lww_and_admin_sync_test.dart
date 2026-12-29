@@ -2,13 +2,16 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbook/core/models/models.dart';
 import 'package:songbook/core/storage/device_identity_service.dart';
 import 'package:songbook/core/storage/drift/drift_catalog_store.dart';
 import 'package:songbook/core/storage/drift/drift_user_data_store.dart';
 import 'package:songbook/core/storage/drift/songbook_database.dart';
+import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/core/storage/user_data_store.dart';
+import 'package:songbook/features/catalog/library_controller.dart';
 import 'package:songbook/features/settings/backup_service.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
@@ -353,5 +356,97 @@ void main() {
     expect(settingsA.fontSize, 26);
     expect(settingsA.colorScheme, ColorSchemePreference.bright);
     expect(await idA.getAdminToken(), 'adm_desktop_token');
+  });
+
+  test('syncDriveOnStartup is device-local, defaults to true, and gates startup sync to 24 hours', () async {
+    expect(AppSettings().syncDriveOnStartup, isTrue);
+    expect(
+      AppSettings.fromJson(const {}).syncDriveOnStartup,
+      isTrue,
+    );
+    expect(
+      PortableBackupService.portableSettingsMap(
+        AppSettings(syncDriveOnStartup: false),
+      ).containsKey('sync_drive_on_startup'),
+      isFalse,
+    );
+
+    final backend = _InMemoryDriveBackend();
+    final db = SongbookDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final kv = InMemorySecureKvStore();
+    final catalogStore = DriftCatalogStore(db);
+    final userStore = DriftUserDataStore(db);
+    final client = await _signedInClient(kv: kv, backend: backend);
+    addTearDown(client.dispose);
+
+    final container = ProviderContainer(
+      overrides: [
+        songbookDatabaseProvider.overrideWithValue(db),
+        catalogStoreProvider.overrideWithValue(catalogStore),
+        userDataStoreProvider.overrideWithValue(userStore),
+        secureKvStoreProvider.overrideWithValue(kv),
+        driveBackupClientProvider.overrideWithValue(client),
+        autoBackgroundSyncEnabledProvider.overrideWithValue(false),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final notifier = container.read(libraryControllerProvider.notifier);
+    await notifier.initialized;
+    final now = DateTime.utc(2026, 12, 29, 18, 0);
+
+    // 1. Toggle disabled -> skips even if never synced.
+    await notifier.updateSettings(
+      AppSettings(
+        syncDriveOnStartup: false,
+        keepCustomSongsInSync: false,
+        syncBackupAutomatically: false,
+        lastDriveBackupTimestamp: 0,
+      ),
+      triggerAutoBackup: false,
+    );
+    expect(await notifier.syncDriveOnStartupIfDue(now: now), isNull);
+
+    // 2. Enabled and synced 23h ago -> skips.
+    await notifier.updateSettings(
+      AppSettings(
+        syncDriveOnStartup: true,
+        keepCustomSongsInSync: false,
+        syncBackupAutomatically: false,
+        lastDriveBackupTimestamp:
+            now.subtract(const Duration(hours: 23)).millisecondsSinceEpoch,
+      ),
+      triggerAutoBackup: false,
+    );
+    expect(await notifier.syncDriveOnStartupIfDue(now: now), isNull);
+
+    // 3. Enabled and last sync 25h ago -> runs full sync even if edit-sync toggles are off.
+    await notifier.updateSettings(
+      AppSettings(
+        syncDriveOnStartup: true,
+        keepCustomSongsInSync: false,
+        syncBackupAutomatically: false,
+        lastDriveBackupTimestamp:
+            now.subtract(const Duration(hours: 25)).millisecondsSinceEpoch,
+      ),
+      triggerAutoBackup: false,
+    );
+    final res = await notifier.syncDriveOnStartupIfDue(now: now);
+    expect(res, isNotNull);
+    expect(res!.syncedCustomSongs, isTrue);
+    expect(res.syncedSettings, isTrue);
+    expect(
+      container.read(libraryControllerProvider).settings.lastDriveBackupTimestamp,
+      greaterThan(0),
+    );
+
+    // 4. Signed out -> skips even when timestamp is 0.
+    await client.signOut();
+    await notifier.updateSettings(
+      AppSettings(syncDriveOnStartup: true, lastDriveBackupTimestamp: 0),
+      triggerAutoBackup: false,
+    );
+    expect(await notifier.syncDriveOnStartupIfDue(now: now), isNull);
   });
 }

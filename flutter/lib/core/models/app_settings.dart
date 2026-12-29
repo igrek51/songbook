@@ -45,6 +45,7 @@ class AppSettings {
     this.autoBackupToLocalFolder = false,
     this.saveCustomSongsBackups = true,
     this.keepCustomSongsInSync = true,
+    this.syncDriveOnStartup = true,
     this.lastDriveBackupTimestamp = 0,
     this.localBackupFolderUri,
     this.ratingPromptShown = false,
@@ -101,6 +102,7 @@ class AppSettings {
   final bool autoBackupToLocalFolder;
   final bool saveCustomSongsBackups;
   final bool keepCustomSongsInSync;
+  final bool syncDriveOnStartup;
   final int lastDriveBackupTimestamp;
   final String? localBackupFolderUri;
   final bool ratingPromptShown;
@@ -151,6 +153,7 @@ class AppSettings {
     bool? autoBackupToLocalFolder,
     bool? saveCustomSongsBackups,
     bool? keepCustomSongsInSync,
+    bool? syncDriveOnStartup,
     int? lastDriveBackupTimestamp,
     String? localBackupFolderUri,
     bool clearLocalBackupFolderUri = false,
@@ -216,6 +219,7 @@ class AppSettings {
           saveCustomSongsBackups ?? this.saveCustomSongsBackups,
       keepCustomSongsInSync:
           keepCustomSongsInSync ?? this.keepCustomSongsInSync,
+      syncDriveOnStartup: syncDriveOnStartup ?? this.syncDriveOnStartup,
       lastDriveBackupTimestamp:
           lastDriveBackupTimestamp ?? this.lastDriveBackupTimestamp,
       localBackupFolderUri: clearLocalBackupFolderUri
@@ -326,6 +330,8 @@ class AppSettings {
           (json['save_custom_songs_backups'] as bool?) ?? true,
       keepCustomSongsInSync:
           (json['keep_custom_songs_in_sync'] as bool?) ?? true,
+      syncDriveOnStartup:
+          (json['sync_drive_on_startup'] as bool?) ?? true,
       lastDriveBackupTimestamp:
           (json['last_drive_backup_timestamp'] as num?)?.toInt() ?? 0,
       localBackupFolderUri: json['local_backup_folder_uri'] as String?,
@@ -386,6 +392,7 @@ class AppSettings {
     'auto_backup_to_local_folder': autoBackupToLocalFolder,
     'save_custom_songs_backups': saveCustomSongsBackups,
     'keep_custom_songs_in_sync': keepCustomSongsInSync,
+    'sync_drive_on_startup': syncDriveOnStartup,
     'last_drive_backup_timestamp': lastDriveBackupTimestamp,
     'local_backup_folder_uri': localBackupFolderUri,
     'rating_prompt_shown': ratingPromptShown,
@@ -443,6 +450,7 @@ class AppSettings {
           autoBackupToLocalFolder == other.autoBackupToLocalFolder &&
           saveCustomSongsBackups == other.saveCustomSongsBackups &&
           keepCustomSongsInSync == other.keepCustomSongsInSync &&
+          syncDriveOnStartup == other.syncDriveOnStartup &&
           lastDriveBackupTimestamp == other.lastDriveBackupTimestamp &&
           localBackupFolderUri == other.localBackupFolderUri &&
           ratingPromptShown == other.ratingPromptShown &&
@@ -494,6 +502,7 @@ class AppSettings {
     autoBackupToLocalFolder,
     saveCustomSongsBackups,
     keepCustomSongsInSync,
+    syncDriveOnStartup,
     lastDriveBackupTimestamp,
     localBackupFolderUri,
     ratingPromptShown,

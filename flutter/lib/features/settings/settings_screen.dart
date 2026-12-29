@@ -313,7 +313,7 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     subtitlePl:
         'Synchronizuj własne piosenki po zmianach oraz ustawienia, playlisty i ulubione',
     keywords:
-        'cloud sync backup google drive auto automatic songbook folder crosstrack custom songs settings kopia chmura dysk synchronizacja',
+        'cloud sync backup google drive auto automatic startup 24h songbook folder crosstrack custom songs settings kopia chmura dysk synchronizacja start uruchomieniu',
     category: _SettingsCategory.backup,
   ),
   _SearchableSettingEntry(
@@ -3159,6 +3159,30 @@ class _BackupAccountSettingsBodyState
                           .read(libraryControllerProvider.notifier)
                           .updateSettings(
                             settings.copyWith(syncBackupAutomatically: v),
+                            triggerAutoBackup: false,
+                          ),
+                    ),
+                  ),
+                  SwitchListTile(
+                    key: const ValueKey<String>('cloud_sync_on_startup_switch'),
+                    title: Text(
+                      s.t(
+                        'Sync settings and songs on startup',
+                        'Synchronizuj ustawienia i piosenki przy starcie',
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.t(
+                        'Runs in the background if no sync happened in the last 24 hours',
+                        'Działa w tle, jeśli w ciągu ostatnich 24 godzin nie było synchronizacji',
+                      ),
+                    ),
+                    value: settings.syncDriveOnStartup,
+                    onChanged: (v) => unawaited(
+                      ref
+                          .read(libraryControllerProvider.notifier)
+                          .updateSettings(
+                            settings.copyWith(syncDriveOnStartup: v),
                             triggerAutoBackup: false,
                           ),
                     ),

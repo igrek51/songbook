@@ -258,6 +258,7 @@ class LegacyV1AutoMigrator {
           autoBackupToLocalFolder: existing.settings.autoBackupToLocalFolder,
           syncBackupAutomatically: existing.settings.syncBackupAutomatically,
           keepCustomSongsInSync: existing.settings.keepCustomSongsInSync,
+          syncDriveOnStartup: existing.settings.syncDriveOnStartup,
           ratingPromptShown: merged.settings.ratingPromptShown,
           ratingSongsOpenedCount: merged.settings.ratingSongsOpenedCount,
           ratingMilestones: merged.settings.ratingMilestones,

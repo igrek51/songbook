@@ -273,17 +273,43 @@ class LibraryController extends Notifier<LibraryState> {
     return DriveSyncScope.all;
   }
 
-  /// Ensures both automatic Drive sync toggles are enabled the first time a
+  /// Interval between automatic Google Drive startup syncs.
+  static const Duration driveStartupSyncInterval = Duration(hours: 24);
+
+  /// Runs a non-blocking two-way sync of custom songs and settings on app
+  /// startup when signed in to Google Drive, enabled in Settings, and no sync
+  /// has completed within [interval] (default: 24 hours).
+  Future<DriveSyncResult?> syncDriveOnStartupIfDue({
+    Duration interval = driveStartupSyncInterval,
+    DateTime? now,
+  }) async {
+    if (!state.settings.syncDriveOnStartup) return null;
+    final driveClient = ref.read(driveBackupClientProvider);
+    if (!await driveClient.isSignedIn()) return null;
+    final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final lastTs = state.settings.lastDriveBackupTimestamp;
+    if (lastTs > 0 && (nowMs - lastTs) < interval.inMilliseconds) {
+      return null;
+    }
+    return syncWithDriveNow(silent: true, scope: DriveSyncScope.all);
+  }
+
+  /// Ensures all automatic Drive sync toggles are enabled the first time a
   /// user connects Google Drive on this device (upgrading users who had older
   /// persisted `false` defaults while signed out).
   Future<void> enableDriveAutoSyncDefaultsIfFirstSignIn() async {
     final s = state.settings;
     if (s.lastDriveBackupTimestamp != 0) return;
-    if (s.keepCustomSongsInSync && s.syncBackupAutomatically) return;
+    if (s.keepCustomSongsInSync &&
+        s.syncBackupAutomatically &&
+        s.syncDriveOnStartup) {
+      return;
+    }
     await updateSettings(
       s.copyWith(
         keepCustomSongsInSync: true,
         syncBackupAutomatically: true,
+        syncDriveOnStartup: true,
       ),
       triggerAutoBackup: false,
     );
@@ -446,10 +472,10 @@ class LibraryController extends Notifier<LibraryState> {
 
   Future<void> _runInitialBackgroundSyncs() async {
     unawaited(ref.read(unreadFeedbackCountProvider.notifier).refresh());
+    unawaited(syncDriveOnStartupIfDue());
     if (state.settings.refreshCatalogOnStartup) {
       await syncCatalog(silent: true);
     }
-    await syncDriveIfAutoEnabled();
   }
 
   /// Re-runs safe non-destructive merge migration from untouched Android v1
