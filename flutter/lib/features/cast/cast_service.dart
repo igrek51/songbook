@@ -103,10 +103,10 @@ class CastService {
     if (parsed != null && parsed.hasScheme) {
       final segs = parsed.pathSegments.where((s) => s.isNotEmpty).toList();
       if (segs.length >= 2 && (segs[0] == 'c' || segs[0] == 'cast')) {
-        return segs[1];
+        return _stripNonDigits(segs[1]);
       }
       if (segs.length >= 3 && segs[0] == 'ui' && segs[1] == 'cast') {
-        return segs[2];
+        return _stripNonDigits(segs[2]);
       }
       if (parsed.fragment.isNotEmpty) {
         final frag = parsed.fragment.startsWith('/')
@@ -117,11 +117,15 @@ class CastService {
             fragUri?.pathSegments.where((s) => s.isNotEmpty).toList() ??
             const [];
         if (fSegs.length >= 2 && (fSegs[0] == 'c' || fSegs[0] == 'cast')) {
-          return fSegs[1];
+          return _stripNonDigits(fSegs[1]);
         }
       }
     }
-    return trimmed;
+    return _stripNonDigits(trimmed);
+  }
+
+  static String _stripNonDigits(String value) {
+    return value.replaceAll(RegExp(r'[^0-9]'), '');
   }
 
   Uri buildWebSocketUri(String shortId) {

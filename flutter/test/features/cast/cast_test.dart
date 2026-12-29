@@ -3458,6 +3458,26 @@ void main() {
       expect(legacy.toJson().containsKey('scroll_fraction'), isFalse);
     },
   );
+
+  test(
+    'CastService.normalizeRoomCode strips non-numeric characters while keeping URL extraction',
+    () {
+      expect(CastService.normalizeRoomCode('#043817'), '043817');
+      expect(CastService.normalizeRoomCode(' 043 817 '), '043817');
+      expect(CastService.normalizeRoomCode('#043-817'), '043817');
+      expect(CastService.normalizeRoomCode('###'), '');
+      expect(
+        CastService.normalizeRoomCode('https://songbook.igrek.dev/c/043817'),
+        '043817',
+      );
+      expect(
+        CastService.normalizeRoomCode(
+          'https://songbook.igrek.dev/app/#/cast/043817',
+        ),
+        '043817',
+      );
+    },
+  );
 }
 
 class _ControllableReadyWsChannel implements WebSocketChannel {
