@@ -909,10 +909,10 @@ class _QuickSettingsSheetContent extends ConsumerWidget {
           ],
         ),
         Slider(
-          value: settings.fontSize.clamp(12.0, 40.0),
-          min: 12,
-          max: 40,
-          divisions: 28,
+          value: settings.fontSize.clamp(8.0, 64.0),
+          min: 8,
+          max: 64,
+          divisions: 56,
           onChanged: (v) => update(settings.copyWith(fontSize: v)),
         ),
         Text(

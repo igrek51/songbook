@@ -1033,8 +1033,8 @@ class _LyricsCanvasWidgetState extends State<LyricsCanvasWidget>
                   _isDragging = false;
                   _lastFocalPoint = details.localFocalPoint;
                   final nextSize = (_scaleStartFontSize * details.scale).clamp(
-                    12.0,
-                    40.0,
+                    8.0,
+                    64.0,
                   );
                   if ((nextSize - widget.fontSize).abs() >= 0.4) {
                     widget.onFontSizeChanged?.call(nextSize);
