@@ -26,13 +26,36 @@ const String kGoogleDriveClientId = String.fromEnvironment(
 
 const String kGoogleDriveScope = 'https://www.googleapis.com/auth/drive.file';
 const String kDriveFolderName = 'Songbook';
+const String kDriveReadmeFilename = 'README.txt';
 const String kDriveBackupFilename = 'songbook-backup-v2.json';
 const String kDriveCustomSongsFilename = 'songbook-custom-songs.json';
 const String kDriveSettingsFilename = 'songbook-settings.json';
 const String kDriveRoleFolder = 'root_folder';
+const String kDriveRoleReadme = 'folder_readme';
 const String kDriveRoleUnifiedBackup = 'unified_backup';
 const String kDriveRoleCustomSongs = 'custom_songs_sync';
 const String kDriveRoleSettingsBackup = 'settings_backup';
+
+const String kDriveFolderReadmeContent = '''Songbook - Google Drive Sync Folder
+===================================
+
+Why is this folder here?
+This folder was created automatically by the Songbook app (https://songbook.igrek.dev) when you enabled Google Drive sync or backup.
+
+What is stored inside?
+- songbook-custom-songs.json: your custom songs, folders, ordering, and deletions
+- songbook-settings.json: your app settings, playlists, favorites, per-song preferences, and history
+- Shares/ (optional): created only if you share songs or playlists via Google Drive links
+
+Can I move or rename this folder?
+Yes. You can move this folder anywhere in your Google Drive or rename it. Songbook locates it using a hidden Drive tag rather than its name or path.
+
+Privacy and access:
+Songbook uses Google's restricted "drive.file" permission. It can only access files and folders that Songbook itself created or opened. It cannot read, list, or modify anything else in your Google Drive.
+
+What happens if I delete this folder?
+Deleting it is safe and will not affect the rest of your Google Drive. You will lose the Songbook cloud backup and sync copy stored here (and any Drive share links inside Shares/ will stop working). Local data already saved on your devices stays intact, and Songbook will create a new Songbook folder the next time it syncs.
+''';
 
 enum DriveSyncScope { customSongs, settings, all }
 
@@ -2648,10 +2671,48 @@ class DriveBackupClient {
       final id = (createResp.data! as Map)['id'] as String?;
       if (id != null && id.isNotEmpty) {
         await kv.write(_cachedFolderIdKey, id);
+        await _createFolderReadmeBestEffort(token, id);
         return id;
       }
     }
     throw StateError('Could not create Songbook folder on Google Drive.');
+  }
+
+  Future<void> _createFolderReadmeBestEffort(
+    String token,
+    String folderId,
+  ) async {
+    try {
+      const boundary = 'songbook_drive_readme_boundary_v2';
+      final metadata = jsonEncode(<String, Object?>{
+        'name': kDriveReadmeFilename,
+        'parents': [folderId],
+        'mimeType': 'text/plain',
+        'appProperties': {'songbook_role': kDriveRoleReadme},
+      });
+      final body =
+          '--$boundary\r\n'
+          'Content-Type: application/json; charset=UTF-8\r\n\r\n'
+          '$metadata\r\n'
+          '--$boundary\r\n'
+          'Content-Type: text/plain; charset=UTF-8\r\n\r\n'
+          '$kDriveFolderReadmeContent\r\n'
+          '--$boundary--';
+      await _dio.post<Object?>(
+        'https://www.googleapis.com/upload/drive/v3/files',
+        queryParameters: const <String, Object?>{
+          'uploadType': 'multipart',
+          'fields': 'id,name',
+        },
+        data: body,
+        options: _authOptions(
+          token,
+          contentType: 'multipart/related; boundary=$boundary',
+        ),
+      );
+    } catch (_) {
+      // Informational README is best-effort and must not block folder creation or sync.
+    }
   }
 
   /// Locates `songbook-custom-songs.json` regardless of moves or renames using

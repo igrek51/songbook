@@ -170,6 +170,7 @@ void main() {
     test('generates PKCE pair, builds drive.file auth URI, and handles upload/live edit', () async {
       final kv = InMemorySecureKvStore();
       String? savedContent;
+      String? readmeUploadBody;
       var folderCreated = false;
 
       final dio = Dio();
@@ -209,6 +210,15 @@ void main() {
         }
         if (opts.path.contains('/upload/drive/v3/files') &&
             opts.method == 'POST') {
+          final body = opts.data?.toString() ?? '';
+          if (body.contains(kDriveRoleReadme)) {
+            readmeUploadBody = body;
+            return (
+              200,
+              {'id': 'readme-file-1', 'name': kDriveReadmeFilename},
+              'application/json',
+            );
+          }
           return (200, {'id': 'backup-file-1'}, 'application/json');
         }
         if (opts.path.endsWith('/drive/v3/files') && opts.method == 'POST') {
@@ -253,6 +263,14 @@ void main() {
 
       final uploadedId = await client.uploadBackupJson('{"schema_version":2}');
       expect(uploadedId, 'backup-file-1');
+      expect(folderCreated, isTrue);
+      expect(readmeUploadBody, isNotNull);
+      expect(readmeUploadBody, contains('"name":"README.txt"'));
+      expect(readmeUploadBody, contains('"parents":["folder-1"]'));
+      expect(readmeUploadBody, contains('"songbook_role":"folder_readme"'));
+      expect(readmeUploadBody, contains('drive.file'));
+      expect(readmeUploadBody, contains('move this folder'));
+      expect(readmeUploadBody, contains('Deleting it is safe'));
 
       final driveSongs = await client.listDriveSongs();
       expect(driveSongs.single.name, 'campfire.txt');

@@ -246,6 +246,12 @@ void main() {
         // Multipart create file
         if (path == '/upload/drive/v3/files' && opts.method == 'POST') {
           final rawBody = opts.data.toString();
+          if (rawBody.contains(kDriveRoleReadme)) {
+            return (200, {
+              'id': 'readme-file-1',
+              'name': kDriveReadmeFilename,
+            });
+          }
           final parts = rawBody.split('\r\n\r\n');
           final jsonPart =
               parts.last.split('\r\n--songbook_drive_boundary_v2--').first;

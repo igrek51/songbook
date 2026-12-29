@@ -27,12 +27,16 @@ class _InMemoryDriveBackend {
       for (final entry in files.entries) {
         final f = entry.value;
         var ok = true;
-        if (q.contains("songbook_role = 'root_folder'")) {
-          ok = f.appProps['songbook_role'] == 'root_folder';
-        } else if (q.contains("songbook_role = 'settings'")) {
-          ok = f.appProps['songbook_role'] == 'settings';
-        } else if (q.contains("songbook_role = 'custom_songs'")) {
-          ok = f.appProps['songbook_role'] == 'custom_songs';
+        if (q.contains("value='$kDriveRoleFolder'")) {
+          ok = f.appProps['songbook_role'] == kDriveRoleFolder;
+        } else if (q.contains("value='$kDriveRoleSettingsBackup'")) {
+          ok = f.appProps['songbook_role'] == kDriveRoleSettingsBackup;
+        } else if (q.contains("value='$kDriveRoleCustomSongs'")) {
+          ok = f.appProps['songbook_role'] == kDriveRoleCustomSongs;
+        } else if (q.contains("value='$kDriveRoleUnifiedBackup'")) {
+          ok = f.appProps['songbook_role'] == kDriveRoleUnifiedBackup;
+        } else if (q.contains("value='$kDriveRoleReadme'")) {
+          ok = f.appProps['songbook_role'] == kDriveRoleReadme;
         } else if (q.contains("name = '$kDriveSettingsFilename'")) {
           ok = f.name == kDriveSettingsFilename;
         } else if (q.contains("name = '$kDriveCustomSongsFilename'")) {
@@ -46,8 +50,10 @@ class _InMemoryDriveBackend {
           matches.add({
             'id': entry.key,
             'name': f.name,
-            'mimeType': f.appProps['songbook_role'] == 'root_folder'
+            'mimeType': f.appProps['songbook_role'] == kDriveRoleFolder
                 ? 'application/vnd.google-apps.folder'
+                : f.appProps['songbook_role'] == kDriveRoleReadme
+                ? 'text/plain'
                 : 'application/json',
             'md5Checksum': f.md5,
             'appProperties': f.appProps,
