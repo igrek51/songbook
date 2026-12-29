@@ -324,7 +324,7 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          s.t('Play together in real time', 'Grajcie razem na żywo'),
+          s.t('Play together in real time', 'Prezentuj piosenki na żywo'),
           style: theme.textTheme.headlineSmall,
         ),
         const SizedBox(height: 6),
