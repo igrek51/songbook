@@ -5,6 +5,18 @@ All **user-facing**, notable changes will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-29
+### Added
+- **Google Drive startup sync**: Optional background sync on launch (enabled by default, runs at most once every 24 hours).
+- **SongCast leave confirmation**: Confirm before leaving an active room.
+
+### Changed
+- **SongCast scroll sync**: Smooth percentage-based scroll following across devices with different screen sizes and font scaling.
+- **Song preview font size**: Expanded range to `8`-`64` pt.
+
+### Fixed
+- **History**: Hidden unavailable song tombstones from the History list.
+
 ## [2.1.0] - 2026-12-28
 ### Added
 - **Ordered song artists**: Songs now preserve an explicit primary and secondary artist order instead of always sorting alphabetically, with move controls in the Admin editor.
