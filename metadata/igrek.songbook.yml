@@ -4,7 +4,7 @@ License: GPL-3.0-or-later
 AuthorName: igrek51
 SourceCode: https://github.com/igrek51/songbook
 IssueTracker: https://github.com/igrek51/songbook/issues
-Changelog: https://github.com/igrek51/songbook/blob/master/docs/pages/CHANGELOG.md
+Changelog: https://github.com/igrek51/songbook/blob/HEAD/docs/pages/CHANGELOG.md
 
 AutoName: Songbook
 
@@ -18,13 +18,21 @@ Builds:
     subdir: flutter
     srclibs:
       - flutter@3.50.3
+    rm:
+      - flutter/web
+      - flutter/linux
+      - flutter/test
     prebuild:
       - export PUB_CACHE=$(pwd)/.pub-cache
       - sed -i '/com.google.android.play:review-ktx/d' android/app/build.gradle.kts
+      - printf '\nandroid { dependenciesInfo { includeInApk = false; includeInBundle
+        = false } }\n' >> android/app/build.gradle.kts
       - $$flutter$$/bin/flutter config --no-analytics
       - $$flutter$$/bin/flutter pub get
+    scanignore:
+      - flutter/assets/seed/catalog.json.gz
     scandelete:
-      - .pub-cache
+      - flutter/.pub-cache
     build:
       - export PUB_CACHE=$(pwd)/.pub-cache
       - $$flutter$$/bin/flutter build apk --release --flavor foss --no-tree-shake-icons --dart-define=APP_VERSION=$$VERSION$$ --dart-define=APP_GIT_DESCRIBE=$$VERSION$$
