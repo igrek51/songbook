@@ -5,6 +5,11 @@ All **user-facing**, notable changes will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1] - 2026-12-30
+### Fixed
+- **SongCast room code input**: Automatically strips non-numeric characters (such as `#`) when entering a room code.
+- **SongCast scroll sync**: Ensures exact top (`0%`) and bottom (`100%`) scroll alignment across devices with different font sizes and viewport heights.
+
 ## [2.2.0] - 2026-12-29
 ### Added
 - **Google Drive startup sync**: Optional background sync on launch (enabled by default, runs at most once every 24 hours).
