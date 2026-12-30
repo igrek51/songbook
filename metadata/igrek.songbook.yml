@@ -1,7 +1,9 @@
 Categories:
-  - Multimedia
+  - Music Practice Tool
+  - Lyrics
 License: GPL-3.0-or-later
 AuthorName: igrek51
+WebSite: https://songbook.igrek.dev/
 SourceCode: https://github.com/igrek51/songbook
 IssueTracker: https://github.com/igrek51/songbook/issues
 Changelog: https://github.com/igrek51/songbook/blob/HEAD/docs/pages/CHANGELOG.md
@@ -14,7 +16,7 @@ Repo: https://github.com/igrek51/songbook.git
 Builds:
   - versionName: 2.2.0
     versionCode: 2007
-    commit: 2.2.0
+    commit: 1752b8fb528f466ac75dfe73f66fbab2f012a6b2
     subdir: flutter
     srclibs:
       - flutter@3.50.3
@@ -28,7 +30,7 @@ Builds:
       - printf '\nandroid { dependenciesInfo { includeInApk = false; includeInBundle
         = false } }\n' >> android/app/build.gradle.kts
       - $$flutter$$/bin/flutter config --no-analytics
-      - $$flutter$$/bin/flutter pub get
+      - $$flutter$$/bin/flutter pub get --enforce-lockfile
     scanignore:
       - flutter/assets/seed/catalog.json.gz
     scandelete:
@@ -40,5 +42,6 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
+UpdateCheckData: flutter/pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
 CurrentVersion: 2.2.0
 CurrentVersionCode: 2007
