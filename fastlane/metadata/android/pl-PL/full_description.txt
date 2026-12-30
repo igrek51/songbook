@@ -1,4 +1,4 @@
-Śpiewnik (Songbook) to w 100% darmowa, otwartoźródłowa aplikacja bez reklam z tekstami piosenek i chwytami na gitarę, ukulele, mandolinę, pianino oraz do wspólnego śpiewania. Idealna na ognisko, próby, wspólne granie i występy na żywo - działa w pełni offline, bez abonamentów i ukrytych opłat.
+Śpiewnik (Songbook) to w 100% darmowa, otwartoźródłowa aplikacja bez reklam z tekstami piosenek i akordami na gitarę, ukulele, mandolinę, pianino oraz do wspólnego śpiewania. Idealna na ognisko, próby, wspólne granie i występy na żywo - działa w pełni offline, bez abonamentów i ukrytych opłat.
 
 W bazie współtworzonej przez społeczność znajdziesz setki piosenek z akordami: polskie i zagraniczne hity rockowe, piosenki ogniskowe, harcerskie, turystyczne, szanty, ballady, kolędy i wiele innych - a katalog możesz poszerzać o własne utwory oraz zgłaszać nowe piosenki i poprawki akordów prosto z aplikacji.
 
@@ -10,10 +10,10 @@ Czytaj i graj wygodnie:
 - Sterowanie bez odrywania rąk: przyciski głośności, strzałki klawiatury, D-pad, przycisk zestawu słuchawkowego lub zewnętrzny pedał
 - 6 notacji akordów: polska/niemiecka (a b H C / Fis), angielska (Am Bb B C), holenderska, solfeż (Do Re Mi) oraz japońska
 
-Diagramy chwytów, wykrywacz i stroik chromatyczny:
+Diagramy akordów, wykrywacz i stroik chromatyczny:
 - Interaktywne diagramy akordów w wielu układach na gitarę, ukulele, mandolinę i pianino
-- Odsłuch brzmienia akordu po kliknięciu w piosence lub w słowniku chwytów
-- Wykrywacz akordów: zaznacz progi na gryfie lub klawisze na pianinie, aby rozpoznać dowolny chwyt
+- Odsłuch brzmienia akordu po kliknięciu w piosence lub w słowniku akordów
+- Wykrywacz akordów: zaznacz progi na gryfie lub klawisze na pianinie, aby rozpoznać dowolny akord
 - Wbudowany stroik chromatyczny w czasie rzeczywistym z wykresem wysokości dźwięku (centy i Hz) do strojenia gitary i innych instrumentów
 - Wzory bicia gitarowego z podglądem i odsłuchem rytmu
 
