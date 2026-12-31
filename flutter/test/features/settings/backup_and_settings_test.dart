@@ -694,7 +694,11 @@ void main() {
         expect(find.text('Finish Google Drive sign-in'), findsNothing);
         expect(find.text('Sign in with Google'), findsNothing);
         expect(find.text('Cloud Sync & Backup'), findsOneWidget);
-        expect(find.text('Sync Data folder'), findsOneWidget);
+        expect(find.text('Open Sync Data folder'), findsOneWidget);
+        expect(
+          find.text('Open the Songbook folder in Google Drive'),
+          findsOneWidget,
+        );
         expect(find.text('Sync custom songs after edits'), findsOneWidget);
         expect(find.text('Sync settings automatically'), findsOneWidget);
         expect(find.text('Sync settings and songs on startup'), findsOneWidget);
@@ -713,7 +717,7 @@ void main() {
         expect(find.text('Import portable backup (JSON)'), findsNothing);
         expect(find.text('Connected to Google Drive.'), findsOneWidget);
 
-        // Tap "Sync Data folder" button next to Cloud Sync & Backup -> opens exact Drive folder URL.
+        // Tap "Open Sync Data folder" item inside Cloud Sync & Backup -> opens exact Drive folder URL.
         final openFolderBtn = find.byKey(
           const ValueKey<String>('open_drive_folder_btn'),
         );

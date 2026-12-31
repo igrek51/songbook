@@ -3079,35 +3079,14 @@ class _BackupAccountSettingsBodyState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          s.t(
-                            'Cloud Sync & Backup',
-                            'Synchronizacja i kopia w chmurze',
-                          ),
-                          style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(color: colorScheme.primary),
-                        ),
-                      ),
-                      if (_driveSignedIn)
-                        TextButton.icon(
-                          key: const ValueKey<String>('open_drive_folder_btn'),
-                          onPressed: _busy ? null : _openSongbookDriveFolder,
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          icon: const Icon(Icons.open_in_new, size: 16),
-                          label: Text(
-                            s.t(
-                              'Sync Data folder',
-                              'Folder danych synchronizacji',
-                            ),
-                          ),
-                        ),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                  child: Text(
+                    s.t(
+                      'Cloud Sync & Backup',
+                      'Synchronizacja i kopia w chmurze',
+                    ),
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(color: colorScheme.primary),
                   ),
                 ),
                 if (!_driveSignedIn) ...[
@@ -3308,6 +3287,24 @@ class _BackupAccountSettingsBodyState
                         showManageSharedResourcesSheet(context, ref),
                       ),
                     ),
+                  ),
+                  ListTile(
+                    key: const ValueKey<String>('open_drive_folder_btn'),
+                    leading: const Icon(Icons.folder_open_outlined),
+                    title: Text(
+                      s.t(
+                        'Open Sync Data folder',
+                        'Otwórz folder danych synchronizacji',
+                      ),
+                    ),
+                    subtitle: Text(
+                      s.t(
+                        'Open the Songbook folder in Google Drive',
+                        'Otwórz folder Songbook na Dysku Google',
+                      ),
+                    ),
+                    trailing: const Icon(Icons.open_in_new, size: 18),
+                    onTap: _busy ? null : _openSongbookDriveFolder,
                   ),
                   ListTile(
                     leading: const Icon(Icons.logout),
