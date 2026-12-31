@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -2085,9 +2086,105 @@ class _BackupAccountSettingsBodyState
   }
 
   Future<void> _pickSafBackupFolder() async {
+    final s = AppStrings.of(context);
     final bridge = ref.read(platformBridgeProvider);
     final uri = await bridge.pickBackupFolder();
     if (uri == null || uri.trim().isEmpty || !mounted) return;
+
+    String? existing;
+    setState(() => _busy = true);
+    try {
+      existing = await bridge.readBackupFromFolder(
+        folderUri: uri,
+        filename: kDriveBackupFilename,
+      );
+    } catch (e) {
+      if (mounted) {
+        final msg = _formatSettingsError(s, e);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'Could not check local backup folder: $msg',
+                'Nie udało się sprawdzić lokalnego folderu kopii: $msg',
+              ),
+            ),
+          ),
+        );
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return;
+
+    if (existing != null && existing.trim().isNotEmpty) {
+      final counts = _summarizeBackupJsonCounts(existing, s);
+      final detailEn = counts != null
+          ? 'This folder already contains $kDriveBackupFilename ($counts).'
+          : 'This folder already contains $kDriveBackupFilename.';
+      final detailPl = counts != null
+          ? 'Ten folder zawiera już plik $kDriveBackupFilename ($counts).'
+          : 'Ten folder zawiera już plik $kDriveBackupFilename.';
+      final action = await showDialog<_ExistingFolderBackupAction>(
+        context: context,
+        builder: (dialogContext) {
+          final colorScheme = Theme.of(dialogContext).colorScheme;
+          return AlertDialog(
+            title: Text(
+              s.t('Existing backup found', 'Znaleziono istniejącą kopię'),
+            ),
+            content: Text(
+              s.t(
+                '$detailEn Restore and merge it into this device, or overwrite it with your current library?',
+                '$detailPl Przywrócić ją i połączyć z tym urządzeniem, czy nadpisać ją bieżącą biblioteką?',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(
+                  dialogContext,
+                ).pop(_ExistingFolderBackupAction.cancel),
+                child: Text(s.cancelLabel),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: colorScheme.error),
+                onPressed: () => Navigator.of(
+                  dialogContext,
+                ).pop(_ExistingFolderBackupAction.overwrite),
+                child: Text(s.t('Overwrite', 'Nadpisz')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(
+                  dialogContext,
+                ).pop(_ExistingFolderBackupAction.restoreAndMerge),
+                child: Text(s.t('Restore & merge', 'Przywróć i połącz')),
+              ),
+            ],
+          );
+        },
+      );
+      if (!mounted ||
+          action == null ||
+          action == _ExistingFolderBackupAction.cancel) {
+        return;
+      }
+      if (action == _ExistingFolderBackupAction.restoreAndMerge) {
+        final restored = await _importLocalFolderJson(existing);
+        if (!restored || !mounted) return;
+        final settings = ref.read(libraryControllerProvider).settings;
+        await ref
+            .read(libraryControllerProvider.notifier)
+            .updateSettings(
+              settings.copyWith(
+                localBackupFolderUri: uri,
+                autoBackupToLocalFolder: true,
+              ),
+            );
+        return;
+      }
+    }
+
     final settings = ref.read(libraryControllerProvider).settings;
     await ref
         .read(libraryControllerProvider.notifier)
@@ -2098,6 +2195,47 @@ class _BackupAccountSettingsBodyState
           ),
         );
     await _backupToLocalFolder(folderUri: uri);
+  }
+
+  Future<bool> _importLocalFolderJson(String raw) async {
+    final s = AppStrings.of(context);
+    setState(() => _busy = true);
+    try {
+      final report = await ref
+          .read(portableBackupServiceProvider)
+          .importPortableBackupJson(raw, merge: true);
+      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'Restored ${report.customSongsCount} songs and ${report.playlistsCount} playlists from folder.',
+                'Przywrócono ${report.customSongsCount} piosenek i ${report.playlistsCount} playlist z folderu.',
+              ),
+            ),
+          ),
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        final msg = _formatSettingsError(s, e);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'Folder restore failed: $msg',
+                'Przywracanie z folderu nie powiodło się: $msg',
+              ),
+            ),
+          ),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _backupToLocalFolder({String? folderUri}) async {
@@ -2158,44 +2296,14 @@ class _BackupAccountSettingsBodyState
     final target = ref.read(libraryControllerProvider).settings.localBackupFolderUri;
     if (target == null || target.isEmpty) return;
     setState(() => _busy = true);
+    String? raw;
     try {
-      final raw = await ref
+      raw = await ref
           .read(platformBridgeProvider)
           .readBackupFromFolder(
             folderUri: target,
             filename: kDriveBackupFilename,
           );
-      if (raw == null || raw.trim().isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                s.t(
-                  'No backup file found in the selected folder yet.',
-                  'W wybranym folderze nie ma jeszcze pliku kopii.',
-                ),
-              ),
-            ),
-          );
-        }
-        return;
-      }
-      final report = await ref
-          .read(portableBackupServiceProvider)
-          .importPortableBackupJson(raw, merge: true);
-      await ref.read(libraryControllerProvider.notifier).reloadFromStore();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t(
-                'Restored ${report.customSongsCount} songs and ${report.playlistsCount} playlists from folder.',
-                'Przywrócono ${report.customSongsCount} piosenek i ${report.playlistsCount} playlist z folderu.',
-              ),
-            ),
-          ),
-        );
-      }
     } catch (e) {
       if (mounted) {
         final msg = _formatSettingsError(s, e);
@@ -2210,9 +2318,26 @@ class _BackupAccountSettingsBodyState
           ),
         );
       }
+      return;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (raw == null || raw.trim().isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                'No backup file found in the selected folder yet.',
+                'W wybranym folderze nie ma jeszcze pliku kopii.',
+              ),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    await _importLocalFolderJson(raw);
   }
 
   Future<void> _reimportLegacyV1FromDevice() async {
@@ -3352,16 +3477,16 @@ class _BackupAccountSettingsBodyState
                         'Wybierz lokalny folder kopii',
                       )
                     : s.t(
-                        'Backup folder configured',
-                        'Folder kopii skonfigurowany',
+                        'Backup folder connected',
+                        'Folder kopii połączony',
                       ),
               ),
               subtitle: Text(
                 settings.localBackupFolderUri != null
                     ? formatSafFolderUri(settings.localBackupFolderUri!)
                     : s.t(
-                        'Pick a visible folder (e.g. Documents/Songbook or Syncthing) for local backups',
-                        'Wybierz widoczny folder (np. Documents/Songbook lub Syncthing) na kopie lokalne',
+                        'Connect a folder for $kDriveBackupFilename. If a backup already exists there, you will be asked before overwriting.',
+                        'Połącz folder na plik $kDriveBackupFilename. Jeśli kopia już istnieje, zapytamy przed nadpisaniem.',
                       ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -3976,4 +4101,24 @@ String _formatSettingsError(AppStrings s, Object error) {
     );
   }
   return formatErrorSummary(s, error);
+}
+
+enum _ExistingFolderBackupAction { cancel, restoreAndMerge, overwrite }
+
+String? _summarizeBackupJsonCounts(String raw, AppStrings s) {
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return null;
+    final songs = decoded['custom_songs'];
+    final playlists = decoded['playlists'];
+    final songCount = songs is List ? songs.length : null;
+    final playlistCount = playlists is List ? playlists.length : null;
+    if (songCount == null && playlistCount == null) return null;
+    return s.t(
+      '${songCount ?? 0} songs, ${playlistCount ?? 0} playlists',
+      '${songCount ?? 0} piosenek, ${playlistCount ?? 0} playlist',
+    );
+  } catch (_) {
+    return null;
+  }
 }

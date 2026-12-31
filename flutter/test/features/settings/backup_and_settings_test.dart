@@ -1194,7 +1194,135 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'picking SAF backup folder with existing backup prompts instead of overwriting',
+      (tester) async {
+        tester.view.physicalSize = const Size(500, 950);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        final kv = InMemorySecureKvStore();
+        final bridge = _FakeSafBackupBridge();
+        final backupService = PortableBackupService(
+          userDataStore: userStore,
+          catalogStore: catalogStore,
+          identityService: DeviceIdentityService(kv),
+        );
+        final existingSong = CustomSong(
+          id: 'saf-song-1',
+          title: 'Saved Campfire Song',
+          artist: 'Tester',
+          content: '[C]Hello [G]world',
+          createTimeMs: 1000,
+          updateTimeMs: 1000,
+        );
+        await userStore.upsertCustomSong(existingSong);
+        bridge.existingContent = await backupService.exportPortableBackupJson();
+        await userStore.deleteCustomSong('saf-song-1');
+
+        final router = createAppRouter(
+          initialLocation: '/settings?category=backup',
+        );
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(kv),
+              platformBridgeProvider.overrideWithValue(bridge),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final tile = find.text('Choose local backup folder');
+        await tester.scrollUntilVisible(
+          tile,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('you will be asked before overwriting'),
+          findsOneWidget,
+        );
+
+        // 1. Cancel leaves backup untouched and does not connect folder.
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+        expect(find.text('Existing backup found'), findsOneWidget);
+        expect(find.textContaining('1 songs, 0 playlists'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(bridge.writes, 0);
+        expect((await userStore.getSettings()).localBackupFolderUri, isNull);
+
+        // 2. Restore & merge imports the existing song without overwriting.
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Restore & merge'));
+        await tester.pumpAndSettle();
+        expect(bridge.writes, 0);
+        expect(
+          (await userStore.getSettings()).localBackupFolderUri,
+          'content://tree/songbook',
+        );
+        final restoredSongs = await userStore.getCustomSongs();
+        expect(restoredSongs.map((s) => s.title), ['Saved Campfire Song']);
+
+        // 3. Picking again and choosing Overwrite writes the backup file.
+        final connectedTile = find.text('Backup folder connected');
+        await tester.tap(connectedTile);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Overwrite'));
+        await tester.pumpAndSettle();
+        expect(bridge.writes, 1);
+      },
+    );
   });
+}
+
+class _FakeSafBackupBridge extends NoopPlatformBridge {
+  String? existingContent;
+  int writes = 0;
+
+  @override
+  bool get supportsSafFolderBackup => true;
+
+  @override
+  Future<String?> pickBackupFolder() async => 'content://tree/songbook';
+
+  @override
+  Future<String?> readBackupFromFolder({
+    required String folderUri,
+    required String filename,
+  }) async => existingContent;
+
+  @override
+  Future<bool> writeBackupToFolder({
+    required String folderUri,
+    required String filename,
+    required String content,
+    String mimeType = 'application/json',
+  }) async {
+    writes++;
+    existingContent = content;
+    return true;
+  }
 }
 
 class _FakePlayReviewBridge extends NoopPlatformBridge {
