@@ -24,8 +24,8 @@ Wspólne granie na żywo (SongCast):
 Własne piosenki, playlisty i synchronizacja:
 - Dodawaj własne piosenki, porządkuj je w folderach oraz twórz playlisty i ulubione
 - Rozbudowany edytor akordów z narzędziami automatycznego formatowania, historią wersji i importem z plików TXT, PDF oraz ZIP
-- Automatyczna kopia zapasowa i synchronizacja między urządzeniami na Twoim Dysku Google oraz eksport/import kopii JSON/ZIP i zapis w folderze lokalnym
-- Udostępnianie własnych piosenek i playlist znajomym przez link
+- Opcjonalna automatyczna kopia zapasowa i synchronizacja między urządzeniami na Twoim Dysku Google oraz eksport/import kopii JSON/ZIP i zapis w folderze lokalnym
+- Udostępnianie własnych piosenek i playlist znajomym przez samodzielny link offline (bez konta) lub opcjonalnie przez krótki link /s2/ na Twoim Dysku Google
 - Aplikacja webowa (PWA) dostępna pod adresem https://songbook.igrek.dev/app/
 
 W 100% darmowa i open-source (GPL-3.0): zero reklam, zero mikropłatności, zero śledzenia.

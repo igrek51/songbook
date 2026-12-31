@@ -22,8 +22,8 @@ Play together with SongCast:
 Your own songs, playlists & cloud sync:
 - Organize personal songs in folders and create custom playlists and favorites
 - Built-in chord editor with auto-formatting tools, local version history, and import from TXT, PDF, or ZIP
-- Automatic cloud backup and cross-device sync via your own Google Drive, plus portable JSON/ZIP export and local folder backup
-- Share custom songs and playlists with friends by link
+- Optional cloud backup and cross-device sync via your own Google Drive, plus portable JSON/ZIP export and local folder backup
+- Share custom songs and playlists with friends by self-contained offline link (no account required), or optionally create short /s2/ links via your Google Drive
 - Companion Web App (PWA) available at https://songbook.igrek.dev/app/
 
 100% free and open-source (GPL-3.0): zero ads, zero in-app purchases, zero tracking.
