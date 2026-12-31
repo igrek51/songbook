@@ -622,5 +622,35 @@ Hope this helps!
         throwsFormatException,
       );
     });
+
+    test('decodeUtf8WithWarning flags invalid UTF-8 and importSongsZip lists affected files', () {
+      final valid = SongTextCodec.decodeUtf8WithWarning(
+        utf8.encode('Zażółć gęślą jaźń [C]'),
+      );
+      expect(valid.hadInvalidUtf8, isFalse);
+      expect(valid.text, 'Zażółć gęślą jaźń [C]');
+
+      final invalidBytes = <int>[0x5B, 0x43, 0x5D, 0x41, 0xB3, 0x42]; // "[C]A\xB3B"
+      final invalid = SongTextCodec.decodeUtf8WithWarning(invalidBytes);
+      expect(invalid.hadInvalidUtf8, isTrue);
+      expect(invalid.text, contains('\uFFFD'));
+
+      final archive = Archive();
+      final okBytes = utf8.encode('[G]Valid Polish: łódź');
+      archive.addFile(ArchiveFile('Good - Song.txt', okBytes.length, okBytes));
+      archive.addFile(
+        ArchiveFile('Legacy - Broken.txt', invalidBytes.length, invalidBytes),
+      );
+      final zipBytes = Uint8List.fromList(ZipEncoder().encode(archive));
+      final invalidFiles = <String>[];
+      var nextId = 0;
+      final songs = SongTextCodec.importSongsZip(
+        zipBytes,
+        idGenerator: () => 'id-${++nextId}',
+        invalidUtf8Files: invalidFiles,
+      );
+      expect(songs.length, 2);
+      expect(invalidFiles, ['Legacy - Broken.txt']);
+    });
   });
 }

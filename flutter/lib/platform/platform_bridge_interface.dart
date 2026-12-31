@@ -40,10 +40,15 @@ class PlatformEvent {
 
 @immutable
 class PickedTextFile {
-  const PickedTextFile({required this.name, required this.content});
+  const PickedTextFile({
+    required this.name,
+    required this.content,
+    this.hadInvalidUtf8 = false,
+  });
 
   final String name;
   final String content;
+  final bool hadInvalidUtf8;
 }
 
 @immutable

@@ -2056,14 +2056,20 @@ class _BackupAccountSettingsBodyState
           : await service.importPortableBackupJson(picked.content, merge: true);
       await ref.read(libraryControllerProvider.notifier).reloadFromStore();
       if (!mounted) return;
+      final baseMsg = s.t(
+        'Imported "${picked.name}": ${report.customSongsCount} songs, ${report.playlistsCount} playlists.',
+        'Zaimportowano "${picked.name}": ${report.customSongsCount} piosenek, ${report.playlistsCount} playlist.',
+      );
+      final warning = picked.hadInvalidUtf8
+          ? s.t(
+              'Non-UTF-8 characters may be broken in "${picked.name}".',
+              'Plik "${picked.name}" nie jest w UTF-8; znaki mogą być uszkodzone.',
+            )
+          : null;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            s.t(
-              'Imported "${picked.name}": ${report.customSongsCount} songs, ${report.playlistsCount} playlists.',
-              'Zaimportowano "${picked.name}": ${report.customSongsCount} piosenek, ${report.playlistsCount} playlist.',
-            ),
-          ),
+          duration: Duration(seconds: warning == null ? 4 : 7),
+          content: Text(warning == null ? baseMsg : '$baseMsg · $warning'),
         ),
       );
     } catch (e) {

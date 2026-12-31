@@ -8,6 +8,17 @@ import '../../models/user_models.dart';
 import '../parser/chord_parser.dart';
 import '../syntax/major_scales.dart';
 
+/// Result of decoding raw bytes strictly as UTF-8 with malformed fallback.
+class DecodedTextResult {
+  const DecodedTextResult({
+    required this.text,
+    required this.hadInvalidUtf8,
+  });
+
+  final String text;
+  final bool hadInvalidUtf8;
+}
+
 /// Extended `.txt` / `.cho` / `.chordpro` codec supporting Songbook v2
 /// structured metadata headers (`{title}`, `{artist}`, `{chords_notation}`,
 /// `{tempo_bpm}`, `{metre}`, `{strumming_pattern}`, `{language}`,
@@ -291,16 +302,34 @@ abstract final class SongTextCodec {
     return Uint8List.fromList(encoded);
   }
 
+  /// Decodes [bytes] strictly as UTF-8, falling back to `allowMalformed: true`
+  /// and setting [DecodedTextResult.hadInvalidUtf8] when invalid bytes exist.
+  static DecodedTextResult decodeUtf8WithWarning(List<int> bytes) {
+    try {
+      return DecodedTextResult(
+        text: utf8.decode(bytes),
+        hadInvalidUtf8: false,
+      );
+    } on FormatException {
+      return DecodedTextResult(
+        text: utf8.decode(bytes, allowMalformed: true),
+        hadInvalidUtf8: true,
+      );
+    }
+  }
+
   /// Imports all `.txt` / `.cho` / `.chordpro` song files from a `.zip` archive.
   ///
   /// Falls back to `"Artist - Title"` from each file's basename when `{title}`
   /// or `{artist}` directives are absent, and skips macOS `__MACOSX`/`._*`
-  /// metadata entries.
+  /// metadata entries. Invalid UTF-8 entry basenames are appended to
+  /// [invalidUtf8Files] when provided.
   static List<CustomSong> importSongsZip(
     Uint8List zipBytes, {
     required String Function() idGenerator,
     String? fallbackFolder,
     int? nowMs,
+    List<String>? invalidUtf8Files,
   }) {
     final archive = ZipDecoder().decodeBytes(zipBytes);
     if (archive.length > maxZipEntries) {
@@ -352,7 +381,11 @@ abstract final class SongTextCodec {
         );
       }
 
-      var text = utf8.decode(bytes, allowMalformed: true);
+      final decoded = decodeUtf8WithWarning(bytes);
+      if (decoded.hadInvalidUtf8) {
+        invalidUtf8Files?.add(basename);
+      }
+      var text = decoded.text;
       if (text.startsWith('\uFEFF')) {
         text = text.substring(1);
       }

@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import '../core/chords/editor/song_text_codec.dart';
 import '../core/storage/pdf_text_extractor.dart';
 import 'platform_bridge_interface.dart';
 
@@ -143,26 +143,24 @@ class WebPlatformBridge implements PlatformBridge {
           file.type == 'application/pdf';
       final reader = web.FileReader();
       reader.onload = ((web.Event _) {
-        if (isPdf) {
-          final buf = reader.result as JSArrayBuffer?;
-          final bytes = buf != null
-              ? buf.toDart.asUint8List()
-              : Uint8List(0);
-          final text = PdfTextExtractor.isPdfBytes(bytes)
-              ? PdfTextExtractor.extractText(bytes)
-              : utf8.decode(bytes, allowMalformed: true);
+        final buf = reader.result as JSArrayBuffer?;
+        final bytes = buf != null ? buf.toDart.asUint8List() : Uint8List(0);
+        if (isPdf && PdfTextExtractor.isPdfBytes(bytes)) {
+          final text = PdfTextExtractor.extractText(bytes);
           finish(PickedTextFile(name: file.name, content: text));
           return;
         }
-        final text = (reader.result as JSString?)?.toDart ?? '';
-        finish(PickedTextFile(name: file.name, content: text));
+        final decoded = SongTextCodec.decodeUtf8WithWarning(bytes);
+        finish(
+          PickedTextFile(
+            name: file.name,
+            content: decoded.text,
+            hadInvalidUtf8: decoded.hadInvalidUtf8,
+          ),
+        );
       }).toJS;
       reader.onerror = ((web.Event _) => finish(null)).toJS;
-      if (isPdf) {
-        reader.readAsArrayBuffer(file);
-      } else {
-        reader.readAsText(file);
-      }
+      reader.readAsArrayBuffer(file);
     }).toJS;
 
     input.click();

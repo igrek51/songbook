@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../core/chords/editor/song_text_codec.dart';
 import '../core/storage/pdf_text_extractor.dart';
 import 'platform_bridge_interface.dart';
 
@@ -158,9 +158,11 @@ class NativePlatformBridge implements PlatformBridge {
         final extracted = PdfTextExtractor.extractText(rawBytes);
         return PickedTextFile(name: name, content: extracted);
       }
+      final decoded = SongTextCodec.decodeUtf8WithWarning(rawBytes);
       return PickedTextFile(
         name: name,
-        content: utf8.decode(rawBytes, allowMalformed: true),
+        content: decoded.text,
+        hadInvalidUtf8: decoded.hadInvalidUtf8,
       );
     }
     final content = raw['content']?.toString();

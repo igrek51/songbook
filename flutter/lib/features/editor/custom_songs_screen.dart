@@ -560,10 +560,12 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
         );
         return;
       }
+      final invalidUtf8Files = <String>[];
       final imported = SongTextCodec.importSongsZip(
         picked.bytes,
         idGenerator: () => _uuid.v4().replaceAll('-', ''),
         fallbackFolder: _openFolder,
+        invalidUtf8Files: invalidUtf8Files,
       );
       if (imported.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -582,13 +584,16 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
           .read(libraryControllerProvider.notifier)
           .importCustomSongs(imported);
       if (!mounted) return;
+      final baseMsg = s.t(
+        'Imported $count song${count == 1 ? '' : 's'} from "${picked.name}"',
+        'Zaimportowano ${_plSongsAcc(count)} z "${picked.name}"',
+      );
+      final encodingWarning = _formatInvalidUtf8Warning(s, invalidUtf8Files);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          duration: Duration(seconds: encodingWarning == null ? 4 : 7),
           content: Text(
-            s.t(
-              'Imported $count song${count == 1 ? '' : 's'} from "${picked.name}"',
-              'Zaimportowano ${_plSongsAcc(count)} z "${picked.name}"',
-            ),
+            encodingWarning == null ? baseMsg : '$baseMsg · $encodingWarning',
           ),
         ),
       );
@@ -685,12 +690,24 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
     await _importRawText(
       picked.content,
       fallbackTitle: _titleFromFilename(picked.name, s),
+      invalidUtf8File: picked.hadInvalidUtf8 ? picked.name : null,
+    );
+  }
+
+  String? _formatInvalidUtf8Warning(AppStrings s, List<String> files) {
+    if (files.isEmpty) return null;
+    final shown = files.take(3).join(', ');
+    final extra = files.length > 3 ? ' (+${files.length - 3})' : '';
+    return s.t(
+      'Non-UTF-8 characters may be broken in: $shown$extra',
+      'Plik nie jest w UTF-8; znaki mogą być uszkodzone: $shown$extra',
     );
   }
 
   Future<void> _importRawText(
     String raw, {
     String? fallbackTitle,
+    String? invalidUtf8File,
   }) async {
     final s = AppStrings.of(context);
     final resolvedFallback =
@@ -717,13 +734,20 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             .read(libraryControllerProvider.notifier)
             .importCustomSongs(imported);
         if (mounted) {
+          final baseMsg = s.t(
+            'Imported $count song${count == 1 ? '' : 's'}',
+            'Zaimportowano ${_plSongsAcc(count)}',
+          );
+          final encodingWarning = invalidUtf8File == null
+              ? null
+              : _formatInvalidUtf8Warning(s, [invalidUtf8File]);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
+              duration: Duration(seconds: encodingWarning == null ? 4 : 7),
               content: Text(
-                s.t(
-                  'Imported $count song${count == 1 ? '' : 's'}',
-                  'Zaimportowano ${_plSongsAcc(count)}',
-                ),
+                encodingWarning == null
+                    ? baseMsg
+                    : '$baseMsg · $encodingWarning',
               ),
             ),
           );
@@ -741,13 +765,20 @@ class _CustomSongsScreenState extends ConsumerState<CustomSongsScreen> {
             .read(libraryControllerProvider.notifier)
             .saveCustomSong(withFolder, recordHistorySnapshot: false);
         if (mounted) {
+          final baseMsg = s.t(
+            'Imported "${withFolder.title}"',
+            'Zaimportowano "${withFolder.title}"',
+          );
+          final encodingWarning = invalidUtf8File == null
+              ? null
+              : _formatInvalidUtf8Warning(s, [invalidUtf8File]);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
+              duration: Duration(seconds: encodingWarning == null ? 4 : 7),
               content: Text(
-                s.t(
-                  'Imported "${withFolder.title}"',
-                  'Zaimportowano "${withFolder.title}"',
-                ),
+                encodingWarning == null
+                    ? baseMsg
+                    : '$baseMsg · $encodingWarning',
               ),
             ),
           );
