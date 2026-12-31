@@ -2789,12 +2789,12 @@ class _BackupAccountSettingsBodyState
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(
-          s.t('Delete server account data?', 'Usunąć dane konta z serwera?'),
+          s.t('Delete server data?', 'Usunąć dane z serwera?'),
         ),
         content: Text(
           s.t(
-            'This permanently deletes your anonymous account, feedback threads, and server shares. Your local songs on this device stay untouched.',
-            'Spowoduje to trwałe usunięcie anonimowego konta, wątków opinii i udostępnień z serwera. Lokalne piosenki na tym urządzeniu pozostaną nietknięte.',
+            'This permanently deletes your submitted proposals, song requests, feedback threads, SongCast memberships, and temporary editor sync data from the server, and resets your local device ID. Your local songs on this device stay untouched.',
+            'Spowoduje to trwałe usunięcie wysłanych propozycji, próśb o piosenki, wątków opinii, uczestnictwa w SongCast i tymczasowych danych synchronizacji edytora z serwera oraz zresetuje lokalne ID urządzenia. Lokalne piosenki na tym urządzeniu pozostaną nietknięte.',
           ),
         ),
         actions: [
@@ -2843,8 +2843,8 @@ class _BackupAccountSettingsBodyState
           context,
           e,
           contextMessage: s.t(
-            'Delete account failed',
-            'Usuwanie konta nie powiodło się',
+            'Delete server data failed',
+            'Usuwanie danych z serwera nie powiodło się',
           ),
         );
       }
@@ -3567,8 +3567,8 @@ class _BackupAccountSettingsBodyState
           ),
           subtitle: Text(
             s.t(
-              'Remove anonymous account, shares, and feedback threads from songbook.igrek.dev',
-              'Usuń anonimowe konto, udostępnienia i wątki opinii z songbook.igrek.dev',
+              'Remove proposals, song requests, feedback threads, and live session data from songbook.igrek.dev, and reset this device ID',
+              'Usuń propozycje, prośby o piosenki, wątki opinii i dane sesji z songbook.igrek.dev oraz zresetuj ID urządzenia',
             ),
           ),
           onTap: _deleteServerAccount,
