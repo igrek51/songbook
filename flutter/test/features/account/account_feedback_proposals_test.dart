@@ -175,22 +175,13 @@ void main() {
     });
   });
 
-  group('AccountService (/accounts, /feedback, /proposals)', () {
-    test('parses account, feedback threads, replies, and proposals', () async {
+  group('AccountService (/feedback, /proposals)', () {
+    test('parses feedback threads, replies, and proposals', () async {
       final calls = <String>[];
       Map<String, Object?>? capturedFeedbackPayload;
       final dio = Dio(BaseOptions(baseUrl: 'https://songbook.igrek.dev/api/v2'));
       dio.httpClientAdapter = _MockJsonAdapter((opts) async {
         calls.add('${opts.method} ${opts.path}');
-        if (opts.path == '/accounts/me' && opts.method == 'PATCH') {
-          return (200, {
-            'id': 'a1' * 16,
-            'display_name': (opts.data as Map)['display_name'],
-            'proposal_count': 2,
-            'share_count': 1,
-            'unread_feedback_count': 1,
-          });
-        }
         if (opts.path == '/feedback/threads' && opts.method == 'POST') {
           capturedFeedbackPayload = Map<String, Object?>.from(
             opts.data as Map,
@@ -230,9 +221,6 @@ void main() {
       });
 
       final service = AccountService(dio);
-      final profile = await service.updateDisplayName('Guitarist');
-      expect(profile.displayName, 'Guitarist');
-      expect(profile.unreadFeedbackCount, 1);
 
       final thread = await service.createFeedbackThread(
         subject: 'Bug report',

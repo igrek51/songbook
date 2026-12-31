@@ -1,7 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from crude.module.accounts.models import Account
 from crude.module.feedback.models import FeedbackMessage, FeedbackThread
 from crude.server.fastapi import create_fastapi_app
 
@@ -28,9 +27,8 @@ def test_feedback_thread_lifecycle():
     assert created.json()['status'] == 'open'
 
     thread = FeedbackThread.objects.get(id=thread_id)
-    assert thread.account_id == DEVICE_ID
+    assert thread.device_id == DEVICE_ID
     assert thread.messages.count() == 1
-    assert Account.objects.filter(id=DEVICE_ID).exists()
 
     FeedbackMessage.objects.create(
         thread=thread,

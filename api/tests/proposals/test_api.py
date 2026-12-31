@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from crude.module.accounts.models import Account, AdminToken
+from crude.module.accounts.models import AdminToken
 from crude.module.admin_api.auth import hash_admin_token
 from crude.module.catalog.models import Artist, Song
 from crude.module.feedback.models import FeedbackThread
@@ -34,8 +34,7 @@ def test_create_and_read_own_proposal():
     assert body['metadata']['app_version'] == '2.0.0'
 
     proposal = SongProposal.objects.get(id=body['id'])
-    assert proposal.submitted_by_id == DEVICE_ID
-    assert Account.objects.filter(id=DEVICE_ID).exists()
+    assert proposal.submitted_by_device_id == DEVICE_ID
 
     own = client.get(
         f"/api/v2/proposals/{body['id']}",

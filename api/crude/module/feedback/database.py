@@ -1,7 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 
-from crude.module.accounts.models import Account
 from crude.module.feedback import models, schemas
 from crude.server.errors import EntityNotFound
 from crude.utils.pagination import encode_cursor, get_offset
@@ -41,13 +40,13 @@ def thread_to_schema(thread: models.FeedbackThread) -> schemas.FeedbackThreadSch
 
 
 def create_thread(
-    account: Account,
+    device_id: str,
     payload: schemas.FeedbackThreadCreate,
 ) -> schemas.FeedbackThreadCreatedSchema:
     created_at = now()
     with transaction.atomic():
         thread = models.FeedbackThread.objects.create(
-            account=account,
+            device_id=device_id,
             subject=payload.subject,
             category=payload.category,
             status='open',
@@ -59,8 +58,8 @@ def create_thread(
         models.FeedbackMessage.objects.create(
             thread=thread,
             author_type='user',
-            author_account=account,
-            author_name=account.display_name,
+            author_device_id=device_id,
+            author_name=None,
             body=payload.message,
             created_at=created_at,
         )
@@ -72,11 +71,11 @@ def create_thread(
     )
 
 
-def _get_own_thread(account: Account, thread_id: str) -> models.FeedbackThread:
+def _get_own_thread(device_id: str, thread_id: str) -> models.FeedbackThread:
     try:
         thread = models.FeedbackThread.objects.filter(
             id=thread_id,
-            account=account,
+            device_id=device_id,
         ).first()
     except (DjangoValidationError, ValueError):
         raise EntityNotFound(f'Feedback thread with id "{thread_id}" was not found')
@@ -85,17 +84,17 @@ def _get_own_thread(account: Account, thread_id: str) -> models.FeedbackThread:
     return thread
 
 
-def get_thread(account: Account, thread_id: str) -> schemas.FeedbackThreadSchema:
-    return thread_to_schema(_get_own_thread(account, thread_id))
+def get_thread(device_id: str, thread_id: str) -> schemas.FeedbackThreadSchema:
+    return thread_to_schema(_get_own_thread(device_id, thread_id))
 
 
 def list_threads(
-    account: Account,
+    device_id: str,
     status: str | None = None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> schemas.FeedbackThreadListSchema:
-    queryset = models.FeedbackThread.objects.filter(account=account)
+    queryset = models.FeedbackThread.objects.filter(device_id=device_id)
     if status:
         queryset = queryset.filter(status=status)
     queryset = queryset.order_by('-last_message_at', '-id')
@@ -122,7 +121,7 @@ def list_threads(
         ))
 
     unread_total = models.FeedbackMessage.objects.filter(
-        thread__account=account,
+        thread__device_id=device_id,
         author_type='admin',
         read_at__isnull=True,
     ).count()
@@ -136,18 +135,18 @@ def list_threads(
 
 
 def add_message(
-    account: Account,
+    device_id: str,
     thread_id: str,
     payload: schemas.FeedbackMessageCreate,
 ) -> schemas.FeedbackMessageSchema:
-    thread = _get_own_thread(account, thread_id)
+    thread = _get_own_thread(device_id, thread_id)
     created_at = now()
     with transaction.atomic():
         message = models.FeedbackMessage.objects.create(
             thread=thread,
             author_type='user',
-            author_account=account,
-            author_name=account.display_name,
+            author_device_id=device_id,
+            author_name=None,
             body=payload.body,
             created_at=created_at,
         )
@@ -158,8 +157,8 @@ def add_message(
     return message_to_schema(message)
 
 
-def mark_read(account: Account, thread_id: str) -> schemas.FeedbackReadSchema:
-    thread = _get_own_thread(account, thread_id)
+def mark_read(device_id: str, thread_id: str) -> schemas.FeedbackReadSchema:
+    thread = _get_own_thread(device_id, thread_id)
     updated = thread.messages.filter(
         author_type='admin',
         read_at__isnull=True,
@@ -167,6 +166,6 @@ def mark_read(account: Account, thread_id: str) -> schemas.FeedbackReadSchema:
     return schemas.FeedbackReadSchema(updated=updated)
 
 
-def delete_thread(account: Account, thread_id: str):
-    thread = _get_own_thread(account, thread_id)
+def delete_thread(device_id: str, thread_id: str):
+    thread = _get_own_thread(device_id, thread_id)
     thread.delete()

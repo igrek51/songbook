@@ -5,7 +5,6 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import F
 
-from crude.module.accounts.models import Account
 from crude.module.admin_api.database import validate_music_metadata
 from crude.module.catalog import converters as catalog_converters
 from crude.module.catalog.models import Song
@@ -77,7 +76,7 @@ def proposal_to_schema(proposal: models.SongProposal) -> schemas.ProposalSchema:
     )
 
 
-def create_proposal(account: Account, payload: schemas.ProposalCreate) -> schemas.ProposalSchema:
+def create_proposal(device_id: str, payload: schemas.ProposalCreate) -> schemas.ProposalSchema:
     original_song = _ensure_original_song(payload.original_song_id)
     metadata = validate_music_metadata(payload.metadata)
     if payload.app_version:
@@ -90,18 +89,18 @@ def create_proposal(account: Account, payload: schemas.ProposalCreate) -> schema
         metadata=metadata,
         original_song=original_song,
         original_song_legacy_id=None,
-        submitted_by=account,
+        submitted_by_device_id=device_id,
         status='proposed',
         source='app',
     )
     return proposal_to_schema(proposal)
 
 
-def get_own_proposal(account: Account, proposal_id: str) -> schemas.ProposalSchema:
+def get_own_proposal(device_id: str, proposal_id: str) -> schemas.ProposalSchema:
     try:
         proposal = models.SongProposal.objects.filter(
             id=proposal_id,
-            submitted_by=account,
+            submitted_by_device_id=device_id,
         ).first()
     except (DjangoValidationError, ValueError):
         raise EntityNotFound(f'Proposal with id "{proposal_id}" was not found')
@@ -111,12 +110,12 @@ def get_own_proposal(account: Account, proposal_id: str) -> schemas.ProposalSche
 
 
 def list_own_proposals(
-    account: Account,
+    device_id: str,
     cursor: str | None = None,
     limit: int = 50,
 ) -> schemas.ProposalListSchema:
     queryset = models.SongProposal.objects.filter(
-        submitted_by=account,
+        submitted_by_device_id=device_id,
     ).order_by('-submitted_at', '-id')
     offset = get_offset(cursor)
     page = list(queryset[offset:offset + limit + 1])
@@ -146,7 +145,7 @@ def song_request_to_schema(
 
 
 def create_song_request(
-    account: Account,
+    device_id: str,
     payload: schemas.SongRequestCreate,
 ) -> schemas.SongRequestSchema:
     title = payload.title.strip()
@@ -184,7 +183,7 @@ def create_song_request(
         )
         vote, vote_created = models.MissingSongRequestVote.objects.get_or_create(
             song_request=req,
-            account=account,
+            device_id=device_id,
             defaults={'created_at': ts},
         )
         if not created and vote_created:
@@ -203,12 +202,12 @@ def create_song_request(
 
 
 def list_own_song_requests(
-    account: Account,
+    device_id: str,
     cursor: str | None = None,
     limit: int = 50,
 ) -> schemas.SongRequestListSchema:
     queryset = (
-        models.MissingSongRequestVote.objects.filter(account=account)
+        models.MissingSongRequestVote.objects.filter(device_id=device_id)
         .select_related('song_request')
         .order_by('-created_at', '-id')
     )

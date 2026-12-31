@@ -22,40 +22,6 @@ Map<String, Object?> _asMap(Object? raw) {
 }
 
 @immutable
-class AccountProfile {
-  const AccountProfile({
-    required this.id,
-    this.displayName = '',
-    this.createdAt,
-    this.lastSeenAt,
-    this.proposalCount = 0,
-    this.shareCount = 0,
-    this.unreadFeedbackCount = 0,
-  });
-
-  final String id;
-  final String displayName;
-  final DateTime? createdAt;
-  final DateTime? lastSeenAt;
-  final int proposalCount;
-  final int shareCount;
-  final int unreadFeedbackCount;
-
-  factory AccountProfile.fromJson(Map<String, Object?> json) {
-    return AccountProfile(
-      id: (json['id'] as String?) ?? '',
-      displayName: (json['display_name'] as String?) ?? '',
-      createdAt: _parseIsoDate(json['created_at']),
-      lastSeenAt: _parseIsoDate(json['last_seen_at']),
-      proposalCount: (json['proposal_count'] as num?)?.toInt() ?? 0,
-      shareCount: (json['share_count'] as num?)?.toInt() ?? 0,
-      unreadFeedbackCount:
-          (json['unread_feedback_count'] as num?)?.toInt() ?? 0,
-    );
-  }
-}
-
-@immutable
 class FeedbackMessage {
   const FeedbackMessage({
     required this.id,

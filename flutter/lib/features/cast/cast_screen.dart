@@ -8,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/router.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
-import '../account/account_service.dart';
 import '../catalog/catalog_search_engine.dart';
 import '../catalog/library_controller.dart';
 import '../shares/qr_code_dialog.dart';
@@ -94,18 +93,6 @@ class _SongCastScreenState extends ConsumerState<SongCastScreen> {
         resolved = cached;
       }
     } catch (_) {}
-    try {
-      final account = await ref.read(accountServiceProvider).getMe();
-      final nick = account.displayName.trim();
-      if (nick.isNotEmpty) {
-        resolved = nick;
-        try {
-          await kv.write(kDeviceNicknameKvKey, nick);
-        } catch (_) {}
-      }
-    } catch (_) {
-      // Offline or unconfigured account - keep cached or friendly animal name.
-    }
     if (!mounted || resolved.isEmpty) return;
     if (_nameController.text == defaultRandomName) {
       _nameController.text = resolved;

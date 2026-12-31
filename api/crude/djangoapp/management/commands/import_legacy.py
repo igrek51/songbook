@@ -10,7 +10,6 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
-from crude.module.accounts.models import Account
 from crude.module.catalog.converters import artist_to_schema, song_to_schema
 from crude.module.catalog.models import (
     Artist,
@@ -396,7 +395,7 @@ class Command(BaseCommand):
                 'metadata': metadata,
                 'original_song': original_song,
                 'original_song_legacy_id': original_legacy_id,
-                'submitted_by': None,
+                'submitted_by_device_id': None,
                 'status': status_map.get(row['status'], 'proposed'),
                 'submitted_at': parse_dt(row['create_time']),
                 'updated_at': parse_dt(row['update_time']),
@@ -419,13 +418,6 @@ class Command(BaseCommand):
     def _import_feedback(self, connection: sqlite3.Connection):
         self._require_table(connection, 'contact_contactmessage', 'feedback database')
         cutoff = now() - timedelta(days=self.feedback_retention_days)
-        legacy_account = None
-        if not self.dry_run:
-            legacy_account, _ = Account.objects.get_or_create(
-                id=LEGACY_FEEDBACK_ACCOUNT_ID,
-                defaults={'display_name': 'Imported legacy feedback'},
-            )
-
         rows = connection.execute('SELECT * FROM contact_contactmessage').fetchall()
         for row in rows:
             created_at = parse_dt(row['datetime'])
@@ -444,7 +436,7 @@ class Command(BaseCommand):
                 title=row['title'],
             )
             thread_defaults = {
-                'account': legacy_account,
+                'device_id': LEGACY_FEEDBACK_ACCOUNT_ID,
                 'subject': row['subject'] or None,
                 'category': row['category'] or None,
                 'status': 'closed',
@@ -469,7 +461,7 @@ class Command(BaseCommand):
             message_defaults = {
                 'thread': thread,
                 'author_type': 'user',
-                'author_account': legacy_account,
+                'author_device_id': LEGACY_FEEDBACK_ACCOUNT_ID,
                 'author_name': row['author'] or None,
                 'body': row['message'],
                 'created_at': created_at,

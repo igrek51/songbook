@@ -48,7 +48,7 @@ Future<Set<String>> addCachedProposalHashes(
   return saveCachedProposalHashes(kv, {...existing, ...newHashes});
 }
 
-/// Client for passwordless Device Accounts (`/api/v2/accounts`),
+/// Client for on-demand device data (`/api/v2/accounts/me/*`),
 /// 2-way Feedback Inbox (`/api/v2/feedback`), and Song Proposals (`/api/v2/proposals`).
 class AccountService {
   AccountService(this._dio);
@@ -60,30 +60,6 @@ class AccountService {
       return data.map((k, v) => MapEntry(k.toString(), v));
     }
     throw const FormatException('Expected JSON object from API');
-  }
-
-  Future<AccountProfile> registerOrTouchAccount() {
-    return runApiRequest(() async {
-      final response = await _dio.post<Object?>('/accounts');
-      return AccountProfile.fromJson(_asJsonMap(response.data));
-    });
-  }
-
-  Future<AccountProfile> getMe() {
-    return runApiRequest(() async {
-      final response = await _dio.get<Object?>('/accounts/me');
-      return AccountProfile.fromJson(_asJsonMap(response.data));
-    });
-  }
-
-  Future<AccountProfile> updateDisplayName(String displayName) {
-    return runApiRequest(() async {
-      final response = await _dio.patch<Object?>(
-        '/accounts/me',
-        data: <String, Object?>{'display_name': displayName.trim()},
-      );
-      return AccountProfile.fromJson(_asJsonMap(response.data));
-    });
   }
 
   Future<void> deleteMyAccount() {

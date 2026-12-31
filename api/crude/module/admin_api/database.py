@@ -492,7 +492,7 @@ def _proposal_to_schema(proposal: proposal_models.SongProposal) -> schemas.Admin
         status=proposal.status,
         reviewer_note=proposal.reviewer_note or None,
         source=proposal.source,
-        submitted_by=proposal.submitted_by_id,
+        submitted_by=proposal.submitted_by_device_id,
         submitted_at=proposal.submitted_at,
         updated_at=proposal.updated_at,
         reviewed_at=proposal.reviewed_at,
@@ -763,7 +763,7 @@ def _get_feedback_thread(thread_id: str) -> feedback_models.FeedbackThread:
 def _feedback_thread_schema(thread: feedback_models.FeedbackThread) -> schemas.AdminFeedbackThreadSchema:
     return schemas.AdminFeedbackThreadSchema(
         id=str(thread.id),
-        account_id=thread.account_id,
+        account_id=thread.device_id,
         subject=thread.subject,
         category=thread.category,
         status=thread.status,
@@ -804,7 +804,7 @@ def list_feedback_threads(
         preview = last_message.body.replace('\n', ' ')[:120] if last_message else ''
         summaries.append(schemas.AdminFeedbackThreadSummarySchema(
             id=str(thread.id),
-            account_id=thread.account_id,
+            account_id=thread.device_id,
             subject=thread.subject,
             category=thread.category,
             status=thread.status,

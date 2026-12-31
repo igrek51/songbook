@@ -7,8 +7,7 @@ from crude.utils.time import now
 
 
 @pytest.mark.django_db
-def test_device_account_and_admin_token():
-    account = models.Account.objects.create(id='0' * 32, display_name='Tester')
+def test_admin_token():
     token = models.AdminToken.objects.create(
         name='android-admin',
         token_hash='a' * 64,
@@ -17,7 +16,6 @@ def test_device_account_and_admin_token():
         expires_at=now() + timedelta(days=30),
     )
 
-    assert account.id == '0' * 32
     assert token.is_active()
     assert token.has_scope('songs:write')
     assert not token.has_scope('feedback:reply')

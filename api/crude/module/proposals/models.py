@@ -4,7 +4,6 @@ from django.conf import settings
 from django.contrib import admin
 from django.db import models
 
-from crude.module.accounts.models import Account
 from crude.module.catalog.models import Song
 from crude.utils.time import now
 
@@ -46,13 +45,7 @@ class SongProposal(models.Model):
         related_name='proposals',
     )
     original_song_legacy_id = models.IntegerField(null=True, blank=True)
-    submitted_by = models.ForeignKey(
-        Account,
-        null=True,
-        blank=True,
-        on_delete=models.CASCADE,
-        related_name='proposals',
-    )
+    submitted_by_device_id = models.CharField(max_length=64, null=True, blank=True, db_index=True)
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default='proposed')
     reviewer_note = models.TextField(blank=True, default='')
     submitted_at = models.DateTimeField(default=now)
@@ -72,10 +65,10 @@ class SongProposal(models.Model):
 
 
 class SongProposalAdmin(admin.ModelAdmin):
-    list_display = ('id', 'title', 'artist_name', 'status', 'submitted_by', 'submitted_at')
-    search_fields = ['id', 'title', 'artist_name', 'legacy_id']
+    list_display = ('id', 'title', 'artist_name', 'status', 'submitted_by_device_id', 'submitted_at')
+    search_fields = ['id', 'title', 'artist_name', 'legacy_id', 'submitted_by_device_id']
     list_filter = ['status', 'source', 'language']
-    raw_id_fields = ('original_song', 'submitted_by', 'reviewed_by')
+    raw_id_fields = ('original_song', 'reviewed_by')
 
 
 class MissingSongRequest(models.Model):
@@ -119,8 +112,8 @@ class MissingSongRequestVote(models.Model):
         ordering = ['-created_at']
         constraints = [
             models.UniqueConstraint(
-                fields=['song_request', 'account'],
-                name='uniq_missing_song_request_vote_account',
+                fields=['song_request', 'device_id'],
+                name='uniq_missing_song_request_vote_device',
             ),
         ]
 
@@ -130,15 +123,11 @@ class MissingSongRequestVote(models.Model):
         on_delete=models.CASCADE,
         related_name='votes',
     )
-    account = models.ForeignKey(
-        Account,
-        on_delete=models.CASCADE,
-        related_name='song_request_votes',
-    )
+    device_id = models.CharField(max_length=64, db_index=True)
     created_at = models.DateTimeField(default=now)
 
     def __str__(self) -> str:
-        return f'{self.song_request.title} <- {self.account_id}'
+        return f'{self.song_request.title} <- {self.device_id}'
 
 
 class MissingSongRequestAdmin(admin.ModelAdmin):

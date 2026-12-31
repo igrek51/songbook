@@ -65,7 +65,7 @@ void main() {
     expect(adapter.requests.last.headers.containsKey('X-Auth-Token'), isFalse);
 
     // User endpoint includes device ID only.
-    await dio.get<Object?>('/accounts/me');
+    await dio.get<Object?>('/accounts/me/proposals');
     expect(
       adapter.requests.last.headers['X-Songbook-Device-Id'],
       '0123456789abcdef0123456789abcdef',

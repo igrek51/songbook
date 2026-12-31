@@ -18,7 +18,6 @@ import '../../core/storage/migration/legacy_v1_migrator.dart';
 import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/platform_bridge.dart';
-import '../account/account_service.dart';
 import '../settings/app_rating_sheet.dart';
 import '../settings/backup_service.dart';
 import 'catalog_search_engine.dart';
@@ -471,7 +470,6 @@ class LibraryController extends Notifier<LibraryState> {
   }
 
   Future<void> _runInitialBackgroundSyncs() async {
-    unawaited(ref.read(unreadFeedbackCountProvider.notifier).refresh());
     unawaited(syncDriveOnStartupIfDue());
     if (state.settings.refreshCatalogOnStartup) {
       await syncCatalog(silent: true);

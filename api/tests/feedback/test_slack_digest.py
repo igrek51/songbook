@@ -5,7 +5,6 @@ import pytest
 import schedule
 from django.core.management import call_command
 
-from crude.module.accounts.models import Account
 from crude.module.config import Config
 from crude.module.feedback.models import FeedbackMessage, FeedbackThread
 from crude.module.feedback.slack_digest import (
@@ -30,9 +29,9 @@ def test_slack_digest_skips_when_empty():
 
 @pytest.mark.django_db
 def test_slack_digest_formats_feedback_and_proposals():
-    account = Account.objects.create(id='c5' * 16, display_name='Tester')
+    device_id = 'c5' * 16
     thread = FeedbackThread.objects.create(
-        account=account,
+        device_id=device_id,
         subject='Missing Beatles song',
         category='missing_song',
         metadata={'app_version': '2.0.0', 'platform': 'web iOS'},
@@ -40,21 +39,21 @@ def test_slack_digest_formats_feedback_and_proposals():
     FeedbackMessage.objects.create(
         thread=thread,
         author_type='user',
-        author_account=account,
+        author_device_id=device_id,
         body='Could you add Blackbird with fingerpicking tabs?',
     )
     proposal = SongProposal.objects.create(
         title='Blackbird',
         artist_name='The Beatles',
         content='[G]Blackbird singing in the dead of night',
-        submitted_by=account,
+        submitted_by_device_id=device_id,
         status='proposed',
     )
     SongProposal.objects.create(
         title='Already Approved',
         artist_name='Someone',
         content='[C]Done',
-        submitted_by=account,
+        submitted_by_device_id=device_id,
         status='approved',
     )
 
@@ -75,12 +74,12 @@ def test_slack_digest_formats_feedback_and_proposals():
 
 @pytest.mark.django_db
 def test_send_slack_digest_command_dry_run_and_post():
-    account = Account.objects.create(id='d6' * 16)
-    thread = FeedbackThread.objects.create(account=account, subject='Autoscroll idea')
+    device_id = 'd6' * 16
+    thread = FeedbackThread.objects.create(device_id=device_id, subject='Autoscroll idea')
     FeedbackMessage.objects.create(
         thread=thread,
         author_type='user',
-        author_account=account,
+        author_device_id=device_id,
         body='Please allow finer speed increments.',
     )
 
@@ -113,12 +112,11 @@ def test_run_scheduled_slack_digest_and_scheduler_registration(monkeypatch):
     assert run_scheduled_slack_digest(force=True) is False
 
     # Posts when webhook is configured and new items exist.
-    account = Account.objects.create(id='e7' * 16)
     SongProposal.objects.create(
         title='Wish You Were Here',
         artist_name='Pink Floyd',
         content='[Em7]So, so you think you can [G]tell',
-        submitted_by=account,
+        submitted_by_device_id='e7' * 16,
         status='proposed',
     )
     monkeypatch.setenv(

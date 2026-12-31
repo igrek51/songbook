@@ -4,24 +4,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.db import models
 
-from crude.utils.identity import new_uuid
 from crude.utils.time import now
-
-
-class Account(models.Model):
-    """A device-bound account. The primary key is the device ID."""
-
-    class Meta:
-        app_label = 'djangoapp'
-
-    id = models.CharField(max_length=64, primary_key=True, default=new_uuid)
-    display_name = models.CharField(max_length=256, null=True, blank=True)
-    created_at = models.DateTimeField(default=now)
-    last_seen_at = models.DateTimeField(default=now)
-    deleted_at = models.DateTimeField(null=True, blank=True)
-
-    def __str__(self) -> str:
-        return self.display_name or self.id
 
 
 class AdminToken(models.Model):
@@ -81,12 +64,6 @@ class AdminAuditLog(models.Model):
         return f'{self.created_at}: {self.action}'
 
 
-class AccountAdmin(admin.ModelAdmin):
-    list_display = ('id', 'display_name', 'created_at', 'last_seen_at', 'deleted_at')
-    search_fields = ['id', 'display_name']
-    list_filter = ['deleted_at']
-
-
 class AdminTokenAdmin(admin.ModelAdmin):
     list_display = ('name', 'token_prefix', 'scopes', 'last_used_at', 'expires_at', 'revoked_at')
     search_fields = ['name', 'token_prefix']
@@ -108,6 +85,5 @@ class AdminAuditLogAdmin(admin.ModelAdmin):
         return False
 
 
-admin.site.register(Account, AccountAdmin)
 admin.site.register(AdminToken, AdminTokenAdmin)
 admin.site.register(AdminAuditLog, AdminAuditLogAdmin)

@@ -1918,7 +1918,7 @@ class _BackupAccountSettingsBodyState
 
   Future<void> _loadInfo() async {
     final identity = ref.read(deviceIdentityServiceProvider);
-    final deviceId = await identity.getOrCreateDeviceId();
+    final deviceId = await identity.readDeviceId();
     final kv = ref.read(secureKvStoreProvider);
     final cachedNickname = (await kv.read(kDeviceNicknameKvKey))?.trim() ?? '';
     final driveClient = ref.read(driveBackupClientProvider);
@@ -1936,51 +1936,21 @@ class _BackupAccountSettingsBodyState
         legacyDriveBackup = await driveClient.findLegacyV1DriveBackup();
       } catch (_) {}
     }
+    var resolved = cachedNickname;
+    if (resolved.isEmpty) {
+      resolved = CastService.generateFriendlyName();
+      try {
+        await kv.write(kDeviceNicknameKvKey, resolved);
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() {
       _redactedDeviceId = DeviceIdentityService.redactSecret(deviceId);
       _driveSignedIn = driveSignedIn;
       _legacyV1Scan = legacyScan;
       _legacyDriveBackup = legacyDriveBackup;
-      if (cachedNickname.isNotEmpty) {
-        _nickname = cachedNickname;
-      }
+      _nickname = resolved;
     });
-
-    var resolved = cachedNickname;
-    var needsRemoteSync = false;
-    try {
-      final me = await ref.read(accountServiceProvider).getMe();
-      final remoteNick = me.displayName.trim();
-      if (remoteNick.isNotEmpty) {
-        resolved = remoteNick;
-      } else {
-        if (resolved.isEmpty) {
-          resolved = CastService.generateFriendlyName();
-        }
-        needsRemoteSync = true;
-      }
-    } catch (_) {
-      if (resolved.isEmpty) {
-        resolved = CastService.generateFriendlyName();
-      }
-    }
-
-    if (resolved != cachedNickname) {
-      try {
-        await kv.write(kDeviceNicknameKvKey, resolved);
-      } catch (_) {}
-    }
-    if (mounted && resolved != _nickname) {
-      setState(() => _nickname = resolved);
-    }
-    if (needsRemoteSync) {
-      try {
-        await ref.read(accountServiceProvider).updateDisplayName(resolved);
-      } catch (_) {
-        // Offline — keep locally generated nickname cached.
-      }
-    }
   }
 
   Future<void> _saveNickname(String rawName, {bool silentOffline = false}) async {
@@ -1991,49 +1961,17 @@ class _BackupAccountSettingsBodyState
     try {
       await ref.read(secureKvStoreProvider).write(kDeviceNicknameKvKey, next);
     } catch (_) {}
-    if (mounted) {
-      setState(() => _nickname = next);
-    }
-    try {
-      final updated = await ref
-          .read(accountServiceProvider)
-          .updateDisplayName(next);
-      final persisted = updated.displayName.trim().isEmpty
-          ? next
-          : updated.displayName.trim();
-      if (persisted != next) {
-        try {
-          await ref
-              .read(secureKvStoreProvider)
-              .write(kDeviceNicknameKvKey, persisted);
-        } catch (_) {}
-      }
-      if (!mounted) return;
-      setState(() => _nickname = persisted);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.t('Nickname updated', 'Nick zaktualizowany'))),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      if (silentOffline) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              s.t('Nickname updated: $next', 'Nick zaktualizowany: $next'),
-            ),
-          ),
-        );
-      } else {
-        showCommunicationErrorSnackBar(
-          context,
-          e,
-          contextMessage: s.t(
-            'Saved locally; could not sync nickname',
-            'Zapisano lokalnie; nie udało się zsynchronizować nicku',
-          ),
-        );
-      }
-    }
+    if (!mounted) return;
+    setState(() => _nickname = next);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          silentOffline
+              ? s.t('Nickname updated: $next', 'Nick zaktualizowany: $next')
+              : s.t('Nickname updated', 'Nick zaktualizowany'),
+        ),
+      ),
+    );
   }
 
   Future<void> _regenerateNickname() async {
@@ -2752,13 +2690,24 @@ class _BackupAccountSettingsBodyState
     );
     if (confirm != true || !mounted) return;
     try {
-      await ref.read(accountServiceProvider).deleteMyAccount();
+      final identity = ref.read(deviceIdentityServiceProvider);
+      if (await identity.readDeviceId() != null) {
+        await ref.read(accountServiceProvider).deleteMyAccount();
+      }
+      await identity.resetDeviceId();
+      try {
+        await ref.read(secureKvStoreProvider).delete(kDeviceNicknameKvKey);
+      } catch (_) {}
+      ref.read(unreadFeedbackCountProvider.notifier).setCount(0);
       if (mounted) {
-        setState(() => _nickname = '');
+        setState(() {
+          _nickname = '';
+          _redactedDeviceId = DeviceIdentityService.redactSecret(null);
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              s.t('Server account data deleted', 'Dane konta usunięte z serwera'),
+              s.t('Server data deleted', 'Dane usunięte z serwera'),
             ),
           ),
         );

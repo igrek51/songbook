@@ -40,6 +40,26 @@ class DeviceIdentityService {
     return generated;
   }
 
+  /// Returns the existing device ID without creating one.
+  Future<String?> readDeviceId() async {
+    final cached = _cachedDeviceId;
+    if (cached != null && _isValidDeviceId(cached)) {
+      return cached;
+    }
+    final stored = await _kv.read(_deviceIdStorageKey);
+    if (stored != null && _isValidDeviceId(stored)) {
+      _cachedDeviceId = stored;
+      return stored;
+    }
+    return null;
+  }
+
+  /// Clears the stored device ID so the next on-demand request generates a fresh one.
+  Future<void> resetDeviceId() async {
+    _cachedDeviceId = null;
+    await _kv.delete(_deviceIdStorageKey);
+  }
+
   /// Stores a migrated or explicitly configured device ID (e.g. from v1
   /// `device.1.json:uid` or secret command `udid set`).
   Future<bool> setDeviceId(String rawId) async {
