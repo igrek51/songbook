@@ -1096,6 +1096,18 @@ class MainActivity : FlutterActivity() {
         return null
     }
 
+    private fun safBackupFilename(filename: String, mimeType: String): String {
+        if (mimeType.equals("application/json", ignoreCase = true)) {
+            val stem = if (filename.endsWith(".json", ignoreCase = true)) {
+                filename.dropLast(5)
+            } else {
+                filename
+            }
+            return "$stem.bak.json"
+        }
+        return "$filename.bak"
+    }
+
     private fun writeSafDocument(
         treeUri: Uri,
         filename: String,
@@ -1110,7 +1122,7 @@ class MainActivity : FlutterActivity() {
             try {
                 val previous = readTextFromUri(existingUri)
                 if (previous.isNotBlank()) {
-                    val bakName = "$filename.bak"
+                    val bakName = safBackupFilename(filename, mimeType)
                     val bakUri = findSafChildUri(treeUri, bakName)
                         ?: DocumentsContract.createDocument(contentResolver, parentDocUri, mimeType, bakName)
                     if (bakUri != null) {
