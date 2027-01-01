@@ -5,6 +5,10 @@ All **user-facing**, notable changes will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] - 2027-01-01
+### Changed
+- **Store descriptions**: Clarified that the F-Droid build starts with an empty catalog and works offline once songs are added or downloaded from the default or a self-hosted server.
+
 ## [2.3.0] - 2027-01-01
 ### Added
 - **Self-hosted server setting**: Configure a custom Songbook server (protocol and hostname) in Settings > Catalog.
