@@ -60,16 +60,19 @@ class CatalogSeedLoader {
     this.userDataStore,
     AssetBundle? assetBundle,
     this.assetPath = kDefaultCatalogSeedAsset,
+    this.enabled = true,
   }) : _assetBundle = assetBundle ?? rootBundle;
 
   final CatalogStore catalogStore;
   final UserDataStore? userDataStore;
   final AssetBundle _assetBundle;
   final String assetPath;
+  final bool enabled;
 
   /// Returns `true` if the catalog was hydrated from the bundled seed, or
-  /// `false` if the local catalog was already populated.
+  /// `false` if disabled or if the local catalog was already populated.
   Future<bool> seedIfEmpty() async {
+    if (!enabled) return false;
     final existing = await catalogStore.getSyncState();
     if (existing.isSeeded) return false;
 

@@ -5,6 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbook/core/api/api_client.dart';
 import 'package:songbook/core/api/api_exception.dart';
+import 'package:songbook/core/config/app_build_config.dart';
+import 'package:songbook/core/models/app_settings.dart';
 import 'package:songbook/core/storage/device_identity_service.dart';
 import 'package:songbook/platform/secure_kv.dart';
 
@@ -183,6 +185,66 @@ void main() {
             .having((e) => e.statusCode, 'statusCode', 404)
             .having((e) => e.message, 'message', 'Server returned HTTP 404'),
       ),
+    );
+  });
+
+  test('normalizes self-hosted API server origins and rejects paths', () {
+    expect(kDefaultApiServerOrigin, 'https://songbook.igrek.dev');
+    expect(
+      normalizeApiServerOrigin('https://songbook.igrek.dev/'),
+      'https://songbook.igrek.dev',
+    );
+    expect(
+      normalizeApiServerOrigin('HTTPS://SelfHost.Example.com'),
+      'https://selfhost.example.com',
+    );
+    expect(
+      normalizeApiServerOrigin('https://selfhost.example.com:443'),
+      'https://selfhost.example.com',
+    );
+    expect(
+      normalizeApiServerOrigin('http://192.168.1.10:8000/'),
+      'http://192.168.1.10:8000',
+    );
+    expect(normalizeApiServerOrigin(''), isNull);
+    expect(normalizeApiServerOrigin('https://selfhost.example.com/api'), isNull);
+    expect(
+      normalizeApiServerOrigin('https://selfhost.example.com/api/v2'),
+      isNull,
+    );
+    expect(normalizeApiServerOrigin('ftp://example.com'), isNull);
+    expect(normalizeApiServerOrigin('https://user:pass@example.com'), isNull);
+    expect(normalizeApiServerOrigin('https://example.com?x=1'), isNull);
+    expect(normalizeApiServerOrigin('https://example.com#frag'), isNull);
+
+    expect(
+      buildApiV2BaseUrl('https://selfhost.example.com'),
+      'https://selfhost.example.com/api/v2',
+    );
+    expect(
+      buildApiV2BaseUrl('http://192.168.1.10:8000'),
+      'http://192.168.1.10:8000/api/v2',
+    );
+    expect(
+      formatApiServerHost('https://songbook.igrek.dev/api/v2'),
+      'songbook.igrek.dev',
+    );
+    expect(
+      formatApiServerHost('https://songbook.igrek.dev:443'),
+      'songbook.igrek.dev',
+    );
+    expect(
+      formatApiServerHost('http://192.168.1.10:8000/api/v2'),
+      '192.168.1.10:8000',
+    );
+  });
+
+  test('refreshCatalogOnStartup default follows FOSS build flag', () {
+    expect(kDefaultRefreshCatalogOnStartup, equals(!kIsFossBuild));
+    expect(AppSettings().refreshCatalogOnStartup, equals(!kIsFossBuild));
+    expect(
+      AppSettings.fromJson(const {}).refreshCatalogOnStartup,
+      equals(!kIsFossBuild),
     );
   });
 }

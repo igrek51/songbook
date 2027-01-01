@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../app/theme.dart';
+import '../../core/api/api_client.dart';
 import '../../core/api/api_providers.dart';
 import '../../core/api/catalog_sync_service.dart';
 import '../../core/logging/app_log_buffer.dart';
@@ -412,6 +413,7 @@ class LibraryController extends Notifier<LibraryState> {
 
   Future<void> loadInitial() async {
     try {
+      await _loadPersistedApiBaseUrl();
       final syncService = ref.read(catalogSyncServiceProvider);
       try {
         await syncService.ensureOfflineSeeded();
@@ -561,6 +563,38 @@ class LibraryController extends Notifier<LibraryState> {
         .setPureBlack(loadedSettings.pureBlackDarkTheme);
   }
 
+  Future<void> _loadPersistedApiBaseUrl() async {
+    try {
+      final raw = await ref.read(secureKvStoreProvider).read(kApiServerUrlKvKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final normalized = normalizeApiServerOrigin(raw);
+      if (normalized != null) {
+        ref.read(apiServerOriginProvider.notifier).setOrigin(normalized);
+      }
+    } catch (_) {
+      // Fall back to default API URL if KV storage is unavailable.
+    }
+  }
+
+  /// Persists and activates a self-hosted API server origin (protocol + host,
+  /// optional port), or resets to [kDefaultApiServerOrigin] when [raw] is empty.
+  Future<String> setApiServerUrl(String raw) async {
+    final kv = ref.read(secureKvStoreProvider);
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      await kv.delete(kApiServerUrlKvKey);
+      ref.read(apiServerOriginProvider.notifier).reset();
+      return ref.read(apiServerOriginProvider);
+    }
+    final normalized = normalizeApiServerOrigin(trimmed);
+    if (normalized == null) {
+      throw const FormatException('Invalid API server URL');
+    }
+    await kv.write(kApiServerUrlKvKey, normalized);
+    ref.read(apiServerOriginProvider.notifier).setOrigin(normalized);
+    return normalized;
+  }
+
   Future<CatalogSyncResult?> syncCatalog({
     bool forceFull = false,
     bool silent = false,
@@ -568,9 +602,29 @@ class LibraryController extends Notifier<LibraryState> {
     if (state.isSyncing) return null;
     state = state.copyWith(isSyncing: true, clearSyncError: !silent);
     try {
+      final currentBaseUrl = ref.read(apiBaseUrlProvider);
+      final defaultBaseUrl = buildApiV2BaseUrl(kDefaultApiServerOrigin);
+      String? lastSyncedServer;
+      try {
+        lastSyncedServer = await ref
+            .read(secureKvStoreProvider)
+            .read(kCatalogSyncServerUrlKvKey);
+      } catch (_) {}
+      final serverChanged =
+          (lastSyncedServer != null &&
+              lastSyncedServer.isNotEmpty &&
+              lastSyncedServer != currentBaseUrl) ||
+          ((lastSyncedServer == null || lastSyncedServer.isEmpty) &&
+              currentBaseUrl != defaultBaseUrl);
+
       final result = await ref
           .read(catalogSyncServiceProvider)
-          .sync(forceFullSnapshot: forceFull);
+          .sync(forceFullSnapshot: forceFull || serverChanged);
+      try {
+        await ref
+            .read(secureKvStoreProvider)
+            .write(kCatalogSyncServerUrlKvKey, currentBaseUrl);
+      } catch (_) {}
       await reloadFromStore();
       state = state.copyWith(isSyncing: false);
       return result;

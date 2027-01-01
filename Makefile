@@ -108,7 +108,7 @@ apk-release:
 	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor play $(DART_DEFINES)
 
 apk-foss-release:
-	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor foss $(DART_DEFINES)
+	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --flavor foss --dart-define=FOSS_BUILD=true $(DART_DEFINES)
 
 aab-release:
 	cd $(FLUTTER_DIR) && $(FLUTTER) build appbundle --release --flavor play $(DART_DEFINES)

@@ -113,6 +113,9 @@ class TopSongsScreen extends ConsumerWidget {
         : library.resolveRef(lastSongEntry.songRef);
 
     if (songs.isEmpty) {
+      if (library.allItems.isEmpty && library.excludedLanguages.isEmpty) {
+        return _buildEmptyLibraryView(context, ref, s, library);
+      }
       return EmptyStateView(
         icon: Icons.filter_list_off,
         title: s.t('No songs shown', 'Brak wyświetlanych piosenek'),
@@ -341,59 +344,66 @@ class _SongSearchScreenState extends ConsumerState<SongSearchScreen> {
         const Divider(height: 1),
         Expanded(
           child: totalEntries == 0
-              ? EmptyStateView(
-                  icon: Icons.search_off_outlined,
-                  title: s.t('No matching songs', 'Brak pasujących piosenek'),
-                  subtitle: excludedLanguages.isNotEmpty
-                      ? s.t(
-                          'Try a different query or adjust your active language filter.',
-                          'Spróbuj innej frazy lub zmień aktywny filtr języków.',
-                        )
-                      : s.t(
-                          'Try a different title, artist, or keyword.',
-                          'Spróbuj innego tytułu, artysty lub słowa kluczowego.',
+              ? (_filter.query.trim().isEmpty &&
+                        library.allItems.isEmpty &&
+                        excludedLanguages.isEmpty
+                    ? _buildEmptyLibraryView(context, ref, s, library)
+                    : EmptyStateView(
+                        icon: Icons.search_off_outlined,
+                        title: s.t(
+                          'No matching songs',
+                          'Brak pasujących piosenek',
                         ),
-                  actionLabel: _filter.query.trim().isNotEmpty
-                      ? s.t(
-                          'Propose a missing song',
-                          'Zaproponuj brakującą piosenkę',
-                        )
-                      : (excludedLanguages.isNotEmpty
-                            ? s.t('Filter languages', 'Filtruj języki')
-                            : null),
-                  actionIcon: _filter.query.trim().isNotEmpty
-                      ? Icons.playlist_add_outlined
-                      : Icons.filter_list,
-                  onAction: _filter.query.trim().isNotEmpty
-                      ? () {
-                          final q = _filter.query.trim();
-                          unawaited(
-                            context.push(
-                              '${AppRoutes.proposals}?tab=requests&compose=1&q=${Uri.encodeQueryComponent(q)}',
-                            ),
-                          );
-                        }
-                      : (excludedLanguages.isNotEmpty
-                            ? () => unawaited(
-                                showLanguageFilterSheet(context, ref),
+                        subtitle: excludedLanguages.isNotEmpty
+                            ? s.t(
+                                'Try a different query or adjust your active language filter.',
+                                'Spróbuj innej frazy lub zmień aktywny filtr języków.',
                               )
-                            : null),
-                  secondaryActionLabel: _filter.query.isNotEmpty
-                      ? s.t('Clear search', 'Wyczyść wyszukiwanie')
-                      : null,
-                  secondaryActionIcon: _filter.query.isNotEmpty
-                      ? Icons.clear
-                      : null,
-                  onSecondaryAction: _filter.query.isNotEmpty
-                      ? () {
-                          _controller.clear();
-                          _debounce?.cancel();
-                          setState(
-                            () => _filter = _filter.copyWith(query: ''),
-                          );
-                        }
-                      : null,
-                )
+                            : s.t(
+                                'Try a different title, artist, or keyword.',
+                                'Spróbuj innego tytułu, artysty lub słowa kluczowego.',
+                              ),
+                        actionLabel: _filter.query.trim().isNotEmpty
+                            ? s.t(
+                                'Propose a missing song',
+                                'Zaproponuj brakującą piosenkę',
+                              )
+                            : (excludedLanguages.isNotEmpty
+                                  ? s.t('Filter languages', 'Filtruj języki')
+                                  : null),
+                        actionIcon: _filter.query.trim().isNotEmpty
+                            ? Icons.playlist_add_outlined
+                            : Icons.filter_list,
+                        onAction: _filter.query.trim().isNotEmpty
+                            ? () {
+                                final q = _filter.query.trim();
+                                unawaited(
+                                  context.push(
+                                    '${AppRoutes.proposals}?tab=requests&compose=1&q=${Uri.encodeQueryComponent(q)}',
+                                  ),
+                                );
+                              }
+                            : (excludedLanguages.isNotEmpty
+                                  ? () => unawaited(
+                                      showLanguageFilterSheet(context, ref),
+                                    )
+                                  : null),
+                        secondaryActionLabel: _filter.query.isNotEmpty
+                            ? s.t('Clear search', 'Wyczyść wyszukiwanie')
+                            : null,
+                        secondaryActionIcon: _filter.query.isNotEmpty
+                            ? Icons.clear
+                            : null,
+                        onSecondaryAction: _filter.query.isNotEmpty
+                            ? () {
+                                _controller.clear();
+                                _debounce?.cancel();
+                                setState(
+                                  () => _filter = _filter.copyWith(query: ''),
+                                );
+                              }
+                            : null,
+                      ))
               : ListView.separated(
                   key: const PageStorageKey<String>('tab_search_list'),
                   keyboardDismissBehavior:
@@ -564,6 +574,14 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen> {
               .toList(growable: false);
 
     if (groups.isEmpty) {
+      if (excludedLanguages.isEmpty) {
+        return _buildEmptyLibraryView(
+          context,
+          ref,
+          s,
+          ref.read(libraryControllerProvider),
+        );
+      }
       return EmptyStateView(
         icon: Icons.people_outline,
         title: s.t('No artists shown', 'Brak wyświetlanych artystów'),
@@ -956,33 +974,40 @@ class LatestSongsScreen extends ConsumerWidget {
                           constraints: BoxConstraints(
                             minHeight: constraints.maxHeight,
                           ),
-                          child: EmptyStateView(
-                            icon: library.excludedLanguages.isNotEmpty
-                                ? Icons.filter_list_off
-                                : Icons.new_releases_outlined,
-                            title: s.t(
-                              'No songs shown',
-                              'Brak wyświetlanych piosenek',
-                            ),
-                            subtitle: library.excludedLanguages.isNotEmpty
-                                ? s.t(
-                                    'No songs match the active language filter.',
-                                    'Brak piosenek pasujących do aktywnego filtra języków.',
-                                  )
-                                : s.t(
-                                    'Pull down to check for catalog updates.',
-                                    'Pociągnij w dół, aby sprawdzić aktualizacje katalogu.',
+                          child: library.allItems.isEmpty &&
+                                  library.excludedLanguages.isEmpty
+                              ? _buildEmptyLibraryView(context, ref, s, library)
+                              : EmptyStateView(
+                                  icon: library.excludedLanguages.isNotEmpty
+                                      ? Icons.filter_list_off
+                                      : Icons.new_releases_outlined,
+                                  title: s.t(
+                                    'No songs shown',
+                                    'Brak wyświetlanych piosenek',
                                   ),
-                            actionLabel: library.excludedLanguages.isNotEmpty
-                                ? s.t('Filter languages', 'Filtruj języki')
-                                : null,
-                            actionIcon: Icons.filter_list,
-                            onAction: library.excludedLanguages.isNotEmpty
-                                ? () => unawaited(
-                                    showLanguageFilterSheet(context, ref),
-                                  )
-                                : null,
-                          ),
+                                  subtitle: library.excludedLanguages.isNotEmpty
+                                      ? s.t(
+                                          'No songs match the active language filter.',
+                                          'Brak piosenek pasujących do aktywnego filtra języków.',
+                                        )
+                                      : s.t(
+                                          'Pull down to check for catalog updates.',
+                                          'Pociągnij w dół, aby sprawdzić aktualizacje katalogu.',
+                                        ),
+                                  actionLabel:
+                                      library.excludedLanguages.isNotEmpty
+                                      ? s.t(
+                                          'Filter languages',
+                                          'Filtruj języki',
+                                        )
+                                      : null,
+                                  actionIcon: Icons.filter_list,
+                                  onAction: library.excludedLanguages.isNotEmpty
+                                      ? () => unawaited(
+                                          showLanguageFilterSheet(context, ref),
+                                        )
+                                      : null,
+                                ),
                         ),
                       ),
                     )
@@ -1458,5 +1483,53 @@ String _formatArtistCount(AppStrings s, int count) {
   return s.t(
     '$count artist${count == 1 ? '' : 's'}',
     count == 1 ? '1 artysta' : '$count artystów',
+  );
+}
+
+Widget _buildEmptyLibraryView(
+  BuildContext context,
+  WidgetRef ref,
+  AppStrings s,
+  LibraryState library,
+) {
+  return EmptyStateView(
+    icon: Icons.library_music_outlined,
+    title: s.t('No songs yet', 'Brak piosenek'),
+    subtitle: s.t(
+      'Load the online catalog from your configured server, or create and import your own songs in My Songs.',
+      'Pobierz katalog ze skonfigurowanego serwera albo utwórz lub zaimportuj własne piosenki w Moich piosenkach.',
+    ),
+    actionLabel: library.isSyncing
+        ? s.t('Syncing...', 'Synchronizacja...')
+        : s.t('Load catalog', 'Pobierz katalog'),
+    actionIcon: Icons.cloud_download_outlined,
+    onAction: library.isSyncing
+        ? null
+        : () async {
+            final res = await ref
+                .read(libraryControllerProvider.notifier)
+                .syncCatalog();
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context)
+              ..clearSnackBars()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    res == null
+                        ? s.t(
+                            'Could not reach catalog server',
+                            'Nie udało się połączyć z serwerem katalogu',
+                          )
+                        : s.t(
+                            'Catalog synced (${_formatSongCount(s, res.syncedSongsCount)})',
+                            'Zsynchronizowano katalog (${_formatPolishSongs(res.syncedSongsCount)})',
+                          ),
+                  ),
+                ),
+              );
+          },
+    secondaryActionLabel: s.t('My Songs', 'Moje piosenki'),
+    secondaryActionIcon: Icons.edit_note_outlined,
+    onSecondaryAction: () => context.go(AppRoutes.customSongs),
   );
 }

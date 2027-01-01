@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
 import 'package:songbook/core/models/models.dart';
@@ -62,4 +63,40 @@ void main() {
     // Subsequent seedIfEmpty call is a no-op once seeded.
     expect(await loader.seedIfEmpty(), isFalse);
   });
+
+  test('skips asset loading and hydration when disabled (FOSS builds)', () async {
+    final db = SongbookDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final catalogStore = DriftCatalogStore(db);
+    final bundle = _ThrowingAssetBundle();
+    final loader = CatalogSeedLoader(
+      catalogStore: catalogStore,
+      assetBundle: bundle,
+      enabled: false,
+    );
+
+    expect(await loader.seedIfEmpty(), isFalse);
+    expect(bundle.loadCount, 0);
+    expect((await catalogStore.getSyncState()).isSeeded, isFalse);
+    expect(await catalogStore.getAllSongs(), isEmpty);
+  });
+}
+
+class _ThrowingAssetBundle extends AssetBundle {
+  int loadCount = 0;
+
+  @override
+  Future<ByteData> load(String key) {
+    loadCount++;
+    throw StateError('Should not load $key when disabled');
+  }
+
+  @override
+  Future<T> loadStructuredData<T>(
+    String key,
+    Future<T> Function(String value) parser,
+  ) {
+    loadCount++;
+    throw StateError('Should not load $key when disabled');
+  }
 }

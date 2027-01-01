@@ -11,6 +11,8 @@ import '../../app/error_feedback.dart';
 import '../../app/keyboard_shortcuts_dialog.dart';
 import '../../app/router.dart';
 import '../../app/theme.dart';
+import '../../core/api/api_client.dart';
+import '../../core/api/api_providers.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/device_identity_service.dart';
 import '../../core/storage/migration/legacy_backup_codec.dart';
@@ -294,6 +296,15 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     subtitle: 'Automatically check for catalog updates when opening Songbook',
     subtitlePl: 'Automatycznie sprawdzaj aktualizacje katalogu po uruchomieniu',
     keywords: 'refresh catalog startup sync auto update launch katalog start odświeżaj synchronizacja',
+    category: _SettingsCategory.catalog,
+  ),
+  _SearchableSettingEntry(
+    keyId: 'api_server_url',
+    title: 'API server URL',
+    titlePl: 'Adres serwera API',
+    subtitle: 'Use the default Songbook server or a self-hosted API URL',
+    subtitlePl: 'Użyj domyślnego serwera Songbook lub własnego adresu API',
+    keywords: 'api server url self hosted backend endpoint host custom serwer adres własny katalog',
     category: _SettingsCategory.catalog,
   ),
   _SearchableSettingEntry(
@@ -1677,12 +1688,54 @@ class _CatalogSettingsBody extends ConsumerWidget {
   final String? highlightKey;
   final int highlightNonce;
 
+  Future<void> _editApiServerUrl(
+    BuildContext context,
+    WidgetRef ref,
+    String currentOrigin,
+  ) async {
+    final s = AppStrings.of(context);
+    final defaultOrigin = kDefaultApiServerOrigin;
+    final savedOrigin = await showDialog<String>(
+      context: context,
+      builder: (_) => _ApiServerUrlDialog(
+        initialOrigin: currentOrigin,
+        defaultOrigin: defaultOrigin,
+      ),
+    );
+
+    if (savedOrigin == null || !context.mounted) return;
+    final activeOrigin = await ref
+        .read(libraryControllerProvider.notifier)
+        .setApiServerUrl(savedOrigin);
+    if (!context.mounted) return;
+    final isDefault = activeOrigin == defaultOrigin;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            isDefault
+                ? s.t(
+                    'API server reset to default: $activeOrigin',
+                    'Przywrócono domyślny serwer API: $activeOrigin',
+                  )
+                : s.t(
+                    'API server updated: $activeOrigin',
+                    'Zaktualizowano serwer API: $activeOrigin',
+                  ),
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = AppStrings.of(context);
     final library = ref.watch(libraryControllerProvider);
     final settings = library.settings;
     final syncState = library.syncState;
+    final apiServerOrigin = ref.watch(apiServerOriginProvider);
+    final isDefaultApiUrl = apiServerOrigin == kDefaultApiServerOrigin;
     void save(AppSettings next) {
       unawaited(
         ref.read(libraryControllerProvider.notifier).updateSettings(next),
@@ -1754,6 +1807,28 @@ class _CatalogSettingsBody extends ConsumerWidget {
             ),
             value: settings.refreshCatalogOnStartup,
             onChanged: (v) => save(settings.copyWith(refreshCatalogOnStartup: v)),
+          ),
+        ),
+        wrap(
+          'api_server_url',
+          ListTile(
+            key: const ValueKey<String>('settings_api_server_url_tile'),
+            leading: const Icon(Icons.dns_outlined),
+            title: Text(s.t('API server URL', 'Adres serwera API')),
+            subtitle: Text(
+              isDefaultApiUrl
+                  ? s.t(
+                      '$apiServerOrigin (default)',
+                      '$apiServerOrigin (domyślny)',
+                    )
+                  : s.t(
+                      '$apiServerOrigin (custom)',
+                      '$apiServerOrigin (własny)',
+                    ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () =>
+                unawaited(_editApiServerUrl(context, ref, apiServerOrigin)),
           ),
         ),
         ListTile(
@@ -1828,6 +1903,113 @@ class _CatalogSettingsBody extends ConsumerWidget {
           ),
           value: settings.randomPlaylistSongs,
           onChanged: (v) => save(settings.copyWith(randomPlaylistSongs: v)),
+        ),
+      ],
+    );
+  }
+}
+
+class _ApiServerUrlDialog extends StatefulWidget {
+  const _ApiServerUrlDialog({
+    required this.initialOrigin,
+    required this.defaultOrigin,
+  });
+
+  final String initialOrigin;
+  final String defaultOrigin;
+
+  @override
+  State<_ApiServerUrlDialog> createState() => _ApiServerUrlDialogState();
+}
+
+class _ApiServerUrlDialogState extends State<_ApiServerUrlDialog> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.initialOrigin,
+  );
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    return AlertDialog(
+      title: Text(s.t('API server URL', 'Adres serwera API')),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.t(
+                'Enter the protocol and hostname of a self-hosted Songbook server (without a path). Leave empty to use the default server.',
+                'Wpisz protokół i nazwę hosta własnego serwera Songbook (bez ścieżki). Zostaw puste, aby użyć domyślnego serwera.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey<String>('settings_api_server_url_field'),
+              controller: _ctrl,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: s.t('Server URL', 'Adres serwera'),
+                hintText: widget.defaultOrigin,
+                helperText: s.t(
+                  'Default: ${widget.defaultOrigin}',
+                  'Domyślnie: ${widget.defaultOrigin}',
+                ),
+                helperMaxLines: 2,
+                errorText: _errorText,
+                errorMaxLines: 2,
+                border: const OutlineInputBorder(),
+              ),
+              onChanged: (_) {
+                if (_errorText != null) {
+                  setState(() => _errorText = null);
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.cancelLabel),
+        ),
+        TextButton(
+          key: const ValueKey<String>('settings_api_server_url_reset_btn'),
+          onPressed: () => Navigator.of(context).pop(''),
+          child: Text(s.t('Reset', 'Resetuj')),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('settings_api_server_url_save_btn'),
+          onPressed: () {
+            final raw = _ctrl.text.trim();
+            if (raw.isEmpty) {
+              Navigator.of(context).pop('');
+              return;
+            }
+            final normalized = normalizeApiServerOrigin(raw);
+            if (normalized == null) {
+              setState(() {
+                _errorText = s.t(
+                  'Enter only protocol and hostname (e.g. https://songbook.igrek.dev)',
+                  'Wpisz tylko protokół i nazwę hosta (np. https://songbook.igrek.dev)',
+                );
+              });
+              return;
+            }
+            Navigator.of(context).pop(normalized);
+          },
+          child: Text(s.saveLabel),
         ),
       ],
     );
@@ -3570,8 +3752,8 @@ class _BackupAccountSettingsBodyState
           ),
           subtitle: Text(
             s.t(
-              'Remove proposals, song requests, feedback threads, and live session data from songbook.igrek.dev, and reset this device ID',
-              'Usuń propozycje, prośby o piosenki, wątki opinii i dane sesji z songbook.igrek.dev oraz zresetuj ID urządzenia',
+              'Remove proposals, song requests, feedback threads, and live session data from ${formatApiServerHost(ref.watch(apiBaseUrlProvider))}, and reset this device ID',
+              'Usuń propozycje, prośby o piosenki, wątki opinii i dane sesji z ${formatApiServerHost(ref.watch(apiBaseUrlProvider))} oraz zresetuj ID urządzenia',
             ),
           ),
           onTap: _deleteServerAccount,

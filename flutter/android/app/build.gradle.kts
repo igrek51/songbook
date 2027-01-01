@@ -101,6 +101,21 @@ androidComponents {
     }
 }
 
+// Keep the bundled offline song catalog out of FOSS/F-Droid APKs while
+// keeping it available for Play, Web, and Linux builds.
+tasks.matching {
+    it.name.startsWith("copyFlutterAssetsFoss")
+}.configureEach {
+    doLast {
+        outputs.files.forEach { dir ->
+            val seedFile = file("$dir/flutter_assets/assets/seed/catalog.json.gz")
+            if (seedFile.exists()) {
+                seedFile.delete()
+            }
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

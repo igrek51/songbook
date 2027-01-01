@@ -9,8 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
+import 'package:songbook/core/api/api_client.dart';
 import 'package:songbook/core/api/api_providers.dart';
 import 'package:songbook/core/api/catalog_seed_loader.dart';
+import 'package:songbook/core/config/app_build_config.dart';
 import 'package:songbook/core/models/models.dart';
 import 'package:songbook/core/storage/catalog_store.dart';
 import 'package:songbook/core/storage/device_identity_service.dart';
@@ -20,6 +22,7 @@ import 'package:songbook/core/storage/drift/songbook_database.dart';
 import 'package:songbook/core/storage/migration/legacy_backup_codec.dart';
 import 'package:songbook/core/storage/storage_providers.dart';
 import 'package:songbook/core/storage/user_data_store.dart';
+import 'package:songbook/features/catalog/library_controller.dart';
 import 'package:songbook/features/preview/preview_panels.dart';
 import 'package:songbook/features/settings/app_rating_sheet.dart';
 import 'package:songbook/features/settings/backup_service.dart';
@@ -374,17 +377,23 @@ void main() {
       expect(startupRefreshFinder, findsOneWidget);
       expect(
         tester.widget<SwitchListTile>(startupRefreshFinder).value,
-        isTrue,
+        equals(kDefaultRefreshCatalogOnStartup),
       );
       await tester.tap(startupRefreshFinder);
       await tester.pumpAndSettle();
-      expect((await userStore.getSettings()).refreshCatalogOnStartup, isFalse);
+      expect(
+        (await userStore.getSettings()).refreshCatalogOnStartup,
+        equals(!kDefaultRefreshCatalogOnStartup),
+      );
       expect(
         AppSettings.fromJson(const {'refresh_catalog_on_startup': false})
             .refreshCatalogOnStartup,
         isFalse,
       );
-      expect(AppSettings().refreshCatalogOnStartup, isTrue);
+      expect(
+        AppSettings().refreshCatalogOnStartup,
+        equals(kDefaultRefreshCatalogOnStartup),
+      );
 
       await tester.scrollUntilVisible(
         find.byKey(
@@ -1295,6 +1304,231 @@ void main() {
         await tester.tap(find.text('Overwrite'));
         await tester.pumpAndSettle();
         expect(bridge.writes, 1);
+      },
+    );
+
+    testWidgets(
+      'API server URL setting validates, normalizes, persists, updates Dio baseUrl, and forces full catalog resync on server change',
+      (tester) async {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        final kv = InMemorySecureKvStore();
+        final requestedUrls = <String>[];
+
+        final adapter = _MockDriveAdapter((opts) async {
+          requestedUrls.add(opts.uri.toString());
+          if (opts.path == '/catalog/manifest') {
+            return (
+              200,
+              {
+                'catalog_version': 2,
+                'schema_version': 1,
+                'revision': 5,
+                'song_count': 0,
+              },
+              'application/json',
+            );
+          }
+          if (opts.path == '/catalog/songs') {
+            return (
+              200,
+              {
+                'catalog_version': 2,
+                'revision': 5,
+                'songs': <Object?>[],
+                'has_more': false,
+              },
+              'application/json',
+            );
+          }
+          if (opts.path == '/catalog/changes') {
+            return (
+              200,
+              {
+                'catalog_version': 2,
+                'next_revision': 5,
+                'events': <Object?>[],
+                'has_more': false,
+              },
+              'application/json',
+            );
+          }
+          return (404, {'error': 'not found'}, 'application/json');
+        });
+
+        await catalogStore.replaceFullCatalog(
+          songs: const [],
+          artists: const [],
+          syncState: const CatalogSyncState(
+            catalogVersion: 1,
+            schemaVersion: 1,
+            lastRevision: 3,
+          ),
+        );
+
+        final router = createAppRouter(initialLocation: AppRoutes.settings);
+        addTearDown(router.dispose);
+
+        final container = ProviderContainer(
+          overrides: [
+            songbookDatabaseProvider.overrideWithValue(db),
+            catalogStoreProvider.overrideWithValue(catalogStore),
+            userDataStoreProvider.overrideWithValue(userStore),
+            secureKvStoreProvider.overrideWithValue(kv),
+            catalogSeedLoaderProvider.overrideWithValue(
+              _NoopSeedLoader(catalogStore),
+            ),
+            songbookDioProvider.overrideWith((ref) {
+              final dio = createSongbookDio(
+                identityService: ref.watch(deviceIdentityServiceProvider),
+                baseUrl: ref.watch(apiBaseUrlProvider),
+                httpClientAdapter: adapter,
+              );
+              ref.onDispose(dio.close);
+              return dio;
+            }),
+            appRouterProvider.overrideWithValue(router),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Catalog'));
+        await tester.pumpAndSettle();
+
+        final tileFinder = find.byKey(
+          const ValueKey<String>('settings_api_server_url_tile'),
+        );
+        expect(tileFinder, findsOneWidget);
+        expect(
+          find.text('https://songbook.igrek.dev (default)'),
+          findsOneWidget,
+        );
+
+        await tester.tap(tileFinder);
+        await tester.pumpAndSettle();
+
+        final fieldFinder = find.byKey(
+          const ValueKey<String>('settings_api_server_url_field'),
+        );
+        await tester.enterText(fieldFinder, 'https://invalid.example.com/api');
+        await tester.tap(
+          find.byKey(const ValueKey<String>('settings_api_server_url_save_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            'Enter only protocol and hostname (e.g. https://songbook.igrek.dev)',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.enterText(fieldFinder, 'https://selfhost.example.com/');
+        await tester.tap(
+          find.byKey(const ValueKey<String>('settings_api_server_url_save_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('https://selfhost.example.com (custom)'),
+          findsOneWidget,
+        );
+        expect(
+          await kv.read(kApiServerUrlKvKey),
+          'https://selfhost.example.com',
+        );
+        expect(
+          container.read(songbookDioProvider).options.baseUrl,
+          'https://selfhost.example.com/api/v2',
+        );
+
+        // Next sync hits the new server and forces a full snapshot (/catalog/songs)
+        // instead of replaying incremental revisions from the old server.
+        await tester.runAsync(
+          () => container.read(libraryControllerProvider.notifier).syncCatalog(),
+        );
+        expect(
+          requestedUrls.any(
+            (u) => u.startsWith(
+              'https://selfhost.example.com/api/v2/catalog/songs',
+            ),
+          ),
+          isTrue,
+        );
+
+        // Privacy & Data reflects the custom server host.
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sync & Data'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('selfhost.example.com'),
+          findsOneWidget,
+        );
+
+        // Reset restores the default server URL and clears the KV override.
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Catalog'));
+        await tester.pumpAndSettle();
+        await tester.tap(tileFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('settings_api_server_url_reset_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('https://songbook.igrek.dev (default)'),
+          findsOneWidget,
+        );
+        expect(await kv.read(kApiServerUrlKvKey), isNull);
+      },
+    );
+
+    testWidgets(
+      'empty catalog shows Load catalog and My Songs actions instead of language filter message',
+      (tester) async {
+        final db = SongbookDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final catalogStore = DriftCatalogStore(db);
+        final userStore = DriftUserDataStore(db);
+        final router = createAppRouter(initialLocation: AppRoutes.top);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(InMemorySecureKvStore()),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('No songs yet'), findsOneWidget);
+        expect(find.text('Load catalog'), findsOneWidget);
+        expect(find.text('My Songs'), findsWidgets);
+        expect(
+          find.text('Your language filter hides all songs in this view.'),
+          findsNothing,
+        );
       },
     );
   });

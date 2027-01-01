@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../config/app_build_config.dart';
 import 'enums.dart';
 
 @immutable
@@ -40,7 +41,7 @@ class AppSettings {
     this.editorKeepVersionHistory = true,
     this.showPreviewToolbar = true,
     this.songLyricsSearch = true,
-    this.refreshCatalogOnStartup = true,
+    this.refreshCatalogOnStartup = kDefaultRefreshCatalogOnStartup,
     this.syncBackupAutomatically = true,
     this.autoBackupToLocalFolder = false,
     this.saveCustomSongsBackups = true,
@@ -318,7 +319,8 @@ class AppSettings {
       showPreviewToolbar: (json['show_preview_toolbar'] as bool?) ?? true,
       songLyricsSearch: (json['song_lyrics_search'] as bool?) ?? true,
       refreshCatalogOnStartup:
-          (json['refresh_catalog_on_startup'] as bool?) ?? true,
+          (json['refresh_catalog_on_startup'] as bool?) ??
+          kDefaultRefreshCatalogOnStartup,
       syncBackupAutomatically:
           (json['sync_backup_automatically'] as bool?) ?? true,
       autoBackupToLocalFolder:
