@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:songbook/app/app.dart';
 import 'package:songbook/app/router.dart';
@@ -640,6 +641,118 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
       await tester.pumpAndSettle();
       expect(find.text('Campfire Blues'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'editor draft autosave is disabled by default and recovers drafts when enabled without overwriting saved song',
+    (tester) async {
+      final db = SongbookDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final catalogStore = DriftCatalogStore(db);
+      final userStore = DriftUserDataStore(db);
+      final kv = InMemorySecureKvStore();
+
+      await userStore.upsertCustomSong(
+        CustomSong(
+          id: 'song-draft-1',
+          title: 'Original Title',
+          artist: 'Artist A',
+          content: '[C]Saved lyrics',
+          updateTimeMs: 1000,
+        ),
+      );
+
+      Future<void> pumpEditor(GoRouter router) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              songbookDatabaseProvider.overrideWithValue(db),
+              catalogStoreProvider.overrideWithValue(catalogStore),
+              userDataStoreProvider.overrideWithValue(userStore),
+              secureKvStoreProvider.overrideWithValue(kv),
+              catalogSeedLoaderProvider.overrideWithValue(
+                _NoopSeedLoader(catalogStore),
+              ),
+              appRouterProvider.overrideWithValue(router),
+            ],
+            child: const SongbookApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // 1. Disabled by default: editing and waiting past debounce writes nothing.
+      final router1 = createAppRouter(initialLocation: '/editor/song-draft-1');
+      addTearDown(router1.dispose);
+      await pumpEditor(router1);
+
+      final lyricsField = find.widgetWithText(TextField, '[C]Saved lyrics');
+      expect(lyricsField, findsOneWidget);
+      await tester.enterText(lyricsField, '[G]Experimental edit');
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pumpAndSettle();
+      expect(
+        await kv.read('songbook.editor_draft_v1:song:song-draft-1'),
+        isNull,
+      );
+
+      // 2. Enable autosave: editing saves draft separately from Drift DB.
+      await userStore.saveSettings(
+        AppSettings(editorAutosaveDrafts: true),
+      );
+      final router2 = createAppRouter(initialLocation: '/editor/song-draft-1');
+      addTearDown(router2.dispose);
+      await pumpEditor(router2);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, '[C]Saved lyrics'),
+        '[G]Recovered line',
+      );
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pumpAndSettle();
+
+      expect(
+        await kv.read('songbook.editor_draft_v1:song:song-draft-1'),
+        contains('[G]Recovered line'),
+      );
+      // Saved song in Drift is untouched until explicit Save.
+      expect(
+        (await userStore.getCustomSongs()).single.content,
+        '[C]Saved lyrics',
+      );
+
+      // 3. Reopen editor -> recovery banner appears; Restore loads draft without saving.
+      final router3 = createAppRouter(initialLocation: '/editor/song-draft-1');
+      addTearDown(router3.dispose);
+      await pumpEditor(router3);
+
+      expect(
+        find.byKey(const ValueKey<String>('editor_draft_recovery_banner')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('editor_draft_restore_btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('[G]Recovered line'), findsOneWidget);
+      expect(
+        (await userStore.getCustomSongs()).single.content,
+        '[C]Saved lyrics',
+      );
+
+      // 4. Explicit Save persists changes and removes stored draft.
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(
+        (await userStore.getCustomSongs()).single.content,
+        '[G]Recovered line',
+      );
+      expect(
+        await kv.read('songbook.editor_draft_v1:song:song-draft-1'),
+        isNull,
+      );
     },
   );
 }

@@ -39,6 +39,7 @@ class AppSettings {
     this.forceSharpNotes = false,
     this.editorShowPreview = true,
     this.editorKeepVersionHistory = true,
+    this.editorAutosaveDrafts = false,
     this.showPreviewToolbar = true,
     this.songLyricsSearch = true,
     this.refreshCatalogOnStartup = kDefaultRefreshCatalogOnStartup,
@@ -96,6 +97,7 @@ class AppSettings {
   final bool forceSharpNotes;
   final bool editorShowPreview;
   final bool editorKeepVersionHistory;
+  final bool editorAutosaveDrafts;
   final bool showPreviewToolbar;
   final bool songLyricsSearch;
   final bool refreshCatalogOnStartup;
@@ -147,6 +149,7 @@ class AppSettings {
     bool? forceSharpNotes,
     bool? editorShowPreview,
     bool? editorKeepVersionHistory,
+    bool? editorAutosaveDrafts,
     bool? showPreviewToolbar,
     bool? songLyricsSearch,
     bool? refreshCatalogOnStartup,
@@ -208,6 +211,7 @@ class AppSettings {
       editorShowPreview: editorShowPreview ?? this.editorShowPreview,
       editorKeepVersionHistory:
           editorKeepVersionHistory ?? this.editorKeepVersionHistory,
+      editorAutosaveDrafts: editorAutosaveDrafts ?? this.editorAutosaveDrafts,
       showPreviewToolbar: showPreviewToolbar ?? this.showPreviewToolbar,
       songLyricsSearch: songLyricsSearch ?? this.songLyricsSearch,
       refreshCatalogOnStartup:
@@ -316,6 +320,7 @@ class AppSettings {
       editorShowPreview: (json['editor_show_preview'] as bool?) ?? true,
       editorKeepVersionHistory:
           (json['editor_keep_version_history'] as bool?) ?? true,
+      editorAutosaveDrafts: (json['editor_autosave_drafts'] as bool?) ?? false,
       showPreviewToolbar: (json['show_preview_toolbar'] as bool?) ?? true,
       songLyricsSearch: (json['song_lyrics_search'] as bool?) ?? true,
       refreshCatalogOnStartup:
@@ -387,6 +392,7 @@ class AppSettings {
     'force_sharp_notes': forceSharpNotes,
     'editor_show_preview': editorShowPreview,
     'editor_keep_version_history': editorKeepVersionHistory,
+    'editor_autosave_drafts': editorAutosaveDrafts,
     'show_preview_toolbar': showPreviewToolbar,
     'song_lyrics_search': songLyricsSearch,
     'refresh_catalog_on_startup': refreshCatalogOnStartup,
@@ -445,6 +451,7 @@ class AppSettings {
           forceSharpNotes == other.forceSharpNotes &&
           editorShowPreview == other.editorShowPreview &&
           editorKeepVersionHistory == other.editorKeepVersionHistory &&
+          editorAutosaveDrafts == other.editorAutosaveDrafts &&
           showPreviewToolbar == other.showPreviewToolbar &&
           songLyricsSearch == other.songLyricsSearch &&
           refreshCatalogOnStartup == other.refreshCatalogOnStartup &&
@@ -497,6 +504,7 @@ class AppSettings {
     forceSharpNotes,
     editorShowPreview,
     editorKeepVersionHistory,
+    editorAutosaveDrafts,
     showPreviewToolbar,
     songLyricsSearch,
     refreshCatalogOnStartup,

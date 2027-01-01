@@ -333,6 +333,27 @@ void main() {
 
       expect(find.text('Export portable backup (JSON)'), findsOneWidget);
       expect(find.text('Import legacy Android v1 backup (.bak)'), findsOneWidget);
+      final autosaveSwitch = find.byKey(
+        const ValueKey<String>('editor_autosave_drafts_switch'),
+      );
+      await tester.scrollUntilVisible(
+        autosaveSwitch,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(autosaveSwitch, findsOneWidget);
+      expect(tester.widget<SwitchListTile>(autosaveSwitch).value, isFalse);
+      await tester.tap(autosaveSwitch);
+      await tester.pumpAndSettle();
+      expect((await userStore.getSettings()).editorAutosaveDrafts, isTrue);
+      expect(AppSettings().editorAutosaveDrafts, isFalse);
+      await tester.scrollUntilVisible(
+        find.text('Export portable backup (JSON)'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       // Redundant Cross-Device Editing / CrossTrack Sync loop is removed from Settings.
       expect(find.text('Cross-Device Editing'), findsNothing);
       expect(find.text('CrossTrack Sync'), findsNothing);

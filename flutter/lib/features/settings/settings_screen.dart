@@ -357,6 +357,15 @@ const List<_SearchableSettingEntry> _searchableEntries = [
     category: _SettingsCategory.backup,
   ),
   _SearchableSettingEntry(
+    keyId: 'editor_autosave_drafts',
+    title: 'Autosave editor drafts',
+    titlePl: 'Autozapis szkiców w edytorze',
+    subtitle: 'Save unsaved editor changes locally so they can be recovered if the app closes in the background',
+    subtitlePl: 'Zapisuj lokalnie niezapisane zmiany w edytorze, aby można je było odzyskać po zamknięciu aplikacji w tle',
+    keywords: 'autosave draft recover unsaved editor backup autozapis szkic robocza niezapisane edytor',
+    category: _SettingsCategory.backup,
+  ),
+  _SearchableSettingEntry(
     keyId: 'local_folder_backup',
     title: 'Local folder backup',
     titlePl: 'Automatyczna kopia w folderze lokalnym',
@@ -3715,7 +3724,7 @@ class _BackupAccountSettingsBodyState
           ],
         ],
         const Divider(),
-        _SectionLabel(s.t('Editor History', 'Historia edytora')),
+        _SectionLabel(s.t('Editor', 'Edytor')),
         wrap(
           'editor_version_history',
           SwitchListTile(
@@ -3738,6 +3747,29 @@ class _BackupAccountSettingsBodyState
                   .read(libraryControllerProvider.notifier)
                   .updateSettings(
                     settings.copyWith(editorKeepVersionHistory: v),
+                  ),
+            ),
+          ),
+        ),
+        wrap(
+          'editor_autosave_drafts',
+          SwitchListTile(
+            key: const ValueKey<String>('editor_autosave_drafts_switch'),
+            title: Text(
+              s.t('Autosave editor drafts', 'Autozapis szkiców w edytorze'),
+            ),
+            subtitle: Text(
+              s.t(
+                'Save unsaved changes locally while editing so you can restore them if the app closes in the background',
+                'Zapisuj lokalnie niezapisane zmiany podczas edycji, aby móc je przywrócić po zamknięciu aplikacji w tle',
+              ),
+            ),
+            value: settings.editorAutosaveDrafts,
+            onChanged: (v) => unawaited(
+              ref
+                  .read(libraryControllerProvider.notifier)
+                  .updateSettings(
+                    settings.copyWith(editorAutosaveDrafts: v),
                   ),
             ),
           ),

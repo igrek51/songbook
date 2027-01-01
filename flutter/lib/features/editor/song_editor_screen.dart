@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/router.dart';
 import '../../core/chords/chords.dart';
 import '../../core/models/models.dart';
+import '../../core/storage/storage_providers.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/chord_audio.dart';
 import '../../platform/platform_bridge.dart';
@@ -296,7 +298,27 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
   ChordsDisplayStyle? _previewStyleOverride;
   bool _initialized = false;
   bool _isDirty = false;
+  bool _isApplyingDraft = false;
+  String? _draftStorageKey;
+  Timer? _draftSaveTimer;
+  AppLifecycleListener? _lifecycleListener;
+  ({int savedAtMs, Map<String, String> fields})? _pendingDraft;
   Map<String, String> _savedFieldSnapshot = const {};
+
+  static const Duration _draftAutosaveDelay = Duration(milliseconds: 800);
+
+  static String editorDraftKeyForSong({
+    String? songId,
+    String? driveFileId,
+  }) {
+    if (driveFileId != null && driveFileId.trim().isNotEmpty) {
+      return 'songbook.editor_draft_v1:drive:${driveFileId.trim()}';
+    }
+    if (songId != null && songId.isNotEmpty && songId != 'new') {
+      return 'songbook.editor_draft_v1:song:$songId';
+    }
+    return 'songbook.editor_draft_v1:new';
+  }
 
   Map<String, String> _captureFieldSnapshot() => {
     'title': _titleController.text,
@@ -321,10 +343,169 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     return false;
   }
 
+  static bool _snapshotsEqual(
+    Map<String, String> a,
+    Map<String, String> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (b[entry.key] != entry.value) return false;
+    }
+    return true;
+  }
+
+  void _syncDirtyAndDraft({bool triggerSetState = true}) {
+    if (!_initialized || _isApplyingDraft) return;
+    final dirty = _hasFieldChanges();
+    _isDirty = dirty;
+    if (dirty && _pendingDraft != null) {
+      _pendingDraft = null;
+    }
+    if (triggerSetState && mounted) {
+      setState(() {});
+    }
+    if (ref.read(libraryControllerProvider).settings.editorAutosaveDrafts) {
+      _scheduleDraftSave();
+    }
+  }
+
+  void _scheduleDraftSave() {
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(_draftAutosaveDelay, () {
+      unawaited(_persistOrClearDraftNow());
+    });
+  }
+
+  Future<void> _persistOrClearDraftNow() async {
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = null;
+    if (!_initialized || !mounted) return;
+    final key = _draftStorageKey;
+    if (key == null) return;
+    if (!ref.read(libraryControllerProvider).settings.editorAutosaveDrafts) {
+      return;
+    }
+    final kv = ref.read(secureKvStoreProvider);
+    if (!_hasFieldChanges()) {
+      await kv.delete(key);
+      return;
+    }
+    final payload = jsonEncode({
+      'saved_at_ms': DateTime.now().millisecondsSinceEpoch,
+      'fields': _captureFieldSnapshot(),
+    });
+    await kv.write(key, payload);
+  }
+
+  Future<void> _clearStoredDraft(String? key) async {
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = null;
+    if (key == null) return;
+    try {
+      await ref.read(secureKvStoreProvider).delete(key);
+    } catch (_) {}
+  }
+
+  Future<void> _loadPendingDraftIfEnabled() async {
+    final key = _draftStorageKey;
+    if (key == null) return;
+    if (!ref.read(libraryControllerProvider).settings.editorAutosaveDrafts) {
+      return;
+    }
+    try {
+      final raw = await ref.read(secureKvStoreProvider).read(key);
+      if (raw == null || raw.isEmpty || !mounted) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final rawFields = decoded['fields'];
+      if (rawFields is! Map) return;
+      final fields = rawFields.map(
+        (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
+      );
+      if (_snapshotsEqual(fields, _savedFieldSnapshot)) {
+        await _clearStoredDraft(key);
+        return;
+      }
+      if (!mounted || _hasFieldChanges()) return;
+      final savedAtMs = (decoded['saved_at_ms'] as num?)?.toInt() ?? 0;
+      setState(() {
+        _pendingDraft = (savedAtMs: savedAtMs, fields: fields);
+      });
+    } catch (_) {
+      // Ignore malformed draft blobs safely.
+    }
+  }
+
+  void _restorePendingDraft() {
+    final draft = _pendingDraft;
+    if (draft == null) return;
+    final fields = draft.fields;
+    _isApplyingDraft = true;
+    try {
+      _titleController.text = fields['title'] ?? '';
+      _artistController.text = fields['artist'] ?? '';
+      _lyricsController.text = fields['lyrics'] ?? '';
+      _tempoController.text = fields['tempo'] ?? '';
+      _metreController.text = fields['metre'] ?? '';
+      _strummingController.text = fields['strumming'] ?? '';
+      _languageController.text = fields['language'] ?? '';
+      _commentController.text = fields['comment'] ?? '';
+      final folder = fields['folder'] ?? '';
+      _folder = folder.isEmpty ? null : folder;
+      _key = int.tryParse(fields['key'] ?? '');
+      _capo = int.tryParse(fields['capo'] ?? '');
+      final notationName = fields['notation'];
+      if (notationName != null && notationName.isNotEmpty) {
+        for (final candidate in ChordsNotation.values) {
+          if (candidate.name == notationName) {
+            _notation = candidate;
+            break;
+          }
+        }
+      }
+      _editorSession.resetTracking();
+      _editorSession.runValidation();
+    } finally {
+      _isApplyingDraft = false;
+    }
+    setState(() {
+      _pendingDraft = null;
+      _isDirty = _hasFieldChanges();
+    });
+  }
+
+  void _discardPendingDraft() {
+    final key = _draftStorageKey;
+    setState(() => _pendingDraft = null);
+    unawaited(_clearStoredDraft(key));
+  }
+
+  String _formatDraftTime(AppStrings s, int savedAtMs) {
+    if (savedAtMs <= 0) {
+      return s.t('Unsaved draft available', 'Dostępny niezapisany szkic');
+    }
+    final dt = DateTime.fromMillisecondsSinceEpoch(savedAtMs).toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final stamp = '${two(dt.hour)}:${two(dt.minute)}';
+    return s.t(
+      'Unsaved draft from $stamp',
+      'Niezapisany szkic z $stamp',
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     _driveModifiedTime = widget.initialDriveModifiedTime;
+    try {
+      _lifecycleListener = AppLifecycleListener(
+        onInactive: () => unawaited(_persistOrClearDraftNow()),
+        onPause: () => unawaited(_persistOrClearDraftNow()),
+        onDetach: () => unawaited(_persistOrClearDraftNow()),
+      );
+    } catch (_) {
+      // Non-binding test environments may not initialize WidgetsBinding.
+    }
     _editorSession = LyricsEditorSession(
       textController: _lyricsController,
       focusNode: _lyricsFocusNode,
@@ -334,11 +515,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       getTrimWhitespaces: () =>
           ref.read(libraryControllerProvider).settings.trimWhitespaces,
       isMounted: () => mounted,
-      onStateChanged: () {
-        if (!_initialized) return;
-        _isDirty = _hasFieldChanges();
-        if (mounted) setState(() {});
-      },
+      onStateChanged: () => _syncDirtyAndDraft(),
     );
     _lyricsController.addListener(_onLyricsChanged);
     _titleController.addListener(_markDirty);
@@ -350,13 +527,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _commentController.addListener(_markDirty);
   }
 
-  void _markDirty() {
-    if (!_initialized) return;
-    final dirty = _hasFieldChanges();
-    if (mounted) {
-      setState(() => _isDirty = dirty);
-    }
-  }
+  void _markDirty() => _syncDirtyAndDraft();
 
   void _loadSongIntoControllers(
     CustomSong song,
@@ -394,7 +565,9 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         fallbackTitle: fallbackTitle.isEmpty ? 'Drive Song' : fallbackTitle,
       );
       _loadSongIntoControllers(parsed, library.settings.chordsNotation);
+      _draftStorageKey = editorDraftKeyForSong(driveFileId: widget.driveFileId);
       _initialized = true;
+      unawaited(_loadPendingDraftIfEnabled());
       return;
     }
 
@@ -407,7 +580,9 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
           .firstOrNull;
       if (found != null) {
         _loadSongIntoControllers(found, library.settings.chordsNotation);
+        _draftStorageKey = editorDraftKeyForSong(songId: found.id);
         _initialized = true;
+        unawaited(_loadPendingDraftIfEnabled());
         return;
       }
     }
@@ -417,11 +592,13 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     _editorSession.resetTracking();
     _savedFieldSnapshot = _captureFieldSnapshot();
     _isDirty = false;
+    _draftStorageKey = editorDraftKeyForSong(songId: widget.songId);
     _initialized = true;
+    unawaited(_loadPendingDraftIfEnabled());
   }
 
   void _onLyricsChanged() {
-    if (!_initialized) return;
+    if (!_initialized || _isApplyingDraft) return;
     _editorSession.handleTextFieldChanged();
   }
 
@@ -569,12 +746,15 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
           widget.driveFileId!,
         );
         if (!mounted) return false;
+        final prevDraftKey = _draftStorageKey;
         setState(() {
           _editingSong = song;
           _driveModifiedTime = updatedMeta?.modifiedTime ?? DateTime.now().toUtc();
           _savedFieldSnapshot = _captureFieldSnapshot();
           _isDirty = false;
+          _pendingDraft = null;
         });
+        unawaited(_clearStoredDraft(prevDraftKey));
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -610,11 +790,18 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
         .read(libraryControllerProvider.notifier)
         .saveCustomSong(song);
     if (!mounted) return false;
+    final prevDraftKey = _draftStorageKey;
     setState(() {
       _editingSong = saved;
+      _draftStorageKey = editorDraftKeyForSong(songId: saved.id);
       _savedFieldSnapshot = _captureFieldSnapshot();
       _isDirty = false;
+      _pendingDraft = null;
     });
+    unawaited(_clearStoredDraft(prevDraftKey));
+    if (prevDraftKey != _draftStorageKey) {
+      unawaited(_clearStoredDraft(_draftStorageKey));
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -661,7 +848,12 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
     );
     if (!mounted || action == null || action == 'keep') return;
     if (action == 'discard') {
-      setState(() => _isDirty = false);
+      final draftKey = _draftStorageKey;
+      setState(() {
+        _isDirty = false;
+        _pendingDraft = null;
+      });
+      unawaited(_clearStoredDraft(draftKey));
       if (context.canPop()) {
         context.pop();
       } else {
@@ -877,7 +1069,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                                 onChanged: (v) {
                                   setState(() {
                                     _key = v;
-                                    _isDirty = _hasFieldChanges();
+                                    _syncDirtyAndDraft(triggerSetState: false);
                                   });
                                   sheetSetState(() {});
                                 },
@@ -909,7 +1101,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                                 onChanged: (v) {
                                   setState(() {
                                     _capo = v;
-                                    _isDirty = _hasFieldChanges();
+                                    _syncDirtyAndDraft(triggerSetState: false);
                                   });
                                   sheetSetState(() {});
                                 },
@@ -1027,14 +1219,14 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                           if (!mounted) return;
                           setState(() {
                             _folder = created;
-                            _isDirty = _hasFieldChanges();
+                            _syncDirtyAndDraft(triggerSetState: false);
                           });
                           sheetSetState(() {});
                           return;
                         }
                         setState(() {
                           _folder = v;
-                          _isDirty = _hasFieldChanges();
+                          _syncDirtyAndDraft(triggerSetState: false);
                         });
                         sheetSetState(() {});
                       },
@@ -1059,7 +1251,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
                         if (v != null) {
                           setState(() {
                             _notation = v;
-                            _isDirty = _hasFieldChanges();
+                            _syncDirtyAndDraft(triggerSetState: false);
                             _editorSession.runValidation();
                           });
                           sheetSetState(() {});
@@ -1088,7 +1280,7 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
       ),
     );
     if (mounted) {
-      setState(() => _isDirty = _hasFieldChanges());
+      _syncDirtyAndDraft();
     }
   }
 
@@ -1149,6 +1341,8 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
   @override
   void dispose() {
+    _lifecycleListener?.dispose();
+    _draftSaveTimer?.cancel();
     _editorSession.dispose();
     _lyricsController.removeListener(_onLyricsChanged);
     _titleController.removeListener(_markDirty);
@@ -1217,6 +1411,42 @@ class _SongEditorScreenState extends ConsumerState<SongEditorScreen> {
 
     final editorPane = Column(
       children: [
+        if (_pendingDraft != null)
+          Material(
+            key: const ValueKey<String>('editor_draft_recovery_banner'),
+            color: colorScheme.tertiaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.restore,
+                    size: 18,
+                    color: colorScheme.onTertiaryContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _formatDraftTime(s, _pendingDraft!.savedAtMs),
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onTertiaryContainer,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey<String>('editor_draft_discard_btn'),
+                    onPressed: _discardPendingDraft,
+                    child: Text(s.t('Discard', 'Odrzuć')),
+                  ),
+                  FilledButton.tonal(
+                    key: const ValueKey<String>('editor_draft_restore_btn'),
+                    onPressed: _restorePendingDraft,
+                    child: Text(s.t('Restore', 'Przywróć')),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (widget.isDriveLiveEdit)
           Material(
             color: colorScheme.secondaryContainer,
