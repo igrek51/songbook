@@ -1,0 +1,42 @@
+.sb-screenshot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 1.25rem;
+  margin: 1.5rem 0;
+}
+
+.sb-screenshot-grid figure {
+  margin: 0;
+  text-align: center;
+}
+
+.sb-screenshot-grid img,
+.sb-phone-shot {
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  max-width: 280px;
+  width: 100%;
+  height: auto;
+}
+
+.sb-desktop-shot {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
+  width: 100%;
+  height: auto;
+}
+
+.sb-screenshot-grid figcaption {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+[data-md-color-scheme="default"] .sb-screenshot-grid img,
+[data-md-color-scheme="default"] .sb-phone-shot,
+[data-md-color-scheme="default"] .sb-desktop-shot {
+  border-color: rgba(0, 0, 0, 0.12);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
