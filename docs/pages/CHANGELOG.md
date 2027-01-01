@@ -5,6 +5,19 @@ All **user-facing**, notable changes will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2027-01-01
+### Added
+- **Self-hosted server setting**: Configure a custom Songbook server (protocol and hostname) in Settings > Catalog.
+- **Opt-in editor draft autosave**: Disabled by default; enable in Settings > Sync & Data to recover unsaved edits after the app closes in the background.
+- **Non-UTF-8 import warnings**: Warns when imported text or ZIP song files contain invalid UTF-8 characters.
+
+### Changed
+- **FOSS / F-Droid builds**: Start with an empty local catalog (no bundled song lyrics) and startup catalog refresh disabled by default, with clear actions to load from a server or open My Songs.
+- **Device-based privacy**: Removed persistent server-side accounts and stopped sending the device ID on app startup; deleting server data now resets the local device ID.
+
+### Fixed
+- **Local folder backup safety**: Prompts to restore & merge, overwrite, or cancel instead of replacing an existing backup when selecting a folder, and uses `.bak.json` mirror naming on Android.
+
 ## [2.2.2] - 2026-12-30
 ### Changed
 - **Smaller Android APKs**: Enabled compressed native library packaging (`useLegacyPackaging`) and per-ABI split versioning for FOSS builds.
