@@ -6,13 +6,14 @@
 
 [![Open Web App](https://img.shields.io/badge/Web%20App-songbook.igrek.dev-2563eb?style=for-the-badge)](https://songbook.igrek.dev/app/)
 [![Google Play](https://img.shields.io/badge/Google%20Play-Download-16a34a?style=for-the-badge&logo=google-play&logoColor=white)](https://play.google.com/store/apps/details?id=igrek.songbook)
+[![F-Droid](https://img.shields.io/badge/F--Droid-Download-1976D2?style=for-the-badge&logo=f-droid&logoColor=white)](https://f-droid.org/packages/igrek.songbook/)
 [![Documentation](https://img.shields.io/badge/Manual-Docs-0ea5e9?style=for-the-badge&logo=materialformkdocs&logoColor=white)](https://igrek51.github.io/songbook)
 [![GitHub Release](https://img.shields.io/github/v/tag/igrek51/songbook?label=Release&sort=semver&style=for-the-badge)](https://github.com/igrek51/songbook)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-64748b?style=for-the-badge)](./LICENSE)
 
 Free, open-source song lyrics and chords viewer for guitar, ukulele, mandolin, piano, and singing.
 
-[Website](https://songbook.igrek.dev/) · [Web App](https://songbook.igrek.dev/app/) · [Google Play](https://play.google.com/store/apps/details?id=igrek.songbook) · [Manual](https://igrek51.github.io/songbook) · [Chord Format](https://igrek51.github.io/songbook/chord-format/)
+[Website](https://songbook.igrek.dev/) · [Web App](https://songbook.igrek.dev/app/) · [Google Play](https://play.google.com/store/apps/details?id=igrek.songbook) · [F-Droid](https://f-droid.org/packages/igrek.songbook/) · [Manual](https://igrek51.github.io/songbook) · [Chord Format](https://igrek51.github.io/songbook/chord-format/)
 
 </div>
 
@@ -56,7 +57,7 @@ Free, open-source song lyrics and chords viewer for guitar, ukulele, mandolin, p
 ## Platforms
 
 - Web / iOS / Desktop: open [songbook.igrek.dev/app/](https://songbook.igrek.dev/app/) and install it from your browser
-- Android / Android TV: install from [Google Play](https://play.google.com/store/apps/details?id=igrek.songbook) or build the FOSS flavor from source
+- Android / Android TV: install from [Google Play](https://play.google.com/store/apps/details?id=igrek.songbook) or [F-Droid](https://f-droid.org/packages/igrek.songbook/), or build the FOSS flavor from source
 - Linux: run from repo root with `make linux-run`
 - Self-hosted backend: run `api/` with Docker Compose (see [api/README.md](./api/README.md))
 
